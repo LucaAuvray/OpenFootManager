@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::ids::NameId;
 #[cfg(test)]
 use crate::ids::*;
 use crate::names::Names;
@@ -17,6 +18,12 @@ pub const MAGIC: [u8; 8] = *b"OFMSAVE\0";
 pub const FORMAT_VERSION: u32 = 1;
 /// Largest uncompressed section accepted on load: a forged size never triggers a huge allocation.
 pub const MAX_SECTION_BYTES: usize = 1 << 30;
+/// Largest world accepted on load, counted as table rows times their in-memory size before
+/// decoding: the SPEC memory target for a full world (< 3 Go). Name text is bounded by the
+/// section limit instead.
+const MAX_WORLD_BYTES: u64 = 3 << 30;
+/// Each name is also a key of the lookup map; twice the entry size covers the hash table slack.
+const NAME_LOOKUP_BYTES: usize = 2 * size_of::<(String, NameId)>();
 
 const HEADER_BYTES: usize = 16;
 const SECTION_HEADER_BYTES: usize = 12;
@@ -133,14 +140,36 @@ fn read_u32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"))
 }
 
-fn decode<T: DeserializeOwned>(section: [u8; 4], stored: &[u8]) -> Result<T, SaveError> {
+fn decompress(section: [u8; 4], stored: &[u8]) -> Result<Vec<u8>, SaveError> {
     let (size, compressed) =
         lz4_flex::block::uncompressed_size(stored).map_err(|_| SaveError::Decode { section })?;
     if size > MAX_SECTION_BYTES {
         return Err(SaveError::TooLarge { section });
     }
-    let raw =
-        lz4_flex::block::decompress(compressed, size).map_err(|_| SaveError::Decode { section })?;
+    lz4_flex::block::decompress(compressed, size).map_err(|_| SaveError::Decode { section })
+}
+
+fn decode<T: DeserializeOwned>(section: [u8; 4], stored: &[u8]) -> Result<T, SaveError> {
+    postcard::from_bytes(&decompress(section, stored)?).map_err(|_| SaveError::Decode { section })
+}
+
+/// Decodes a table after charging its rows to `budget`: an empty name is one byte on disk
+/// but a few dozen in memory, so the section size alone does not bound the allocation.
+fn decode_table<T: DeserializeOwned>(
+    section: [u8; 4],
+    stored: &[u8],
+    extra_row_bytes: usize,
+    budget: &mut u64,
+) -> Result<Vec<T>, SaveError> {
+    let raw = decompress(section, stored)?;
+    // postcard writes a sequence length as the same varint as a u64
+    let (rows, _): (u64, _) =
+        postcard::take_from_bytes(&raw).map_err(|_| SaveError::Decode { section })?;
+    let row_bytes = (size_of::<T>() + extra_row_bytes) as u64;
+    *budget = rows
+        .checked_mul(row_bytes)
+        .and_then(|cost| budget.checked_sub(cost))
+        .ok_or(SaveError::TooLarge { section })?;
     postcard::from_bytes(&raw).map_err(|_| SaveError::Decode { section })
 }
 
@@ -161,6 +190,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<World, SaveError> {
     }
     let count = read_u32(bytes, 12);
     let mut w = World::default();
+    let mut budget = MAX_WORLD_BYTES;
     let mut seen = [false; TAGS.len()];
     let mut at = HEADER_BYTES;
     for _ in 0..count {
@@ -185,17 +215,20 @@ pub fn from_bytes(bytes: &[u8]) -> Result<World, SaveError> {
         if std::mem::replace(&mut seen[k], true) {
             return Err(SaveError::Decode { section });
         }
+        let b = &mut budget;
         match k {
             0 => w.meta = decode(section, stored)?,
-            1 => w.names = Names::from_strings(decode(section, stored)?),
-            2 => w.nations = decode(section, stored)?,
-            3 => w.cities = decode(section, stored)?,
-            4 => w.stadiums = decode(section, stored)?,
-            5 => w.clubs = decode(section, stored)?,
-            6 => w.teams = decode(section, stored)?,
-            7 => w.competitions = decode(section, stored)?,
-            8 => w.persons = decode(section, stored)?,
-            _ => w.contracts = decode(section, stored)?,
+            1 => {
+                w.names = Names::from_strings(decode_table(section, stored, NAME_LOOKUP_BYTES, b)?)
+            }
+            2 => w.nations = decode_table(section, stored, 0, b)?,
+            3 => w.cities = decode_table(section, stored, 0, b)?,
+            4 => w.stadiums = decode_table(section, stored, 0, b)?,
+            5 => w.clubs = decode_table(section, stored, 0, b)?,
+            6 => w.teams = decode_table(section, stored, 0, b)?,
+            7 => w.competitions = decode_table(section, stored, 0, b)?,
+            8 => w.persons = decode_table(section, stored, 0, b)?,
+            _ => w.contracts = decode_table(section, stored, 0, b)?,
         }
     }
     if let Some(k) = seen.iter().position(|s| !s) {
@@ -321,6 +354,18 @@ mod tests {
         assert!(matches!(
             from_bytes(&write_container(&sections)),
             Err(SaveError::TooLarge { section }) if section == tag
+        ));
+    }
+
+    #[test]
+    fn rejects_table_too_large_for_memory() {
+        // Une section NAME de quelques octets qui annonce un milliard de noms (vides : 1 octet chacun).
+        let mut sections = encode_sections(&demo());
+        let rows = postcard::to_allocvec(&1_000_000_000u64).unwrap();
+        sections[1].1 = lz4_flex::block::compress_prepend_size(&rows);
+        assert!(matches!(
+            from_bytes(&write_container(&sections)),
+            Err(SaveError::TooLarge { section }) if section == *b"NAME"
         ));
     }
 

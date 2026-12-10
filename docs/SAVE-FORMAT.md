@@ -63,7 +63,12 @@ dans cet ordre.
    - tag connu déjà lu → `Decode` ;
    - taille décompressée annoncée supérieure à `MAX_SECTION_BYTES` (1 Gio) → `TooLarge`, avant
      toute allocation ;
-   - échec de décompression ou de désérialisation → `Decode`.
+   - échec de décompression → `Decode` ;
+   - pour une table, nombre de lignes annoncé × taille d'une ligne en mémoire, cumulé sur toutes les
+     tables, supérieur à 3 Gio (la cible mémoire de la SPEC pour un monde complet) → `TooLarge`,
+     avant de décoder la table. Un nom vide tient en 1 octet sur disque mais en plusieurs dizaines
+     en mémoire : la taille de la section ne suffit pas à borner la mémoire ;
+   - échec de désérialisation → `Decode`.
 5. Tag connu absent → `MissingSection`.
 6. Le monde assemblé passe `World::validate()` (références hors bornes, dates de contrat, bornes des
    attributs…) → `Integrity`, puis ses index sont reconstruits.
