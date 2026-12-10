@@ -2,10 +2,14 @@ pub mod generate;
 mod ids;
 mod model;
 mod names;
+mod save;
 mod world;
 
 pub use generate::{GenParams, WorldSize, generate};
 pub use ids::*;
 pub use model::*;
 pub use names::Names;
+pub use save::{
+    FORMAT_VERSION, MAGIC, MAX_SECTION_BYTES, SaveError, from_bytes, load, save, to_bytes,
+};
 pub use world::{IntegrityError, Meta, World};
