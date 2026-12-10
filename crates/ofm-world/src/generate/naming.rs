@@ -75,3 +75,31 @@ pub(crate) fn make_name(rng: &mut Rng, style: u8) -> String {
     let syllables = 2 + rng.below(2);
     make_word(rng, style, syllables)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ofm_core::Stream;
+
+    fn rng() -> Rng {
+        Rng::substream(1, Stream::WorldGen, 0)
+    }
+
+    #[test]
+    fn unique_appends_a_number_when_draws_keep_colliding() {
+        let (mut r, mut taken) = (rng(), HashSet::new());
+        let names: Vec<_> = (0..3)
+            .map(|_| unique(&mut r, &mut taken, |_| "Orvan".into()))
+            .collect();
+        assert_eq!(names, ["Orvan", "Orvan 2", "Orvan 3"]);
+    }
+
+    #[test]
+    fn unique_draws_again_before_appending_a_number() {
+        let (mut r, mut taken) = (rng(), HashSet::from(["Orvan".to_string()]));
+        let mut draws = ["Orvan", "Orvan", "Belis"].into_iter();
+        let name = unique(&mut r, &mut taken, |_| draws.next().unwrap().into());
+        assert_eq!(name, "Belis");
+        assert!(taken.contains("Belis"));
+    }
+}
