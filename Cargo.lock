@@ -101,6 +101,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofm-cli"
+version = "0.1.0"
+dependencies = [
+ "ofm-core",
+ "ofm-world",
+]
+
+[[package]]
 name = "ofm-core"
 version = "0.1.0"
 dependencies = [

@@ -42,7 +42,7 @@ impl fmt::Display for SaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let tag = |t: &[u8; 4]| String::from_utf8_lossy(t).into_owned();
         match self {
-            SaveError::Io(e) => write!(f, "erreur d'entrée-sortie : {e}"),
+            SaveError::Io(e) => write!(f, "accès au fichier impossible : {e}"),
             SaveError::NotASave => write!(f, "ce fichier n'est pas une sauvegarde OpenFootManager"),
             SaveError::UnsupportedVersion { found, supported } => write!(
                 f,

@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : conception.** Aucun code pour l'instant. Le premier travail est le jalon 0 (SPEC §22).
+**État : jalon 0 terminé** (modèle de données, générateur, sauvegarde). Prochain : jalon 1 (SPEC §22).
 
 ## Documents de référence (source de vérité)
 
@@ -17,6 +17,7 @@ Cibles : plus rapide, explicable, moddable, sans dette technique.
 | `docs/SPEC.md` | règles du jeu, modèle de données, jalons (§22), non-objectifs (§23) | avant de coder un système : sa section |
 | `docs/SYSTEMS.md` | inventaire des systèmes du genre, priorités v1 → v4 (§5) | pour cadrer un périmètre |
 | `docs/KNOWN-ISSUES.md` | défauts du genre, décisions qui les corrigent, cibles chiffrées (§3) | avant toute décision d'architecture |
+| `docs/SAVE-FORMAT.md` | format de sauvegarde, ordre de lecture, politique de version | avant de toucher à `save.rs` |
 | `PROVENANCE.md` | charte clean-room | une fois, puis en cas de doute |
 
 Si le code s'écarte de la spec par choix, mettre la spec à jour dans le même commit.
@@ -45,21 +46,23 @@ Si le code s'écarte de la spec par choix, mettre la spec à jour dans le même 
 - Rust stable, workspace cargo. Les crates de simulation n'ont **aucune** dépendance graphique,
   réseau ou plateforme.
 - Décisions volontairement ouvertes, à trancher au jalon qui en a besoin (pas avant) : framework
-  d'interface (jalon 6), rendu 2D puis 3D optionnelle, format de règles déclaratif, format binaire
-  de sauvegarde, API de greffons (jalon 7), réseau multijoueur (jalon 8).
+  d'interface (jalon 6), rendu 2D puis 3D optionnelle, format de règles déclaratif, API de
+  greffons (jalon 7), réseau multijoueur (jalon 8). Tranché au jalon 0 : sauvegarde postcard + LZ4 +
+  CRC-32 (`docs/SAVE-FORMAT.md`).
 
 ## Architecture visée
 
-Proposition de découpage, à créer au jalon 0 et à corriger ici dès que le code existe :
+`ofm-core`, `ofm-world` et `ofm-cli` existent ; les autres crates sont à venir. Corriger ce bloc
+quand le code change :
 
 ```
 crates/
-  ofm-core/    identifiants, dates, agenda d'échéances, RNG par sous-système
-  ofm-world/   entités, stockage compact, index, relations datées, sauvegarde
-  ofm-rules/   moteur de règles déclaratif (nation → compétition → phase)
-  ofm-sim/     journée de simulation : compétitions, marché, finances, effectifs, IA des clubs
-  ofm-match/   moteur de match headless → trace d'événements
-  ofm-cli/     binaire headless : simuler --graine 42 --jours 365
+  ofm-core/    dates, RNG par sous-système, index de groupes (agenda d'échéances : jalon 1)
+  ofm-world/   entités et identifiants, index dérivés, relations datées, générateur, sauvegarde
+  ofm-cli/     binaire `ofm` : nouveau, info (simuler : jalon 1)
+  ofm-rules/   à venir : moteur de règles déclaratif (nation → compétition → phase)
+  ofm-sim/     à venir : journée de simulation (compétitions, marché, finances, effectifs, IA)
+  ofm-match/   à venir : moteur de match headless → trace d'événements
 ```
 
 Flux unique : l'interface (ou la CLI, ou un client multijoueur) envoie une **intention** →
@@ -105,7 +108,8 @@ gratuits (le serveur multijoueur exécute le même moteur et ne reçoit que des 
 11. **IA des clubs sous budget de calcul** : un quota de réflexion par club et par jour, pour
     qu'une journée reste bornée en temps.
 12. **Sauvegarde** sectionnée, versionnée, compressée, avec somme de contrôle ; tout changement de
-    format arrive avec sa migration et son test. Une sauvegarde corrompue est le pire bug possible.
+    format arrive avec sa migration et son test (avant la première version publique : on incrémente
+    `FORMAT_VERSION`, sans migration). Une sauvegarde corrompue est le pire bug possible.
 13. **Plateformes = greffons optionnels** (succès, boutique, atelier, cloud), jamais dans le moteur.
 
 ## Budgets de performance
@@ -128,15 +132,15 @@ Toujours mesurer en `--release`.
 
 ## Commandes
 
-Valables dès que le workspace existe (jalon 0) :
-
 ```sh
 cargo build --workspace
-cargo test --workspace
-cargo test -p ofm-sim <filtre>             # un seul test (ou un module) d'une crate
+cargo test --workspace                       # debug : les budgets de perf sont ignorés
+cargo test --workspace --release             # release : budgets de perf inclus (comme la CI)
+cargo test -p ofm-world <filtre>             # un seul test ou un module
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
-cargo run --release -p ofm-cli -- --graine 42 --jours 365
+cargo run --release -p ofm-cli -- nouveau monde.ofm --taille standard --graine 42
+cargo run --release -p ofm-cli -- info monde.ofm
 ```
 
 Mettre cette section à jour quand une commande change ou s'ajoute.
