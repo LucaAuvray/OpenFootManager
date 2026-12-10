@@ -1,0 +1,443 @@
+# Spécification — jeu de gestion de football libre
+
+Version 0.1 — document de conception, à implémenter à partir de zéro.
+
+---
+
+## 1. Intention
+
+Créer un jeu de gestion de football **original**, libre, performant et moddable, destiné à une
+communauté qui veut jouer, mais aussi corriger, étendre et héberger ses propres championnats.
+
+Trois convictions guident la conception :
+
+1. **La simulation ne doit pas dépendre de l'affichage.** Le moteur tourne sans interface, se
+   teste en ligne de commande, et produit des résultats reproductibles à partir d'une graine.
+2. **Le joueur doit pouvoir comprendre ce qui se passe.** Chaque événement de match, chaque
+   transfert, chaque note est explicable par une décision identifiable du moteur.
+3. **Le contenu appartient à la communauté.** Formats ouverts, données fictives au départ,
+   outils d'import et éditeur intégré.
+
+Ce qui suit décrit les règles. L'implémentation est libre, tant que le comportement observable
+correspond.
+
+---
+
+## 2. Vocabulaire
+
+- **Monde** : l'ensemble des entités simulées (nations, compétitions, clubs, personnes).
+- **Partie** : un monde sauvegardé, avec sa graine aléatoire et son calendrier.
+- **Journée de simulation** : l'unité de temps. Un jour simulé déclenche les événements datés.
+- **Tick de match** : l'unité de temps interne d'un match, plus fine que la seconde.
+- **Entité** : un objet persistant identifié par un numéro stable (personne, club, contrat…).
+- **Règle** : contrainte paramétrée par une compétition ou une nation.
+
+---
+
+## 3. Échelle et volumétrie
+
+Le jeu doit tenir trois échelles sans changer de code :
+
+| Niveau | Nations | Clubs | Personnes | Cible mémoire |
+|---|---|---|---|---|
+| Démo | 1 | 24 | 5 000 | < 100 Mo |
+| Standard | 8 | 500 | 120 000 | < 800 Mo |
+| Complet | 40 | 6 000 | 900 000 | < 3 Go |
+
+Une partie « complète » doit charger en moins de dix secondes et sauvegarder en moins de deux.
+Ces contraintes imposent la conception dès le premier jour : identifiants numériques, tableaux
+compactés, index par identifiant, aucune structure arborescente profonde.
+
+---
+
+## 4. Modèle de données
+
+### 4.1 Entités principales
+
+- **Nation** : drapeau, confédération, langue, règles d'éligibilité, niveau de développement.
+- **Région** et **ville** : rattachement géographique, population, climat, coordonnées.
+- **Compétition** : nation, niveau hiérarchique, format, règles, calendrier, primes.
+- **Club** : ville, stade, réputation, finances, infrastructures, affiliations, couleurs.
+- **Équipe** : un club aligne plusieurs équipes (sénior, réserve, jeunes par tranche d'âge).
+- **Personne** : joueur, membre du staff, arbitre, dirigeant, journaliste, agent.
+- **Contrat** : lien entre une personne et une équipe, avec ses termes financiers et sa durée.
+- **Stade** : capacité, affluence, état, propriétaire, loyer.
+- **Rencontre** : deux équipes, une date, une compétition, un enjeu.
+- **Événement** : fait daté et typé (blessure, transfert, titre, promotion, réponse de presse).
+- **Actualité** : message destiné au joueur, avec un type, une priorité et un lien vers l'entité.
+
+### 4.2 Relations
+
+Une personne peut être liée à plusieurs équipes (prêt, équipe nationale, réserve). Un club peut
+posséder plusieurs stades. Une compétition peut être organisée par une autre compétition. Un
+contrat peut contenir des clauses indépendantes (option d'achat, pourcentage de revente, bonus).
+
+Toute relation est **datée** : on doit pouvoir répondre à la question « où jouait-il le 12 mars
+de la saison 3 ? » sans reconstruire l'historique.
+
+### 4.3 Identifiants et nommage
+
+Chaque entité possède un identifiant entier stable, unique dans la partie, jamais réutilisé.
+Les noms affichés sont des chaînes modifiables, jamais des clés. Le tri, la recherche et le
+regroupement se font sur les identifiants et les index, jamais sur les chaînes.
+
+---
+
+## 5. Temps et calendrier
+
+- Le temps avance par **jours**. Un jour sans rencontre se simule en quelques millisecondes.
+- Chaque entité peut porter une échéance (fin de contrat, retour de blessure, fin de suspension,
+  date d'ouverture du marché). Les échéances sont stockées dans un agenda trié, pas parcourues
+  par balayage complet.
+- Les saisons sont des intervalles nommés, avec une date de début, une date de fin et des
+  phases (préparation, marché, compétition, intersaison).
+- Le calendrier d'une compétition est **généré** par des règles (jour habituel, contraintes de
+  repos, coupures internationales) puis ajusté, jamais écrit à la main.
+
+---
+
+## 6. Personnes
+
+### 6.1 Attributs
+
+Un joueur possède trois familles d'attributs, chacune sur une échelle de 1 à 20 :
+
+- **Technique** : contrôle, passe, tir, dribble, tête, tacles, marquage, coups de pied arrêtés.
+- **Mental** : agressivité, anticipation, sang-froid, concentration, créativité, décisions,
+  détermination, leadership, positionnement, travail d'équipe.
+- **Physique** : accélération, vitesse, endurance, force, détente, agilité, équilibre.
+
+À cela s'ajoutent des qualités transverses : pied fort, taille, poids, polyvalence par poste,
+aptitudes particulières (gestes techniques signature), réputation, potentiel, âge.
+
+Le potentiel n'est **pas** un chiffre affiché : c'est une borne interne, connue approximativement
+par le club formateur, révélée progressivement par les performances et le temps de jeu.
+
+### 6.2 État
+
+Chaque personne porte un état courant : condition physique, forme, moral, fatigue accumulée,
+blessures, suspensions, bonheur au club, relations (entraîneur, coéquipiers, supporters, presse).
+
+L'état évolue par petites touches chaque jour et brutalement lors d'événements (match, réunion,
+transfert). Il influence les performances, la probabilité de blessure et les décisions de carrière.
+
+### 6.3 Progression et déclin
+
+La progression dépend de l'âge, du temps de jeu, de la qualité de l'entraînement, du niveau de
+l'adversité, de la personnalité et du potentiel restant. Elle est plus rapide entre 16 et 23 ans,
+plate autour de 27-29, puis déclinante, avec des profils atypiques (gardiens tardifs, joueurs
+physiques précoces).
+
+Aucune progression n'est garantie : un joueur mal encadré peut plafonner sous son potentiel.
+
+### 6.4 Blessures
+
+Trois familles : traumatisme (contact), surcharge (répétition), chronique (terrain, hygiène de
+vie). La probabilité dépend de la condition, de l'intensité de l'entraînement, de l'âge, du style
+de jeu, de la qualité du staff médical et du terrain.
+
+Une blessure a une gravité, une durée estimée (avec incertitude), un risque de rechute et un
+effet sur les attributs physiques à court terme.
+
+### 6.5 Staff
+
+Les membres du staff couvrent : entraîneur principal, adjoints, préparateurs physiques,
+entraîneurs des jeunes, recruteurs, médecin, kinés, analyste de données, directeur sportif.
+Chacun a des attributs (compétence, détermination, relationnel, spécialité) et une zone
+d'influence sur la simulation.
+
+---
+
+## 7. Clubs et équipes
+
+Un club est une structure administrative (finances, réputation, infrastructures, vision) qui
+aligne une ou plusieurs équipes. Chaque équipe a un effectif, un encadrement, une tactique par
+défaut et un niveau de compétition.
+
+Sous-structures à prévoir : équipe réserve, équipes de jeunes par tranche d'âge, équipes
+affiliées (prêt de joueurs, partage de formation), équipe féminine, section amateur.
+
+Un club possède des **infrastructures** notées : centre de formation, centre médical,
+recrutement, stade, boutique. Elles influencent des probabilités, jamais directement un résultat.
+
+---
+
+## 8. Contrats, marché et mobilité
+
+### 8.1 Contrat
+
+Un contrat lie une personne à une équipe pour une durée, une rémunération hebdomadaire ou
+mensuelle, des primes (apparition, but, titre), des clauses (libération, option, pourcentage à
+la revente), et éventuellement un rôle promis (titulaire, rotation, doublure).
+
+Le contrat a un **coût réel** pour le club (salaire + charges + amortissement du transfert) qui
+doit être distinct du salaire affiché.
+
+### 8.2 Négociation
+
+La négociation est un échange borné en tours, avec une mémoire : un club se souvient d'une
+offre refusée, un agent se souvient d'une promesse non tenue. Trois variables pilotent l'issue :
+l'écart financier, la valeur sportive du projet, et la relation entre les parties.
+
+Un refus doit toujours avoir une raison identifiable par le joueur (salaire, temps de jeu,
+réputation, rôle, délai).
+
+### 8.3 Transferts
+
+Deux fenêtres par saison, paramétrables par nation. Un transfert peut être : définitif,
+avec paiement échelonné, avec bonus conditionnels, avec pourcentage de revente, ou prêt
+(sec, avec option d'achat, avec obligation d'achat, avec participation au salaire).
+
+Le club vendeur évalue selon : besoin au poste, valeur sportive, âge, potentiel, profondeur
+d'effectif, situation financière, calendrier. Un club en difficulté financière vend plus vite.
+
+### 8.4 Éligibilité et permis
+
+Chaque nation définit ses règles d'éligibilité : quotas d'étrangers, permis de travail avec
+critères (sélections, niveau du championnat d'origine, salaire), exceptions, exemptions.
+Les règles sont **des données**, pas du code : une nation doit pouvoir changer de régime sans
+recompiler.
+
+---
+
+## 9. Finances
+
+### 9.1 Revenus
+
+Billetterie (affluence × prix × catégories), droits télévisions (par compétition et classement),
+sponsoring (principal, équipementier, secondaires), merchandising (réputation et taille de la
+base de supporters), primes de compétition, ventes de joueurs, subventions.
+
+### 9.2 Dépenses
+
+Salaires et charges, amortissement des transferts, fonctionnement du stade, infrastructures,
+académie, déplacements, indemnités de licenciement, intérêts d'emprunt.
+
+### 9.3 Contrôles
+
+Trois mécanismes, tous paramétrables par compétition : plafond de masse salariale, équilibre
+financier sur plusieurs saisons, plafond d'investissement. Les sanctions sont graduées :
+avertissement, amende, restriction de recrutement, retrait de points, exclusion.
+
+### 9.4 Lisibilité
+
+Le joueur doit pouvoir répondre en un écran à : combien je gagne, combien je dépense, combien il
+me reste, et quelles sont les échéances des douze prochains mois. Toute ligne doit être
+cliquable jusqu'à son détail.
+
+---
+
+## 10. Compétitions
+
+### 10.1 Formats
+
+Le moteur doit gérer, par paramétrage : championnat aller-retour, format à plusieurs phases,
+poules, élimination directe avec ou sans match retour, barrages, phases finales, tournois courts.
+
+### 10.2 Règles
+
+Une compétition porte un ensemble de règles : nombre de remplaçants, critères de départage,
+quotas de joueurs formés localement, restrictions d'âge, primes, sanctions disciplinaires.
+Les règles composent entre elles (une coupe hérite des règles de base de sa nation).
+
+### 10.3 Montées, descentes et qualifications
+
+Chaque compétition définit ses places qualificatives vers d'autres compétitions, avec des
+critères (classement, vainqueur de coupe, fair-play, coefficient). Un club doit pouvoir savoir
+« pourquoi je suis qualifié » et « pourquoi je ne le suis pas ».
+
+### 10.4 Calendrier et enjeux
+
+Une rencontre porte un enjeu calculé ( titre, maintien, qualification, derby, revanche). Cet
+enjeu alimente la motivation des joueurs, la couverture médiatique et la confiance du board.
+
+---
+
+## 11. Le match
+
+### 11.1 Entrées
+
+Deux équipes, leur tactique, leurs instructions, l'état des joueurs, le terrain, la météo,
+l'arbitre, l'enjeu. Aucune autre entrée : le match ne lit pas l'interface.
+
+### 11.2 Simulation
+
+Le match avance par ticks courts. À chaque tick, chaque joueur prend une décision (se déplacer,
+presser, passer, tirer, tacler) selon ses attributs, son rôle, ses consignes, sa condition et le
+contexte spatial. Les duels se résolvent par comparaison probabiliste, jamais par script.
+
+Le moteur produit une **trace d'événements** : passes, tirs, arrêts, fautes, cartons, buts,
+changements de possession, avec position, minute et acteur. La trace est la source unique de
+vérité pour les statistiques, le rendu et le replay.
+
+### 11.3 Sortie
+
+Statistiques d'équipe et de joueur, notes individuelles justifiées, événements, fatigue, blessures,
+cartons, et un résumé lisible. La note d'un joueur doit être décomposable (contribution offensive,
+défensive, discipline, efficacité).
+
+### 11.4 Déterminisme
+
+Une même graine, mêmes effectifs, mêmes consignes ⇒ même match, au tick près. Le moteur utilise
+un générateur pseudo-aléatoire par sous-système (duels, blessures, arbitrage) pour qu'un
+changement local n'altère pas tout le reste.
+
+### 11.5 Rendu
+
+Le rendu est un **consommateur** de la trace. Trois niveaux : résumé textuel, vue 2D, vue 3D
+optionnelle. Le jeu doit être entièrement jouable sans 3D.
+
+### 11.6 Tactique
+
+Une tactique combine : une formation (positions de base), des rôles par poste, des consignes
+collectives (hauteur, pressing, largeur, rythme, construction) et des consignes individuelles
+(marquage, liberté, tirs de loin). Les consignes doivent produire des effets mesurables et
+explicables, pas des placebo.
+
+---
+
+## 12. Vestiaire, morale et relations
+
+Le groupe est un réseau de relations : affinités entre joueurs, respect envers l'entraîneur,
+hiérarchie informelle (leaders, influenceurs, marges). La cohésion influence la performance
+collective, la probabilité de conflit et la réaction aux décisions.
+
+Outils du joueur : réunion d'équipe, entretien individuel, promesses (temps de jeu, rôle,
+transfert), sanctions, mise à l'écart. Chaque promesse est un engagement daté, suivi et évalué.
+
+Un joueur mécontent doit exprimer une **raison** (temps de jeu, salaire, ambitions, conflit,
+résultats) et une **attente** chiffrée, sinon le système est incompréhensible.
+
+---
+
+## 13. Entraînement et développement
+
+Trois programmes par semaine, par équipe ou par joueur : physique, technique, tactique, repos,
+récupération, cohésion. Chaque programme a un coût de fatigue et un gain attendu par attribut.
+
+L'intensité globale règle le curseur performance/blessure. Le staff module l'efficacité.
+Un joueur surutilisé progresse moins et se blesse plus : c'est le cœur du dilemme de gestion.
+
+---
+
+## 14. Formation, jeunes et recrutement
+
+Chaque club a une académie notée, un budget et un réseau de recrutement. Les jeunes générés
+chaque saison (« nouvelles générations ») ont un profil déterminé par la nation, la réputation du
+club, la qualité de l'académie et une part d'aléatoire.
+
+Les recruteurs produisent des **rapports** avec une incertitude : un joueur inconnu a une
+fourchette d'attributs large, un joueur suivi longtemps a une fourchette étroite. L'incertitude
+est une mécanique, pas un décor.
+
+---
+
+## 15. Médias et pression
+
+Conférences de presse, interviews, réactions aux rumeurs, déclarations. Les médias posent des
+questions contextuelles (forme, transfert, rivalité, crise) et les réponses modifient : moral des
+joueurs, relation avec le board, réputation du manager, réaction des supporters.
+
+Le système doit rester **non répétitif** : banque de questions par contexte, avec variantes et
+mémoire des réponses récentes.
+
+---
+
+## 16. Conseil d'administration et vision
+
+Le board fixe des objectifs (classement, finances, jeu, formation), une enveloppe de transfert,
+un budget salarial, et une vision à moyen terme (identité de jeu, développement des jeunes).
+Il évalue le manager par la confiance, mise à jour après chaque événement significatif.
+
+Toute demande du manager (budget, infrastructures, recrutement) a un coût politique et une
+probabilité de refus motivée.
+
+---
+
+## 17. Interface
+
+Écrans indispensables :
+
+1. Effectif (liste, tri, comparaison, notes de rol)
+2. Fiche joueur (attributs, contrat, historique, rapports)
+3. Tactique (terrain, rôles, consignes, répétition)
+4. Match (résumé, stats, notes, replay)
+5. Calendrier et résultats
+6. Transferts (recherche, filtres, négociations en cours)
+7. Finances (mensuel, annuel, projections)
+8. Compétitions (classements, calendrier, règles)
+9. Actualités (filtrées, priorisées, cliquables)
+10. Entraînement (programmes, charge, blessures)
+11. Staff et académie
+12. Réunions et conversations
+
+Principe : **aucun écran ne bloque la simulation**, et tout chiffre affiché est cliquable
+jusqu'à son calcul.
+
+---
+
+## 18. Intelligence artificielle des clubs
+
+Un club non joueur doit : choisir un onze, adapter sa tactique à l'adversaire, recruter selon
+ses besoins, gérer les contrats, réagir aux blessures, et changer d'entraîneur en cas d'échec.
+
+Ces décisions sont **prioritisées par un budget de calcul** : chaque club a un quota de réflexion
+par jour, ce qui garantit que la simulation d'une journée reste bornée en temps.
+
+---
+
+## 19. Performance
+
+Objectifs mesurables, testés en intégration continue :
+
+- une journée de championnat complet (toutes les rencontres, tous les clubs) en moins d'une seconde ;
+- un match simulé en moins de 15 ms sans rendu ;
+- une saison complète en moins de deux minutes ;
+- aucune allocation dans la boucle de match ;
+- sauvegarde incrémentale et chargement paresseux des historiques.
+
+Le moteur doit être utilisable **headless**, en ligne de commande, pour les tests et l'équilibrage.
+
+---
+
+## 20. Modding et données
+
+- Format de données ouvert et documenté (texte lisible + binaire compact pour les grosses bases).
+- Éditeur intégré pour clubs, joueurs, compétitions, règles.
+- API de greffons : événements de simulation exposés, règles surchargeables, écrans additionnels.
+- Import de bases externes via un adaptateur documenté.
+- Tout contenu communautaire est versionné et validable avant chargement.
+
+---
+
+## 21. Multijoueur
+
+Deux modes : asynchrone (plusieurs managers sur une même partie, chacun joue son tour) et
+temps réel (marché commun, rencontres simultanées). Le serveur est **autoritaire** : il exécute
+le moteur, les clients n'envoient que des intentions.
+
+---
+
+## 22. Feuille de route
+
+| Jalon | Contenu | Critère de sortie |
+|---|---|---|
+| 0 | Modèle de données + générateur de monde fictif | un monde de 500 clubs se charge et se sauvegarde |
+| 1 | Calendrier, compétitions, résultats simulés grossièrement | une saison se déroule sans intervention |
+| 2 | Moteur de match complet + statistiques | un match est reproductible et expliqué |
+| 3 | Transferts, contrats, finances | un marché complet se déroule sans incohérence |
+| 4 | Entraînement, blessures, progression | un joueur évolue de façon crédible sur 10 saisons |
+| 5 | Morale, réunions, médias, board | le joueur peut « perdre le vestiaire » |
+| 6 | Interface jouable | une saison complète en interface, sans blocage |
+| 7 | Éditeur, modding, import | un contenu communautaire se charge |
+| 8 | Multijoueur asynchrone | deux managers terminent une saison |
+
+---
+
+## 23. Non-objectifs (pour la v1)
+
+- 3D photoréaliste et animations faciales.
+- Licences officielles et données réelles sous contrat.
+- Match joué à la manette.
+- Une profondeur identique à un jeu commercial sur *tous* les sous-systèmes : mieux vaut cinq
+  systèmes excellents que cinquante approximatifs.

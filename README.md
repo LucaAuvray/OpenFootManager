@@ -1,0 +1,99 @@
+# OpenFootManager
+
+**Jeu de gestion de football libre, rapide et moddable, écrit en Rust.**
+*Open-source football management game written in Rust. [English summary below](#english-summary).*
+
+> 🚧 **Phase de conception.** Le dépôt contient la spécification du jeu ; il n'y a pas encore de
+> code jouable. C'est le meilleur moment pour discuter des choix de fond.
+
+## Pourquoi
+
+Les jeux de gestion de football ont une communauté fidèle et des défauts connus : une saison qui
+prend une soirée, des écrans qui rament, des sauvegardes cassées après une mise à jour, des
+décisions qu'on ne comprend pas.
+
+OpenFootManager part de zéro, sans trente ans d'héritage technique, avec quatre promesses :
+
+- **Rapide** : une journée de championnat complète simulée en moins d'une seconde, un match en
+  moins de 15 ms.
+- **Transparent** : chaque refus, chaque note, chaque qualification s'explique par une raison
+  chiffrée. « Pourquoi ce joueur refuse mon offre ? » a toujours une réponse.
+- **Moddable** : ligues, pays et règles décrits en données ouvertes, éditeur intégré, API de
+  greffons. Ajouter une ligue ne demande pas de recompiler.
+- **Libre** : code sous GPL, pas de DRM, pas de connexion obligatoire.
+
+## Principes
+
+1. **La simulation ne dépend pas de l'affichage.** Le moteur tourne sans interface, en ligne de
+   commande, et donne le même résultat à partir de la même graine. Un bug se reproduit en une
+   commande.
+2. **Le joueur comprend ce qui se passe.** Tout chiffre affiché est cliquable jusqu'à son calcul.
+3. **Le contenu appartient à la communauté.** Formats ouverts, monde fictif par défaut, outils
+   d'import.
+
+Un match est simulé une seule fois et produit une trace d'événements : la vue texte, la vue 2D et
+la vue 3D (optionnelle) ne font que la rejouer. Le jeu est entièrement jouable sans 3D, y compris
+sur un petit portable.
+
+## Objectifs de performance
+
+Mesurés en intégration continue : un objectif manqué fait échouer le build.
+
+| Mesure | Cible |
+|---|---|
+| Match simulé (sans rendu) | < 15 ms |
+| Journée complète, tous les clubs | < 1 s |
+| Saison complète (1 nation, 3 divisions) | < 2 min |
+| Chargement d'une sauvegarde | < 2 s |
+| Recherche parmi 500 000 joueurs | < 100 ms |
+| Changement d'écran | < 16 ms |
+
+## Feuille de route
+
+| Jalon | Contenu | Critère de sortie |
+|---|---|---|
+| 0 | Modèle de données + générateur de monde fictif | un monde de 500 clubs se charge et se sauvegarde |
+| 1 | Calendrier, compétitions, résultats simulés grossièrement | une saison se déroule sans intervention |
+| 2 | Moteur de match complet + statistiques | un match est reproductible et expliqué |
+| 3 | Transferts, contrats, finances | un marché complet se déroule sans incohérence |
+| 4 | Entraînement, blessures, progression | un joueur évolue de façon crédible sur 10 saisons |
+| 5 | Morale, réunions, médias, board | on peut « perdre le vestiaire » |
+| 6 | Interface jouable | une saison complète en interface, sans blocage |
+| 7 | Éditeur, modding, import | un contenu communautaire se charge |
+| 8 | Multijoueur asynchrone | deux managers terminent une saison |
+
+## Documentation
+
+- [`docs/SPEC.md`](docs/SPEC.md) : les règles du jeu, le modèle de données, la feuille de route.
+- [`docs/SYSTEMS.md`](docs/SYSTEMS.md) : l'inventaire de tout ce qu'un jeu de ce genre doit simuler.
+- [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) : les défauts du genre et les choix qui les évitent.
+- [`PROVENANCE.md`](PROVENANCE.md) : la charte clean-room.
+
+## Contribuer
+
+Le projet est en conception. Le plus utile aujourd'hui : lire la spec et ouvrir une issue pour la
+critiquer, la compléter ou proposer un choix technique (interface, rendu 2D/3D, format des règles).
+Le code arrive avec le jalon 0.
+
+## Clean-room et mentions légales
+
+OpenFootManager n'est affilié à aucun éditeur de jeu vidéo. Il reprend un genre, pas un jeu :
+aucun code, nom, visuel, donnée ou valeur numérique d'un jeu existant n'est utilisé (voir
+[`PROVENANCE.md`](PROVENANCE.md)). Aucune donnée réelle sous licence (clubs, joueurs) n'est fournie.
+
+## Licence
+
+[GNU GPL v3](LICENSE).
+
+---
+
+## English summary
+
+OpenFootManager is a free and open-source football (soccer) management game written in Rust. It is
+in the design phase: this repository holds the full game specification (in French), no playable
+code yet.
+
+Goals: a full match day simulated in under a second, a match in under 15 ms, explainable decisions
+everywhere, data-driven moddable rules, a headless deterministic engine, a 2D match view (3D
+optional), asynchronous multiplayer, no DRM. Clean-room: no code, names, assets or data from any
+existing game. Licensed under the GPL v3.
