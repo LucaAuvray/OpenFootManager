@@ -100,12 +100,13 @@ regroupement se font sur les identifiants et les index, jamais sur les chaînes.
 
 ### 6.1 Attributs
 
-Un joueur possède trois familles d'attributs, chacune sur une échelle de 1 à 20 :
+Un joueur possède quatre familles d'attributs, chacune sur une échelle de 1 à 20 :
 
 - **Technique** : contrôle, passe, tir, dribble, tête, tacles, marquage, coups de pied arrêtés.
 - **Mental** : agressivité, anticipation, sang-froid, concentration, créativité, décisions,
   détermination, leadership, positionnement, travail d'équipe.
 - **Physique** : accélération, vitesse, endurance, force, détente, agilité, équilibre.
+- **Gardien** : arrêts réflexes, prise de balle, jeu aérien, sorties.
 
 À cela s'ajoutent des qualités transverses : pied fort, taille, poids, polyvalence par poste,
 aptitudes particulières (gestes techniques signature), réputation, potentiel, âge.
