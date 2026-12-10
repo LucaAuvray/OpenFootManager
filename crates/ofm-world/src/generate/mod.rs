@@ -1,6 +1,9 @@
 //! Fictional world generator. Integers only, one random stream per nation and per club.
 
 mod naming;
+mod people;
+
+pub use people::{PERSONS_PER_CLUB, SENIOR_SHAPE, STAFF_PER_CLUB, U19_SHAPE};
 
 use std::collections::HashSet;
 
@@ -58,6 +61,7 @@ pub fn league_sizes(clubs: u32) -> Vec<u32> {
 
 const KIND_NATION: u64 = 1;
 const KIND_CLUB: u64 = 2;
+const KIND_FREE: u64 = 3;
 
 const CLUB_WORDS: &[&str] = &[
     "FC", "SC", "AC", "Club", "Athletic", "Racing", "Olympic", "City", "Rovers", "Union", "Sport",
@@ -76,14 +80,24 @@ pub fn generate(params: &GenParams, seed: u64) -> World {
         params.clubs,
         params.nations
     );
+    let in_clubs = u64::from(params.clubs) * u64::from(PERSONS_PER_CLUB);
+    assert!(
+        u64::from(params.persons) >= in_clubs,
+        "generate : {} personnes ne suffisent pas pour {} clubs ({in_clubs} au minimum)",
+        params.persons,
+        params.clubs
+    );
     let mut w = World::default();
     w.meta = Meta {
         seed,
         today: params.start,
     };
+
+    // Nations first, with their cities, leagues and name pools: foreign players need every pool.
     let mut nation_names = HashSet::new();
     let mut codes = HashSet::new();
-    let mut club_index = 0;
+    let mut plans = Vec::new();
+    let mut pools = Vec::new();
     for (n, &club_count) in clubs_per_nation(params.clubs, params.nations)
         .iter()
         .enumerate()
@@ -112,7 +126,12 @@ pub fn generate(params: &GenParams, seed: u64) -> World {
                 tier: u8::try_from(t).expect("at most 255 tiers per nation"),
             });
         }
+        pools.push(people::NamePool::new(&mut rng, style, &mut w.names));
+        plans.push((nation, style, first_city, city_count, first_league, tiers));
+    }
 
+    let mut club_index = 0;
+    for (nation, style, first_city, city_count, first_league, tiers) in plans {
         let mut club_names = HashSet::new();
         let mut local = 0;
         for (t, &size) in tiers.iter().enumerate() {
@@ -132,12 +151,24 @@ pub fn generate(params: &GenParams, seed: u64) -> World {
                     tiers: tiers.len(),
                     style,
                 };
-                add_club(&mut w, &mut rng, &new, &mut club_names);
+                let club = add_club(&mut w, &mut rng, &new, &mut club_names);
+                let ctx = people::ClubContext {
+                    club,
+                    nation,
+                    tier: t,
+                    tiers: tiers.len(),
+                    start: params.start,
+                    pools: &pools,
+                };
+                people::add_club_people(&mut w, &mut rng, &ctx);
                 local += 1;
                 club_index += 1;
             }
         }
     }
+
+    let free = (u64::from(params.persons) - in_clubs) as u32;
+    people::add_free_people(&mut w, seed, free, params.start, &pools);
     w.rebuild_indexes();
     w
 }
@@ -190,7 +221,7 @@ struct NewClub {
 }
 
 /// Adds a club, its stadium, its senior team (in its league) and its under-19 team.
-fn add_club(w: &mut World, rng: &mut Rng, new: &NewClub, taken: &mut HashSet<String>) {
+fn add_club(w: &mut World, rng: &mut Rng, new: &NewClub, taken: &mut HashSet<String>) -> ClubId {
     let city_name = w.names.get(w.cities[new.city.index()].name).to_owned();
     let name = naming::unique(rng, taken, |r| {
         let word = r.pick(CLUB_WORDS);
@@ -230,6 +261,7 @@ fn add_club(w: &mut World, rng: &mut Rng, new: &NewClub, taken: &mut HashSet<Str
         kind: TeamKind::Under19,
         league: None,
     });
+    club
 }
 
 /// Test parameters: many nations, small enough for debug builds.

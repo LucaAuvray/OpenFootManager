@@ -1,0 +1,384 @@
+//! Players, staff, people outside clubs and their contracts.
+
+use ofm_core::{Date, Rng};
+
+use super::{KIND_FREE, naming, stream};
+use crate::ids::*;
+use crate::model::*;
+use crate::names::Names;
+use crate::world::World;
+
+/// Players per position, in the order of `Position::ALL`.
+pub const SENIOR_SHAPE: [u8; Position::COUNT] = [3, 4, 4, 2, 3, 2, 2, 2, 3];
+pub const U19_SHAPE: [u8; Position::COUNT] = [2, 3, 3, 1, 2, 2, 1, 2, 2];
+pub const STAFF_PER_CLUB: u32 = 4;
+pub const PERSONS_PER_CLUB: u32 = 47;
+
+const fn total(shape: &[u8; Position::COUNT]) -> u32 {
+    let (mut i, mut sum) = (0, 0);
+    while i < shape.len() {
+        sum += shape[i] as u32;
+        i += 1;
+    }
+    sum
+}
+
+const _: () =
+    assert!(total(&SENIOR_SHAPE) + total(&U19_SHAPE) + STAFF_PER_CLUB == PERSONS_PER_CLUB);
+
+const FIRST_NAMES_PER_NATION: usize = 150;
+const LAST_NAMES_PER_NATION: usize = 600;
+const FREE_BATCH: u32 = 1_024;
+
+/// Interned first and last names in a nation's style, shared by all its people.
+pub(crate) struct NamePool {
+    first: Vec<NameId>,
+    last: Vec<NameId>,
+}
+
+impl NamePool {
+    pub(crate) fn new(rng: &mut Rng, style: u8, names: &mut Names) -> NamePool {
+        let first = (0..FIRST_NAMES_PER_NATION)
+            .map(|_| names.intern(&naming::make_word(rng, style, 2)))
+            .collect();
+        let last = (0..LAST_NAMES_PER_NATION)
+            .map(|_| names.intern(&naming::make_name(rng, style)))
+            .collect();
+        NamePool { first, last }
+    }
+}
+
+pub(crate) struct ClubContext<'a> {
+    pub club: ClubId,
+    pub nation: NationId,
+    /// 0 for the first tier.
+    pub tier: usize,
+    pub tiers: usize,
+    pub start: Date,
+    pub pools: &'a [NamePool],
+}
+
+/// Senior squad, under-19 squad and staff of one club, each with a contract.
+pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
+    let senior = TeamId::from_index(2 * ctx.club.index());
+    let u19 = TeamId::from_index(2 * ctx.club.index() + 1);
+    let base = 14 - (ctx.tier * 8 / ctx.tiers) as i32;
+    let squads = [
+        (senior, SENIOR_SHAPE, base, (17, 35), 5),
+        (u19, U19_SHAPE, base - 5, (15, 18), 3),
+    ];
+    for (team, shape, base, ages, max_years) in squads {
+        for (&position, &count) in Position::ALL.iter().zip(&shape) {
+            for _ in 0..count {
+                let nation = club_nationality(rng, ctx);
+                let mut p = person(rng, ctx.pools, nation, Role::Player, ages, ctx.start);
+                fill_player(&mut p, rng, position, base);
+                let level = u32::from(p.level());
+                let mut wage = level * level * 40 * tier_share(ctx) / 100 + rng.below(100);
+                if team == u19 {
+                    wage /= 4;
+                }
+                sign(w, rng, p, team, max_years, wage.max(20), ctx.start);
+            }
+        }
+    }
+    for _ in 0..STAFF_PER_CLUB {
+        let nation = club_nationality(rng, ctx);
+        let p = person(rng, ctx.pools, nation, Role::Staff, (30, 65), ctx.start);
+        let wage = rng.range(500, 3_000) as u32 * tier_share(ctx) / 100;
+        sign(w, rng, p, senior, 5, wage.max(100), ctx.start);
+    }
+}
+
+/// Referees, journalists, agents, officials, then free players without a contract.
+pub(crate) fn add_free_people(
+    w: &mut World,
+    seed: u64,
+    count: u32,
+    start: Date,
+    pools: &[NamePool],
+) {
+    let groups = [
+        (Role::Referee, count * 2 / 100, (25, 50)),
+        (Role::Journalist, count * 25 / 1000, (25, 65)),
+        (Role::Agent, count * 2 / 100, (25, 65)),
+        (Role::Official, count * 25 / 1000, (25, 65)),
+    ];
+    let others: u32 = groups.iter().map(|g| g.1).sum();
+    let groups = groups
+        .into_iter()
+        .chain([(Role::Player, count - others, (17, 36))]);
+    let mut rng = Rng::from_seed(0);
+    let mut i = 0;
+    for (role, n, ages) in groups {
+        for _ in 0..n {
+            if i % FREE_BATCH == 0 {
+                rng = stream(seed, KIND_FREE, (i / FREE_BATCH) as usize);
+            }
+            let nation = NationId(rng.below(pools.len() as u32));
+            let mut p = person(&mut rng, pools, nation, role, ages, start);
+            if role == Role::Player {
+                let base = rng.range(3, 12);
+                let position = *rng.pick(&Position::ALL);
+                fill_player(&mut p, &mut rng, position, base);
+            }
+            w.persons.push(p);
+            i += 1;
+        }
+    }
+}
+
+/// Wage share of the club's tier, in percent: 100 for the first tier.
+fn tier_share(ctx: &ClubContext) -> u32 {
+    ((ctx.tiers - ctx.tier) * 100 / ctx.tiers) as u32
+}
+
+/// The club's nation in most cases, any nation otherwise.
+fn club_nationality(rng: &mut Rng, ctx: &ClubContext) -> NationId {
+    if rng.below(100) < 85 {
+        ctx.nation
+    } else {
+        NationId(rng.below(ctx.pools.len() as u32))
+    }
+}
+
+/// A person with player data at zero.
+fn person(
+    rng: &mut Rng,
+    pools: &[NamePool],
+    nation: NationId,
+    role: Role,
+    (youngest, oldest): (i32, i32),
+    start: Date,
+) -> Person {
+    let pool = &pools[nation.index()];
+    let first_name = *rng.pick(&pool.first);
+    let last_name = *rng.pick(&pool.last);
+    let age = rng.range(youngest, oldest);
+    Person {
+        first_name,
+        last_name,
+        birth: birth_for_age(rng, start, age),
+        nation,
+        role,
+        reputation: rng.below(3_000) as u16,
+        foot: Foot::Right,
+        height_cm: 0,
+        weight_kg: 0,
+        attrs: [0; Attr::COUNT],
+        positions: [0; Position::COUNT],
+        potential: 0,
+    }
+}
+
+/// A birth date that makes the person exactly `age` years old on `start`.
+fn birth_for_age(rng: &mut Rng, start: Date, age: i32) -> Date {
+    let (y, m, d) = start.ymd();
+    let same_day = |years: i32| {
+        Date::from_ymd(y - years, m, d)
+            .or_else(|| Date::from_ymd(y - years, m, d - 1)) // 29 February
+            .expect("valid birth date")
+    };
+    let latest = same_day(age);
+    let earliest = same_day(age + 1).add_days(1);
+    earliest.add_days(rng.below((latest.days() - earliest.days() + 1) as u32) as i32)
+}
+
+/// Fills the player data around `base`, the expected level (1 to 20).
+fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, base: i32) {
+    let keeper = position == Position::Goalkeeper;
+    for a in Attr::ALL {
+        let value = match (keeper, Attr::GOALKEEPING.contains(&a)) {
+            (false, true) => rng.range(1, 5),
+            (true, false) => base - 4 + rng.range(-3, 3),
+            _ => base + rng.range(-3, 3),
+        };
+        p.attrs[a as usize] = value.clamp(1, 20) as u8;
+    }
+    p.positions[position as usize] = 20;
+    if !keeper {
+        for _ in 0..rng.below(3) {
+            let other = *rng.pick(&Position::ALL[1..]);
+            if other != position {
+                p.positions[other as usize] = rng.range(5, 15) as u8;
+            }
+        }
+    }
+    p.foot = match rng.below(100) {
+        0..70 => Foot::Right,
+        70..95 => Foot::Left,
+        _ => Foot::Both,
+    };
+    let height = if keeper {
+        rng.range(185, 200)
+    } else {
+        rng.range(165, 195)
+    };
+    p.height_cm = height as u8;
+    p.weight_kg = (height - 105 + rng.range(-6, 10)) as u8;
+    let level = p.level();
+    p.potential = rng.range(i32::from(level), 20) as u8;
+    p.reputation = u16::from(level) * 400 + rng.below(400) as u16;
+}
+
+/// Adds the person with a contract from `start` to 30 June, one to `max_years` years later.
+fn sign(
+    w: &mut World,
+    rng: &mut Rng,
+    p: Person,
+    team: TeamId,
+    max_years: i32,
+    wage: u32,
+    start: Date,
+) {
+    let person = PersonId::from_index(w.persons.len());
+    w.persons.push(p);
+    let end =
+        Date::from_ymd(start.ymd().0 + rng.range(1, max_years), 6, 30).expect("valid end date");
+    w.contracts.push(Contract {
+        person,
+        team,
+        start,
+        end,
+        weekly_wage: wage,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::generate::{small_params as small, *};
+
+    #[test]
+    fn standard_world_has_exact_volumetry() {
+        let w = generate(&GenParams::preset(WorldSize::Standard), 42);
+        let count = |r| w.persons.iter().filter(|p| p.role == r).count();
+        assert_eq!(w.persons.len(), 120_000);
+        assert_eq!(count(Role::Player), 109_316);
+        assert_eq!(count(Role::Staff), 2_000);
+        assert_eq!(count(Role::Referee), 1_930);
+        assert_eq!(count(Role::Journalist), 2_412);
+        assert_eq!(count(Role::Agent), 1_930);
+        assert_eq!(count(Role::Official), 2_412);
+        assert_eq!(w.contracts.len(), 23_500);
+        assert!(
+            w.names.len() < w.persons.len(),
+            "les noms doivent être internés"
+        );
+        assert_eq!(w.validate(), Ok(()));
+    }
+
+    #[test]
+    fn squads_have_the_pinned_shape() {
+        let w = generate(&small(), 7);
+        for (i, team) in w.teams.iter().enumerate() {
+            let start = w.meta.today;
+            let mut shape = [0u8; Position::COUNT];
+            for p in w.squad_at(TeamId::from_index(i), start) {
+                let p = &w.persons[p.index()];
+                if p.role == Role::Player {
+                    shape[p.best_position() as usize] += 1;
+                }
+            }
+            let expected = if team.kind == TeamKind::Senior {
+                SENIOR_SHAPE
+            } else {
+                U19_SHAPE
+            };
+            assert_eq!(shape, expected, "équipe {i}");
+        }
+    }
+
+    #[test]
+    fn ages_fit_roles() {
+        let w = generate(&small(), 7);
+        let start = w.meta.today;
+        let mut kind_of = vec![None; w.persons.len()];
+        for c in &w.contracts {
+            kind_of[c.person.index()] = Some(w.teams[c.team.index()].kind);
+        }
+        for (i, p) in w.persons.iter().enumerate() {
+            let age = p.birth.age_on(start);
+            let ok = match (p.role, kind_of[i]) {
+                (Role::Player, Some(TeamKind::Senior)) => (17..=35).contains(&age),
+                (Role::Player, Some(TeamKind::Under19)) => (15..=18).contains(&age),
+                (Role::Player, None) => (17..=36).contains(&age),
+                (Role::Staff, _) => (30..=65).contains(&age),
+                (Role::Referee, _) => (25..=50).contains(&age),
+                _ => (25..=65).contains(&age),
+            };
+            assert!(ok, "personne {i} ({:?}) a {age} ans", p.role);
+        }
+    }
+
+    #[test]
+    fn players_are_coherent() {
+        let w = generate(&small(), 7);
+        for p in w.persons.iter().filter(|p| p.role == Role::Player) {
+            assert_eq!(p.positions[p.best_position() as usize], 20);
+            assert!((p.level()..=20).contains(&p.potential));
+            if p.best_position() != Position::Goalkeeper {
+                assert!(Attr::GOALKEEPING.iter().all(|a| p.attr(*a) <= 5));
+            }
+        }
+    }
+
+    #[test]
+    fn contracts_run_from_start_to_a_june_30() {
+        let w = generate(&small(), 7);
+        for c in &w.contracts {
+            let (y, m, d) = c.end.ymd();
+            let max = if w.teams[c.team.index()].kind == TeamKind::Senior {
+                5
+            } else {
+                3
+            };
+            assert_eq!((c.start, m, d), (w.meta.today, 6, 30));
+            assert!((1..=max).contains(&(y - 2026)));
+            assert!(c.weekly_wage > 0);
+        }
+    }
+
+    #[test]
+    fn level_wages_and_nationality_follow_the_club() {
+        let w = generate(&GenParams::preset(WorldSize::Standard), 42);
+        let is_player = |c: &Contract| w.persons[c.person.index()].role == Role::Player;
+        let club_nation = |c: &Contract| {
+            w.cities[w.clubs[w.teams[c.team.index()].club.index()].city.index()].nation
+        };
+        let players = w.contracts.iter().filter(|c| is_player(c)).count();
+        let local = w
+            .contracts
+            .iter()
+            .filter(|c| is_player(c) && w.persons[c.person.index()].nation == club_nation(c))
+            .count();
+        assert!(local * 10 >= players * 7, "{local}/{players}");
+
+        let average = |league: usize| {
+            let (mut level, mut wage, mut n) = (0u64, 0u64, 0u64);
+            for team in w.teams_in_league(CompetitionId::from_index(league)) {
+                for c in w
+                    .contracts_of_team(*team)
+                    .iter()
+                    .map(|c| &w.contracts[c.index()])
+                    .filter(|c| is_player(c))
+                {
+                    level += u64::from(w.persons[c.person.index()].level());
+                    wage += u64::from(c.weekly_wage);
+                    n += 1;
+                }
+            }
+            (level / n, wage / n)
+        };
+        for nation in 0..w.nations.len() {
+            let mut leagues: Vec<usize> = (0..w.competitions.len())
+                .filter(|&i| w.competitions[i].nation.index() == nation)
+                .collect();
+            leagues.sort_by_key(|&i| w.competitions[i].tier);
+            let (top, bottom) = (average(leagues[0]), average(*leagues.last().unwrap()));
+            assert!(
+                top.0 > bottom.0 && top.1 > bottom.1,
+                "nation {nation} : {top:?} contre {bottom:?}"
+            );
+        }
+    }
+}
