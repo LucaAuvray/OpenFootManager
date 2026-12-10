@@ -231,9 +231,11 @@ fn add_club(w: &mut World, rng: &mut Rng, new: &NewClub, taken: &mut HashSet<Str
             format!("{word} {city_name}")
         }
     });
-    // Reputation falls by tier; the jitter stays under half a step so tier averages never cross.
+    // Reputation falls by tier; the jitter stays under half a step so tier averages never cross,
+    // and under 1 000 so the first tier stays within the 10 000 maximum.
     let step = 8_000 / new.tiers as i32;
-    let reputation = (9_000 - new.tier as i32 * step + rng.range(-step / 3, step / 3)) as u16;
+    let jitter = (step / 3).min(1_000);
+    let reputation = (9_000 - new.tier as i32 * step + rng.range(-jitter, jitter)) as u16;
 
     let stadium = StadiumId::from_index(w.stadiums.len());
     let stadium_name = format!("{} Park", naming::make_word(rng, new.style, 2));
@@ -401,5 +403,17 @@ mod tests {
     fn same_seed_same_world() {
         assert_eq!(generate(&small(), 42), generate(&small(), 42));
         assert_ne!(generate(&small(), 42), generate(&small(), 43));
+    }
+
+    #[test]
+    fn worlds_with_few_tiers_are_valid() {
+        for clubs in [1, 15, 24, 45] {
+            let params = GenParams {
+                clubs,
+                persons: clubs * PERSONS_PER_CLUB,
+                ..GenParams::preset(WorldSize::Demo)
+            };
+            assert_eq!(generate(&params, 7).validate(), Ok(()), "{clubs} clubs");
+        }
     }
 }
