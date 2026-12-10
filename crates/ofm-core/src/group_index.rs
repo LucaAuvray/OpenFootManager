@@ -1,8 +1,18 @@
 /// Compact key → values index (CSR layout): values of key `k` are `values[offsets[k]..offsets[k + 1]]`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroupIndex<V> {
     offsets: Vec<u32>,
     values: Vec<V>,
+}
+
+// Written by hand: a derive would require `V: Default`.
+impl<V> Default for GroupIndex<V> {
+    fn default() -> Self {
+        GroupIndex {
+            offsets: Vec::new(),
+            values: Vec::new(),
+        }
+    }
 }
 
 impl<V: Copy> GroupIndex<V> {

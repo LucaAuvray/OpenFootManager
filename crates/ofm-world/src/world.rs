@@ -1,6 +1,6 @@
 use std::fmt;
 
-use ofm_core::Date;
+use ofm_core::{Date, GroupIndex};
 use serde::{Deserialize, Serialize};
 
 use crate::ids::*;
@@ -28,6 +28,106 @@ pub struct World {
     pub competitions: Vec<Competition>,
     pub persons: Vec<Person>,
     pub contracts: Vec<Contract>,
+    index: Indexes,
+}
+
+/// Derived from the tables, rebuilt on load, never saved.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Indexes {
+    teams_by_club: GroupIndex<TeamId>,
+    teams_by_league: GroupIndex<TeamId>,
+    contracts_by_team: GroupIndex<ContractId>,
+    contracts_by_person: GroupIndex<ContractId>,
+}
+
+impl World {
+    /// Panics on an out-of-range reference: run `validate()` first on untrusted data.
+    pub fn rebuild_indexes(&mut self) {
+        let teams = self.teams.iter().enumerate();
+        let contracts = self.contracts.iter().enumerate();
+        self.index = Indexes {
+            teams_by_club: GroupIndex::build(
+                self.clubs.len(),
+                teams
+                    .clone()
+                    .map(|(i, t)| (t.club.index(), TeamId::from_index(i))),
+            ),
+            teams_by_league: GroupIndex::build(
+                self.competitions.len(),
+                teams.filter_map(|(i, t)| Some((t.league?.index(), TeamId::from_index(i)))),
+            ),
+            contracts_by_team: GroupIndex::build(
+                self.teams.len(),
+                contracts
+                    .clone()
+                    .map(|(i, c)| (c.team.index(), ContractId::from_index(i))),
+            ),
+            contracts_by_person: GroupIndex::build(
+                self.persons.len(),
+                contracts.map(|(i, c)| (c.person.index(), ContractId::from_index(i))),
+            ),
+        };
+    }
+
+    pub fn teams_of_club(&self, club: ClubId) -> &[TeamId] {
+        self.index.teams_by_club.get(club.index())
+    }
+
+    pub fn teams_in_league(&self, league: CompetitionId) -> &[TeamId] {
+        self.index.teams_by_league.get(league.index())
+    }
+
+    pub fn contracts_of_team(&self, team: TeamId) -> &[ContractId] {
+        self.index.contracts_by_team.get(team.index())
+    }
+
+    pub fn contracts_of_person(&self, person: PersonId) -> &[ContractId] {
+        self.index.contracts_by_person.get(person.index())
+    }
+
+    /// Contracts running on `on`, by increasing id. Reads only this person's contracts.
+    pub fn contracts_at(
+        &self,
+        person: PersonId,
+        on: Date,
+    ) -> impl Iterator<Item = ContractId> + '_ {
+        self.contracts_of_person(person)
+            .iter()
+            .copied()
+            .filter(move |c| self.contract_runs(*c, on))
+    }
+
+    pub fn squad_at(&self, team: TeamId, on: Date) -> impl Iterator<Item = PersonId> + '_ {
+        self.contracts_of_team(team)
+            .iter()
+            .filter(move |c| self.contract_runs(**c, on))
+            .map(|c| self.contracts[c.index()].person)
+    }
+
+    fn contract_runs(&self, id: ContractId, on: Date) -> bool {
+        let c = &self.contracts[id.index()];
+        c.start <= on && on <= c.end
+    }
+
+    pub fn approx_heap_bytes(&self) -> usize {
+        fn table<T>(v: &Vec<T>) -> usize {
+            v.capacity() * size_of::<T>()
+        }
+        let i = &self.index;
+        table(&self.nations)
+            + table(&self.cities)
+            + table(&self.stadiums)
+            + table(&self.clubs)
+            + table(&self.teams)
+            + table(&self.competitions)
+            + table(&self.persons)
+            + table(&self.contracts)
+            + self.names.heap_bytes()
+            + i.teams_by_club.heap_bytes()
+            + i.teams_by_league.heap_bytes()
+            + i.contracts_by_team.heap_bytes()
+            + i.contracts_by_person.heap_bytes()
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -237,7 +337,7 @@ pub(crate) fn tiny_world() -> World {
     let stadium = names.intern("Orsk Arena");
     let club = names.intern("Orsk FC");
     let league = names.intern("Vellaria Ligue 1");
-    World {
+    let mut w = World {
         meta: Meta {
             seed: 1,
             today: start,
@@ -284,7 +384,10 @@ pub(crate) fn tiny_world() -> World {
             end: Date::from_ymd(2028, 6, 30).unwrap(),
             weekly_wage: 5_000,
         }],
-    }
+        index: Indexes::default(),
+    };
+    w.rebuild_indexes();
+    w
 }
 
 #[cfg(test)]
@@ -327,5 +430,73 @@ mod tests {
         assert_eq!(w.persons[1].role, Role::Journalist);
         assert_eq!(w.persons[1].attrs, [0; Attr::COUNT]);
         assert_eq!(w.validate(), Ok(()));
+    }
+
+    fn d(y: i32, m: u8, day: u8) -> Date {
+        Date::from_ymd(y, m, day).unwrap()
+    }
+
+    #[test]
+    fn indexes_follow_tables() {
+        let w = tiny_world();
+        assert_eq!(w.teams_of_club(ClubId(0)), &[TeamId(0)]);
+        assert_eq!(w.teams_in_league(CompetitionId(0)), &[TeamId(0)]);
+        assert_eq!(w.contracts_of_team(TeamId(0)), &[ContractId(0)]);
+        assert_eq!(w.contracts_of_person(PersonId(0)), &[ContractId(0)]);
+        assert_eq!(w.contracts_of_person(PersonId(1)), &[] as &[ContractId]);
+    }
+
+    #[test]
+    fn answers_where_did_he_play_on_a_date() {
+        let mut w = tiny_world();
+        w.teams.push(Team {
+            club: ClubId(0),
+            kind: TeamKind::Under19,
+            league: None,
+        }); // TeamId(1)
+        w.contracts[0].start = d(2026, 7, 1);
+        w.contracts[0].end = d(2027, 6, 30);
+        w.contracts.push(Contract {
+            person: PersonId(0),
+            team: TeamId(1),
+            start: d(2027, 7, 1),
+            end: d(2029, 6, 30),
+            weekly_wage: 1,
+        });
+        w.rebuild_indexes();
+        let at = |day| w.contracts_at(PersonId(0), day).collect::<Vec<_>>();
+        assert_eq!(at(d(2027, 3, 12)), [ContractId(0)]);
+        assert_eq!(at(d(2027, 6, 30)), [ContractId(0)]);
+        assert_eq!(at(d(2027, 7, 1)), [ContractId(1)]);
+        assert_eq!(at(d(2028, 3, 12)), [ContractId(1)]);
+        assert!(at(d(2030, 1, 1)).is_empty());
+    }
+
+    #[test]
+    fn concurrent_contracts_are_all_returned() {
+        let mut w = tiny_world();
+        w.teams.push(Team {
+            club: ClubId(0),
+            kind: TeamKind::Under19,
+            league: None,
+        });
+        let c = w.contracts[0].clone();
+        w.contracts.push(Contract {
+            team: TeamId(1),
+            ..c
+        });
+        w.rebuild_indexes();
+        let on = w.contracts[0].start;
+        assert_eq!(
+            w.contracts_at(PersonId(0), on).collect::<Vec<_>>(),
+            [ContractId(0), ContractId(1)]
+        );
+        assert_eq!(w.squad_at(TeamId(1), on).collect::<Vec<_>>(), [PersonId(0)]);
+    }
+
+    #[test]
+    fn heap_estimate_covers_tables() {
+        let w = tiny_world();
+        assert!(w.approx_heap_bytes() >= w.persons.capacity() * std::mem::size_of::<Person>());
     }
 }
