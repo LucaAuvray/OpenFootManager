@@ -1,5 +1,6 @@
 mod date_rule;
 mod rules;
+mod schedule;
 
 pub use date_rule::{Align, DateRule, Interval};
 pub use rules::{
@@ -7,3 +8,4 @@ pub use rules::{
     PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, Side, SupercupDates, SupercupFormat,
     SupercupRules, SupercupTiming, Tie, WeekendDay, playoff_winners,
 };
+pub use schedule::round_robin;
