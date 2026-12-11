@@ -48,16 +48,22 @@ impl DateRule {
     /// The day must exist every year, so February is capped at 28.
     pub fn check(&self) -> Result<(), String> {
         if self.year > 1 {
-            return Err(format!("year offset {} out of range (0 or 1)", self.year));
+            return Err(format!(
+                "décalage d'année {} hors limites (0 ou 1)",
+                self.year
+            ));
         }
         let max = match self.month {
             1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
             4 | 6 | 9 | 11 => 30,
             2 => 28,
-            m => return Err(format!("month {m} out of range (1..=12)")),
+            m => return Err(format!("mois {m} hors limites (1 à 12)")),
         };
         if !(1..=max).contains(&self.day) {
-            return Err(format!("day {} invalid for month {}", self.day, self.month));
+            return Err(format!(
+                "jour {} invalide pour le mois {}",
+                self.day, self.month
+            ));
         }
         Ok(())
     }
@@ -80,7 +86,7 @@ impl Interval {
 
     pub fn check(&self) -> Result<(), String> {
         if self.days == 0 {
-            return Err("interval needs at least 1 day".into());
+            return Err("un intervalle dure au moins 1 jour".into());
         }
         self.start.check()
     }
