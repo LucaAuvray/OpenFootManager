@@ -59,17 +59,8 @@ impl Ctx<'_> {
         &self.rows[i]
     }
 
-    /// Value of tie-break step `step` for `team` within the tied `group` (higher ranks first).
-    /// Steps `0..criteria.len()` are the criteria, the next one is the decider matches.
-    fn value(&self, step: usize, team: u32, group: &[u32]) -> i32 {
-        let Some(&criterion) = self.criteria.get(step) else {
-            let wins = self
-                .decided
-                .iter()
-                .filter(|(w, l)| *w == team && group.contains(l))
-                .count();
-            return wins as i32;
-        };
+    /// Value of criterion `criterion` for `team` within the tied `group` (higher ranks first).
+    fn value(&self, criterion: Criterion, team: u32, group: &[u32]) -> i32 {
         let row = self.row(team);
         let away = |g: &&Played| g.away == team;
         // Games of `team` against the other members of `group`, as (goals for, goals against).
@@ -134,31 +125,46 @@ impl Ctx<'_> {
             order.push(group[0]);
             return;
         }
-        let n = self.criteria.len();
-        if step > n {
+        let Some(&criterion) = self.criteria.get(step) else {
+            // Still tied after every criterion. Always shuffle (so the RNG consumption never
+            // depends on `decided`), then stable-sort by decider wins against the group.
             let mut g = group;
             for i in (1..g.len()).rev() {
                 g.swap(i, self.rng.below(i as u32 + 1) as usize);
             }
-            for i in 0..g.len() - 1 {
+            let wins = |t: u32, g: &[u32]| {
+                self.decided
+                    .iter()
+                    .filter(|(w, l)| *w == t && g.contains(l))
+                    .count() as i32
+            };
+            let mut keyed: Vec<(i32, u32)> = g.iter().map(|&t| (wins(t, &g), t)).collect();
+            keyed.sort_by_key(|k| std::cmp::Reverse(k.0));
+            for (i, pair) in keyed.windows(2).enumerate() {
+                let decided = pair[0].0 != pair[1].0;
                 splits.push(Split {
                     upper: offset + i,
-                    by: Separator::Lots,
-                    values: (0, 0),
+                    by: if decided {
+                        Separator::Decider
+                    } else {
+                        Separator::Lots
+                    },
+                    values: if decided {
+                        (pair[0].0, pair[1].0)
+                    } else {
+                        (0, 0)
+                    },
                 });
             }
-            order.extend(g);
+            order.extend(keyed.iter().map(|k| k.1));
             return;
-        }
+        };
         let mut keyed: Vec<(i32, u32)> = group
             .iter()
-            .map(|&t| (self.value(step, t, &group), t))
+            .map(|&t| (self.value(criterion, t, &group), t))
             .collect();
         keyed.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        let by = match self.criteria.get(step) {
-            Some(&c) => Separator::Criterion(c),
-            None => Separator::Decider,
-        };
+        let by = Separator::Criterion(criterion);
         let mut start = 0;
         while start < keyed.len() {
             let v = keyed[start].0;
@@ -403,8 +409,29 @@ mod tests {
 
     #[test]
     fn away_criteria() {
-        // 1 and 2 level on points and goals; 2 has the away win.
-        let games = [p(1, 2, 0, 1), p(2, 1, 0, 0), p(3, 1, 1, 0), p(2, 3, 0, 1)];
+        // 1 and 2 both win once: 3 points, goal difference +1, one goal scored.
+        // Only 2 won away.
+        let games = [p(1, 3, 1, 0), p(3, 2, 0, 1)];
+        let r = rank(
+            &[1, 2, 3],
+            &games,
+            PTS,
+            &[Criterion::AwayWins],
+            &[],
+            &mut Rng::from_seed(0),
+        );
+        assert_eq!(order(&r), [2, 1, 3]);
+        assert_eq!(
+            r.splits[0],
+            Split {
+                upper: 0,
+                by: Separator::Criterion(Criterion::AwayWins),
+                values: (1, 0)
+            }
+        );
+
+        // Both win away (3 points each, one away win each): only away goals scored differ.
+        let games = [p(3, 1, 0, 1), p(3, 2, 0, 3)];
         let r = rank(
             &[1, 2, 3],
             &games,
@@ -413,6 +440,52 @@ mod tests {
             &[],
             &mut Rng::from_seed(0),
         );
-        assert_eq!(order(&r), [3, 2, 1]);
+        assert_eq!(order(&r), [2, 1, 3]);
+        assert_eq!(
+            r.splits[0],
+            Split {
+                upper: 0,
+                by: Separator::Criterion(Criterion::AwayGoalsFor),
+                values: (3, 1)
+            }
+        );
+    }
+
+    #[test]
+    fn lots_consumption_does_not_depend_on_decided() {
+        // Pair {1,2} tied at the top, trio {3,4,5} tied lower down (all draws, nothing separates
+        // them). The lower group must come out the same whether or not the top pair has a decider.
+        let games = [
+            p(1, 6, 1, 0),
+            p(2, 6, 1, 0),
+            p(3, 6, 0, 0),
+            p(4, 6, 0, 0),
+            p(5, 6, 0, 0),
+        ];
+        let crit = [Criterion::GoalDifference];
+        let teams = [1, 2, 3, 4, 5, 6];
+        let bottoms = |decided: &[(u32, u32)], seed| {
+            let r = rank(
+                &teams,
+                &games,
+                PTS,
+                &crit,
+                decided,
+                &mut Rng::from_seed(seed),
+            );
+            (order(&r), r)
+        };
+        let mut seen_orders = std::collections::BTreeSet::new();
+        for seed in 0..20 {
+            let (a, ra) = bottoms(&[], seed);
+            let (b, rb) = bottoms(&[(2, 1)], seed);
+            assert_eq!(a[2..], b[2..], "seed {seed}");
+            assert_eq!(b[..2], [2, 1]);
+            assert_eq!(rb.splits[0].by, Separator::Decider);
+            assert_eq!(rb.splits[0].values, (1, 0));
+            assert_eq!(ra.splits[0].by, Separator::Lots);
+            seen_orders.insert(a[2..5].to_vec());
+        }
+        assert!(seen_orders.len() > 1, "lots should vary with the seed");
     }
 }
