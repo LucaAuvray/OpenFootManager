@@ -28,4 +28,9 @@ define_id!(
     CompetitionId,
     PersonId,
     ContractId,
+    SeasonId,
+    EditionId,
+    EntryId,
+    FixtureId,
+    OutcomeId,
 );

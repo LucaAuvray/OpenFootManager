@@ -1,6 +1,7 @@
 use std::fmt;
 
 use ofm_core::{Date, GroupIndex};
+use ofm_rules::RuleSet;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::*;
@@ -28,16 +29,41 @@ pub struct World {
     pub competitions: Vec<Competition>,
     pub persons: Vec<Person>,
     pub contracts: Vec<Contract>,
-    index: Indexes,
+    /// The resolved rule set, stored in the game so a save never depends on data files.
+    pub rules: RuleSet,
+    pub seasons: Vec<Season>,
+    pub editions: Vec<Edition>,
+    pub entries: Vec<Entry>,
+    pub fixtures: Vec<Fixture>,
+    pub outcomes: Vec<Outcome>,
+    pub(crate) index: Indexes,
 }
 
 /// Derived from the tables, rebuilt on load, never saved.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Indexes {
+pub(crate) struct Indexes {
     teams_by_club: GroupIndex<TeamId>,
     teams_by_league: GroupIndex<TeamId>,
     contracts_by_team: GroupIndex<ContractId>,
     contracts_by_person: GroupIndex<ContractId>,
+    pub(crate) competitions_by_nation: GroupIndex<CompetitionId>,
+    // Tables below grow during play: `World::add_*` push to these in step with the rows.
+    pub(crate) seasons_by_nation: Vec<Vec<SeasonId>>,
+    pub(crate) editions_by_season: Vec<Vec<EditionId>>,
+    pub(crate) editions_by_competition: Vec<Vec<EditionId>>,
+    pub(crate) entries_by_edition: Vec<Vec<EntryId>>,
+    pub(crate) entries_by_team: Vec<Vec<EntryId>>,
+    pub(crate) fixtures_by_edition: Vec<Vec<FixtureId>>,
+    pub(crate) outcomes_by_edition: Vec<Vec<OutcomeId>>,
+}
+
+/// `rows` grouped by `key`, with one (possibly empty) group per key.
+fn group<V>(keys: usize, rows: impl Iterator<Item = (usize, V)>) -> Vec<Vec<V>> {
+    let mut out: Vec<Vec<V>> = (0..keys).map(|_| Vec::new()).collect();
+    for (k, v) in rows {
+        out[k].push(v);
+    }
+    out
 }
 
 impl World {
@@ -65,6 +91,62 @@ impl World {
             contracts_by_person: GroupIndex::build(
                 self.persons.len(),
                 contracts.map(|(i, c)| (c.person.index(), ContractId::from_index(i))),
+            ),
+            competitions_by_nation: GroupIndex::build(
+                self.nations.len(),
+                self.competitions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| (c.nation.index(), CompetitionId::from_index(i))),
+            ),
+            seasons_by_nation: group(
+                self.nations.len(),
+                self.seasons
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (s.nation.index(), SeasonId::from_index(i))),
+            ),
+            editions_by_season: group(
+                self.seasons.len(),
+                self.editions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| (e.season.index(), EditionId::from_index(i))),
+            ),
+            editions_by_competition: group(
+                self.competitions.len(),
+                self.editions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| (e.competition.index(), EditionId::from_index(i))),
+            ),
+            entries_by_edition: group(
+                self.editions.len(),
+                self.entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| (e.edition.index(), EntryId::from_index(i))),
+            ),
+            entries_by_team: group(
+                self.teams.len(),
+                self.entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| (e.team.index(), EntryId::from_index(i))),
+            ),
+            fixtures_by_edition: group(
+                self.editions.len(),
+                self.fixtures
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| (f.edition.index(), FixtureId::from_index(i))),
+            ),
+            outcomes_by_edition: group(
+                self.editions.len(),
+                self.outcomes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, o)| (o.edition.index(), OutcomeId::from_index(i))),
             ),
         };
     }
@@ -113,8 +195,24 @@ impl World {
         fn table<T>(v: &Vec<T>) -> usize {
             v.capacity() * size_of::<T>()
         }
+        fn groups<T>(v: &Vec<Vec<T>>) -> usize {
+            table(v) + v.iter().map(table).sum::<usize>()
+        }
         let i = &self.index;
-        table(&self.nations)
+        table(&self.seasons)
+            + table(&self.editions)
+            + table(&self.entries)
+            + table(&self.fixtures)
+            + table(&self.outcomes)
+            + i.competitions_by_nation.heap_bytes()
+            + groups(&i.seasons_by_nation)
+            + groups(&i.editions_by_season)
+            + groups(&i.editions_by_competition)
+            + groups(&i.entries_by_edition)
+            + groups(&i.entries_by_team)
+            + groups(&i.fixtures_by_edition)
+            + groups(&i.outcomes_by_edition)
+            + table(&self.nations)
             + table(&self.cities)
             + table(&self.stadiums)
             + table(&self.clubs)
@@ -179,6 +277,11 @@ impl World {
             ("competitions", self.competitions.len()),
             ("persons", self.persons.len()),
             ("contracts", self.contracts.len()),
+            ("seasons", self.seasons.len()),
+            ("editions", self.editions.len()),
+            ("entries", self.entries.len()),
+            ("fixtures", self.fixtures.len()),
+            ("outcomes", self.outcomes.len()),
         ];
         for (table, len) in tables {
             ensure(len <= u32::MAX as usize, table, len, "table trop grande")?;
@@ -308,6 +411,92 @@ impl World {
             )?;
             ensure(c.start <= c.end, "contracts", i, "fin avant le début")?;
         }
+        self.validate_competitions()
+    }
+
+    /// Seasons, editions, entries, fixtures and outcomes. Reads no index: it runs before they exist.
+    fn validate_competitions(&self) -> Result<(), IntegrityError> {
+        let team = |t: TeamId| t.index() < self.teams.len();
+        let edition = |e: EditionId| e.index() < self.editions.len();
+        for (i, s) in self.seasons.iter().enumerate() {
+            ensure(
+                s.nation.index() < self.nations.len(),
+                "seasons",
+                i,
+                "nation inconnue",
+            )?;
+            ensure(s.start <= s.end, "seasons", i, "fin avant le début")?;
+        }
+        for (i, e) in self.editions.iter().enumerate() {
+            let competition = self.competitions.get(e.competition.index());
+            ensure(competition.is_some(), "editions", i, "compétition inconnue")?;
+            let season = self.seasons.get(e.season.index());
+            ensure(season.is_some(), "editions", i, "saison inconnue")?;
+            ensure(
+                competition.map(|c| c.nation) == season.map(|s| s.nation),
+                "editions",
+                i,
+                "nation différente",
+            )?;
+        }
+        for (i, e) in self.entries.iter().enumerate() {
+            ensure(team(e.team), "entries", i, "équipe inconnue")?;
+            ensure(edition(e.edition), "entries", i, "édition inconnue")?;
+        }
+        // Sorted (edition, team) pairs: fixtures may only involve teams entered in their edition.
+        let mut entered: Vec<(EditionId, TeamId)> =
+            self.entries.iter().map(|e| (e.edition, e.team)).collect();
+        entered.sort_unstable();
+        for (i, f) in self.fixtures.iter().enumerate() {
+            ensure(edition(f.edition), "fixtures", i, "édition inconnue")?;
+            ensure(
+                team(f.home) && team(f.away),
+                "fixtures",
+                i,
+                "équipe inconnue",
+            )?;
+            ensure(
+                entered.binary_search(&(f.edition, f.home)).is_ok()
+                    && entered.binary_search(&(f.edition, f.away)).is_ok(),
+                "fixtures",
+                i,
+                "équipe hors de l'édition",
+            )?;
+            ensure(f.home != f.away, "fixtures", i, "équipe contre elle-même")?;
+            ensure(
+                f.venue.index() < self.stadiums.len(),
+                "fixtures",
+                i,
+                "stade inconnu",
+            )?;
+            let season = &self.seasons[self.editions[f.edition.index()].season.index()];
+            ensure(
+                season.start <= f.date && f.date <= season.end,
+                "fixtures",
+                i,
+                "date hors saison",
+            )?;
+            ensure(
+                f.score.is_some() == (f.date < self.meta.today),
+                "fixtures",
+                i,
+                "score incohérent avec la date",
+            )?;
+        }
+        for (i, o) in self.outcomes.iter().enumerate() {
+            ensure(team(o.team), "outcomes", i, "équipe inconnue")?;
+            ensure(edition(o.edition), "outcomes", i, "édition inconnue")?;
+            let fixture = match o.reason {
+                Reason::Won { fixture } | Reason::Eliminated { fixture, .. } => fixture,
+                _ => None,
+            };
+            ensure(
+                fixture.is_none_or(|f| f.index() < self.fixtures.len()),
+                "outcomes",
+                i,
+                "rencontre inconnue",
+            )?;
+        }
         Ok(())
     }
 }
@@ -347,6 +536,8 @@ pub(crate) fn tiny_world() -> World {
             name: nation,
             code: *b"VEL",
             name_style: 0,
+            profile: 0,
+            calendar: 0,
         }],
         cities: vec![City {
             name: city,
@@ -384,7 +575,7 @@ pub(crate) fn tiny_world() -> World {
             end: Date::from_ymd(2028, 6, 30).unwrap(),
             weekly_wage: 5_000,
         }],
-        index: Indexes::default(),
+        ..World::default()
     };
     w.rebuild_indexes();
     w

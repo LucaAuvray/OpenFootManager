@@ -1,3 +1,4 @@
+mod competition;
 pub mod generate;
 mod ids;
 mod model;

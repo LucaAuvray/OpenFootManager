@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **1**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **2**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -45,6 +45,12 @@ sur 4 octets.
 | `COMP` | `Vec<Competition>` |
 | `PERS` | `Vec<Person>` |
 | `CONT` | `Vec<Contract>` |
+| `RULE` | `RuleSet` : le jeu de règles résolu, stocké dans la partie (pas une table) |
+| `SEAS` | `Vec<Season>` : saisons nationales |
+| `EDIT` | `Vec<Edition>` : une compétition pendant une saison |
+| `ENTR` | `Vec<Entry>` : participations des équipes aux éditions |
+| `FIXT` | `Vec<Fixture>` : rencontres, avec leur score une fois jouées |
+| `OUTC` | `Vec<Outcome>` : bilan de chaque équipe dans une édition |
 
 L'identifiant d'une ligne est son indice dans sa table.
 
@@ -94,3 +100,23 @@ Pour un même monde, les octets écrits sont identiques d'une exécution à l'au
 Avant la première version publique, tout changement de format incrémente `FORMAT_VERSION`, sans
 migration : une ancienne sauvegarde est refusée avec `UnsupportedVersion`. Les migrations arriveront
 avec la première version publique.
+
+## Historique
+
+- **Version 2** (jalon 1a) : ajout des sections `RULE`, `SEAS`, `EDIT`, `ENTR`, `FIXT`, `OUTC` après
+  `CONT`, et des champs `profile` et `calendar` dans `Nation`. `RULE` est décodée comme `META`
+  (hors budget mémoire des tables) ; les cinq autres suivent le même contrôle de budget que les
+  autres tables.
+- **Version 1** (jalon 0) : les dix premières sections.
+
+## Invariants de la version 2
+
+Contrôlés par `World::validate()` avant la reconstruction des index (donc sans les lire) :
+
+- une rencontre ne porte un score que si sa date est antérieure à `meta.today` (prochain jour à
+  simuler) : `score.is_some() == (date < meta.today)` ;
+- une rencontre a lieu pendant la saison de son édition, entre deux équipes inscrites à cette édition ;
+- une édition relie une compétition et une saison de la même nation.
+
+L'agenda des échéances n'est pas sauvegardé : il se reconstruit au chargement à partir de `today` et
+des rencontres non jouées, comme les index.

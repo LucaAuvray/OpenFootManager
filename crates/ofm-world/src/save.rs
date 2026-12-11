@@ -15,7 +15,7 @@ use crate::names::Names;
 use crate::world::{IntegrityError, World};
 
 pub const MAGIC: [u8; 8] = *b"OFMSAVE\0";
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 /// Largest uncompressed section accepted on load: a forged size never triggers a huge allocation.
 pub const MAX_SECTION_BYTES: usize = 1 << 30;
 /// Largest world accepted on load, counted as table rows times their in-memory size before
@@ -27,9 +27,9 @@ const NAME_LOOKUP_BYTES: usize = 2 * size_of::<(String, NameId)>();
 
 const HEADER_BYTES: usize = 16;
 const SECTION_HEADER_BYTES: usize = 12;
-const TAGS: [[u8; 4]; 10] = [
+const TAGS: [[u8; 4]; 16] = [
     *b"META", *b"NAME", *b"NATN", *b"CITY", *b"STAD", *b"CLUB", *b"TEAM", *b"COMP", *b"PERS",
-    *b"CONT",
+    *b"CONT", *b"RULE", *b"SEAS", *b"EDIT", *b"ENTR", *b"FIXT", *b"OUTC",
 ];
 
 #[derive(Debug)]
@@ -111,6 +111,12 @@ pub(crate) fn encode_sections(world: &World) -> Vec<([u8; 4], Vec<u8>)> {
         encode(&world.competitions),
         encode(&world.persons),
         encode(&world.contracts),
+        encode(&world.rules),
+        encode(&world.seasons),
+        encode(&world.editions),
+        encode(&world.entries),
+        encode(&world.fixtures),
+        encode(&world.outcomes),
     ];
     TAGS.into_iter().zip(stored).collect()
 }
@@ -228,7 +234,13 @@ pub fn from_bytes(bytes: &[u8]) -> Result<World, SaveError> {
             6 => w.teams = decode_table(section, stored, 0, b)?,
             7 => w.competitions = decode_table(section, stored, 0, b)?,
             8 => w.persons = decode_table(section, stored, 0, b)?,
-            _ => w.contracts = decode_table(section, stored, 0, b)?,
+            9 => w.contracts = decode_table(section, stored, 0, b)?,
+            10 => w.rules = decode(section, stored)?,
+            11 => w.seasons = decode_table(section, stored, 0, b)?,
+            12 => w.editions = decode_table(section, stored, 0, b)?,
+            13 => w.entries = decode_table(section, stored, 0, b)?,
+            14 => w.fixtures = decode_table(section, stored, 0, b)?,
+            _ => w.outcomes = decode_table(section, stored, 0, b)?,
         }
     }
     if let Some(k) = seen.iter().position(|s| !s) {
@@ -308,12 +320,12 @@ mod tests {
     #[test]
     fn rejects_newer_version() {
         let mut b = to_bytes(&demo());
-        b[8..12].copy_from_slice(&2u32.to_le_bytes());
+        b[8..12].copy_from_slice(&3u32.to_le_bytes());
         assert!(matches!(
             from_bytes(&b),
             Err(SaveError::UnsupportedVersion {
-                found: 2,
-                supported: 1
+                found: 3,
+                supported: 2
             })
         ));
     }
@@ -379,6 +391,75 @@ mod tests {
             from_bytes(&write_container(&sections)),
             Err(SaveError::MissingSection { section }) if section == *b"CLUB"
         ));
+    }
+
+    #[test]
+    fn missing_rules_section_is_reported() {
+        let sections: Vec<_> = encode_sections(&demo())
+            .into_iter()
+            .filter(|(t, _)| t != b"RULE")
+            .collect();
+        assert!(matches!(
+            from_bytes(&write_container(&sections)),
+            Err(SaveError::MissingSection { section }) if section == *b"RULE"
+        ));
+    }
+
+    #[test]
+    fn roundtrip_preserves_competition_tables() {
+        use crate::model::*;
+        use ofm_core::Date;
+        let d = |m, day| Date::from_ymd(2026, m, day).unwrap();
+        let mut w = crate::world::tiny_world();
+        w.teams.push(Team {
+            club: ClubId(0),
+            kind: TeamKind::Under19,
+            league: None,
+        });
+        w.rebuild_indexes();
+        let s = w.add_season(Season {
+            nation: NationId(0),
+            start: d(7, 1),
+            end: Date::from_ymd(2027, 6, 30).unwrap(),
+            closed: false,
+            synthetic: false,
+        });
+        let e = w.add_edition(Edition {
+            competition: CompetitionId(0),
+            season: s,
+        });
+        for team in [TeamId(0), TeamId(1)] {
+            w.add_entry(Entry {
+                team,
+                edition: e,
+                round: 1,
+                seed: 1,
+            });
+        }
+        w.meta.today = d(8, 1);
+        let f = w.add_fixture(Fixture {
+            edition: e,
+            round: 1,
+            leg: 1,
+            date: d(7, 20),
+            home: TeamId(0),
+            away: TeamId(1),
+            venue: StadiumId(0),
+            score: Some(Score {
+                home: 1,
+                away: 1,
+                extra: Some((1, 0)),
+                penalties: Some((4, 3)),
+            }),
+        });
+        w.add_outcome(Outcome {
+            team: TeamId(0),
+            edition: e,
+            position: 1,
+            reason: Reason::Won { fixture: Some(f) },
+        });
+        assert_eq!(w.validate(), Ok(()));
+        assert_eq!(from_bytes(&to_bytes(&w)).unwrap(), w);
     }
 
     #[test]

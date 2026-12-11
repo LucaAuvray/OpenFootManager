@@ -8,6 +8,10 @@ pub struct Nation {
     pub name: NameId,
     pub code: [u8; 3],
     pub name_style: u8,
+    /// Index into the profiles of `World::rules`.
+    pub profile: u16,
+    /// Index into the calendars of `World::rules`.
+    pub calendar: u16,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +54,10 @@ pub struct Team {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CompetitionKind {
     League,
+    Cup,
+    Supercup,
+    Playoff,
+    Decider,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,7 +65,96 @@ pub struct Competition {
     pub name: NameId,
     pub nation: NationId,
     pub kind: CompetitionKind,
+    /// Division (1 = top) for a league, top division involved for a play-off, 0 otherwise.
     pub tier: u8,
+}
+
+/// One national season; rows are kept forever, so past seasons stay queryable.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Season {
+    pub nation: NationId,
+    pub start: Date,
+    pub end: Date,
+    pub closed: bool,
+    /// Generated history rather than simulated play.
+    pub synthetic: bool,
+}
+
+/// A competition played during a season.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edition {
+    pub competition: CompetitionId,
+    pub season: SeasonId,
+}
+
+/// A team's participation in an edition.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    pub team: TeamId,
+    pub edition: EditionId,
+    /// Round of entry: 1 in a league.
+    pub round: u8,
+    /// Lower is better placed; the 1-based division in a cup.
+    pub seed: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Score {
+    pub home: u8,
+    pub away: u8,
+    /// Goals scored during extra time only.
+    pub extra: Option<(u8, u8)>,
+    pub penalties: Option<(u8, u8)>,
+}
+
+impl Score {
+    /// Regulation time plus extra time.
+    pub fn total(&self) -> (u8, u8) {
+        let (h, a) = self.extra.unwrap_or((0, 0));
+        (self.home.saturating_add(h), self.away.saturating_add(a))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fixture {
+    pub edition: EditionId,
+    pub round: u8,
+    pub leg: u8,
+    pub date: Date,
+    pub home: TeamId,
+    pub away: TeamId,
+    pub venue: StadiumId,
+    /// Present exactly when `date` is before `Meta::today`.
+    pub score: Option<Score>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reason {
+    Stay,
+    Promoted {
+        places: u8,
+    },
+    Relegated {
+        places: u8,
+    },
+    PlayoffSpot,
+    Won {
+        fixture: Option<FixtureId>,
+    },
+    Eliminated {
+        round: u8,
+        fixture: Option<FixtureId>,
+    },
+}
+
+/// A team's result in an edition.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outcome {
+    pub team: TeamId,
+    pub edition: EditionId,
+    /// Rank in a league; in a knockout 1 winner, 2 finalist, 0 otherwise.
+    pub position: u16,
+    pub reason: Reason,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -87,10 +87,12 @@ pub fn generate(params: &GenParams, seed: u64) -> World {
         params.persons,
         params.clubs
     );
-    let mut w = World::default();
-    w.meta = Meta {
-        seed,
-        today: params.start,
+    let mut w = World {
+        meta: Meta {
+            seed,
+            today: params.start,
+        },
+        ..World::default()
     };
 
     // Nations first, with their cities, leagues and name pools: foreign players need every pool.
@@ -111,6 +113,9 @@ pub fn generate(params: &GenParams, seed: u64) -> World {
             name: w.names.intern(&name),
             code,
             name_style: style,
+            // provisional until the generator chooses rules per nation
+            profile: 0,
+            calendar: 0,
         });
 
         let first_city = w.cities.len();
