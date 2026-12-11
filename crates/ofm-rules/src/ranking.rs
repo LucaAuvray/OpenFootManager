@@ -1,0 +1,418 @@
+use crate::rules::{Criterion, Points};
+use ofm_core::Rng;
+
+/// One finished league match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Played {
+    pub home: u32,
+    pub away: u32,
+    pub home_goals: u8,
+    pub away_goals: u8,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Row {
+    pub team: u32,
+    pub played: u16,
+    pub won: u16,
+    pub drawn: u16,
+    pub lost: u16,
+    pub goals_for: u16,
+    pub goals_against: u16,
+    pub points: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Separator {
+    Criterion(Criterion),
+    Decider,
+    Lots,
+}
+
+/// Why `rows[upper]` ranks above `rows[upper + 1]` although they have the same points.
+/// `values` are the compared values (`(1, 0)` for a decider match, `(0, 0)` for lots).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Split {
+    pub upper: usize,
+    pub by: Separator,
+    pub values: (i32, i32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ranking {
+    pub rows: Vec<Row>,
+    pub splits: Vec<Split>,
+}
+
+struct Ctx<'a> {
+    games: &'a [Played],
+    points: Points,
+    criteria: &'a [Criterion],
+    decided: &'a [(u32, u32)],
+    rows: &'a [Row], // sorted by team id
+    rng: &'a mut Rng,
+}
+
+impl Ctx<'_> {
+    fn row(&self, team: u32) -> &Row {
+        let i = self.rows.binary_search_by_key(&team, |r| r.team).unwrap();
+        &self.rows[i]
+    }
+
+    /// Value of tie-break step `step` for `team` within the tied `group` (higher ranks first).
+    /// Steps `0..criteria.len()` are the criteria, the next one is the decider matches.
+    fn value(&self, step: usize, team: u32, group: &[u32]) -> i32 {
+        let Some(&criterion) = self.criteria.get(step) else {
+            let wins = self
+                .decided
+                .iter()
+                .filter(|(w, l)| *w == team && group.contains(l))
+                .count();
+            return wins as i32;
+        };
+        let row = self.row(team);
+        let away = |g: &&Played| g.away == team;
+        // Games of `team` against the other members of `group`, as (goals for, goals against).
+        let mini = || {
+            self.games
+                .iter()
+                .filter(|g| {
+                    (g.home == team || g.away == team)
+                        && group.contains(&g.home)
+                        && group.contains(&g.away)
+                })
+                .map(|g| {
+                    let (f, a) = if g.home == team {
+                        (g.home_goals, g.away_goals)
+                    } else {
+                        (g.away_goals, g.home_goals)
+                    };
+                    (i32::from(f), i32::from(a))
+                })
+        };
+        match criterion {
+            Criterion::GoalDifference => i32::from(row.goals_for) - i32::from(row.goals_against),
+            Criterion::GoalsFor => i32::from(row.goals_for),
+            Criterion::Wins => i32::from(row.won),
+            Criterion::AwayWins => self
+                .games
+                .iter()
+                .filter(away)
+                .filter(|g| g.away_goals > g.home_goals)
+                .count() as i32,
+            Criterion::AwayGoalsFor => self
+                .games
+                .iter()
+                .filter(away)
+                .map(|g| i32::from(g.away_goals))
+                .sum(),
+            Criterion::HeadToHeadPoints => mini()
+                .map(|(f, a)| {
+                    i32::from(match f.cmp(&a) {
+                        std::cmp::Ordering::Greater => self.points.win,
+                        std::cmp::Ordering::Equal => self.points.draw,
+                        std::cmp::Ordering::Less => self.points.loss,
+                    })
+                })
+                .sum(),
+            Criterion::HeadToHeadGoalDifference => mini().map(|(f, a)| f - a).sum(),
+            Criterion::HeadToHeadGoalsFor => mini().map(|(f, _)| f).sum(),
+        }
+    }
+
+    /// Orders a group tied so far (sorted by id), appending to `order` and recording splits.
+    /// `offset` is the position of the group's first team in the final table.
+    fn settle(
+        &mut self,
+        group: Vec<u32>,
+        step: usize,
+        offset: usize,
+        order: &mut Vec<u32>,
+        splits: &mut Vec<Split>,
+    ) {
+        if group.len() == 1 {
+            order.push(group[0]);
+            return;
+        }
+        let n = self.criteria.len();
+        if step > n {
+            let mut g = group;
+            for i in (1..g.len()).rev() {
+                g.swap(i, self.rng.below(i as u32 + 1) as usize);
+            }
+            for i in 0..g.len() - 1 {
+                splits.push(Split {
+                    upper: offset + i,
+                    by: Separator::Lots,
+                    values: (0, 0),
+                });
+            }
+            order.extend(g);
+            return;
+        }
+        let mut keyed: Vec<(i32, u32)> = group
+            .iter()
+            .map(|&t| (self.value(step, t, &group), t))
+            .collect();
+        keyed.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let by = match self.criteria.get(step) {
+            Some(&c) => Separator::Criterion(c),
+            None => Separator::Decider,
+        };
+        let mut start = 0;
+        while start < keyed.len() {
+            let v = keyed[start].0;
+            let end = start + keyed[start..].iter().take_while(|k| k.0 == v).count();
+            let sub = keyed[start..end].iter().map(|k| k.1).collect();
+            self.settle(sub, step + 1, offset + start, order, splits);
+            if end < keyed.len() {
+                splits.push(Split {
+                    upper: offset + end - 1,
+                    by,
+                    values: (v, keyed[end].0),
+                });
+            }
+            start = end;
+        }
+    }
+}
+
+/// League table: points, then `criteria` in order (head-to-head ones computed among the tied
+/// sub-group only), then decider matches `(winner, loser)`, then drawing of lots with `rng`.
+/// The order of `teams` does not matter.
+pub fn rank(
+    teams: &[u32],
+    played: &[Played],
+    points: Points,
+    criteria: &[Criterion],
+    decided: &[(u32, u32)],
+    rng: &mut Rng,
+) -> Ranking {
+    let mut rows: Vec<Row> = teams
+        .iter()
+        .map(|&team| Row {
+            team,
+            ..Row::default()
+        })
+        .collect();
+    rows.sort_by_key(|r| r.team);
+    rows.dedup_by_key(|r| r.team);
+    for g in played {
+        for (team, f, a) in [
+            (g.home, g.home_goals, g.away_goals),
+            (g.away, g.away_goals, g.home_goals),
+        ] {
+            let Ok(i) = rows.binary_search_by_key(&team, |r| r.team) else {
+                continue;
+            };
+            let r = &mut rows[i];
+            r.played += 1;
+            r.goals_for += u16::from(f);
+            r.goals_against += u16::from(a);
+            match f.cmp(&a) {
+                std::cmp::Ordering::Greater => {
+                    r.won += 1;
+                    r.points += u16::from(points.win);
+                }
+                std::cmp::Ordering::Equal => {
+                    r.drawn += 1;
+                    r.points += u16::from(points.draw);
+                }
+                std::cmp::Ordering::Less => {
+                    r.lost += 1;
+                    r.points += u16::from(points.loss);
+                }
+            }
+        }
+    }
+    let mut by_points = rows.clone();
+    by_points.sort_by_key(|r| std::cmp::Reverse(r.points)); // stable: ties stay sorted by id
+    let mut cx = Ctx {
+        games: played,
+        points,
+        criteria,
+        decided,
+        rows: &rows,
+        rng,
+    };
+    let (mut order, mut splits) = (Vec::with_capacity(rows.len()), Vec::new());
+    let mut start = 0;
+    while start < by_points.len() {
+        let p = by_points[start].points;
+        let end = start
+            + by_points[start..]
+                .iter()
+                .take_while(|r| r.points == p)
+                .count();
+        let group = by_points[start..end].iter().map(|r| r.team).collect();
+        cx.settle(group, 0, start, &mut order, &mut splits);
+        start = end;
+    }
+    let rows = order.iter().map(|&t| *cx.row(t)).collect();
+    Ranking { rows, splits }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(home: u32, away: u32, hg: u8, ag: u8) -> Played {
+        Played {
+            home,
+            away,
+            home_goals: hg,
+            away_goals: ag,
+        }
+    }
+    const PTS: Points = Points {
+        win: 3,
+        draw: 1,
+        loss: 0,
+    };
+    fn order(r: &Ranking) -> Vec<u32> {
+        r.rows.iter().map(|row| row.team).collect()
+    }
+
+    #[test]
+    fn points_then_goal_difference() {
+        let games = [p(1, 2, 3, 0), p(2, 3, 1, 0), p(3, 1, 1, 0)];
+        let r = rank(
+            &[1, 2, 3],
+            &games,
+            PTS,
+            &[Criterion::GoalDifference],
+            &[],
+            &mut Rng::from_seed(0),
+        );
+        assert_eq!(order(&r), [1, 3, 2]);
+        assert_eq!(
+            r.splits[0],
+            Split {
+                upper: 0,
+                by: Separator::Criterion(Criterion::GoalDifference),
+                values: (2, 0)
+            }
+        );
+        assert_eq!(
+            r.rows[0],
+            Row {
+                team: 1,
+                played: 2,
+                won: 1,
+                drawn: 0,
+                lost: 1,
+                goals_for: 3,
+                goals_against: 1,
+                points: 3
+            }
+        );
+    }
+
+    #[test]
+    fn head_to_head_first_when_listed_first() {
+        // 1 and 2 on 6 points; 1 has the better overall goal difference, 2 won the direct match.
+        let games = [
+            p(2, 1, 1, 0),
+            p(1, 3, 5, 0),
+            p(1, 4, 5, 0),
+            p(2, 3, 1, 0),
+            p(4, 2, 2, 0),
+            p(3, 4, 0, 0),
+        ];
+        let h2h = [Criterion::HeadToHeadPoints, Criterion::GoalDifference];
+        let r = rank(
+            &[1, 2, 3, 4],
+            &games,
+            PTS,
+            &h2h,
+            &[],
+            &mut Rng::from_seed(0),
+        );
+        assert_eq!(&order(&r)[..2], [2, 1]);
+        assert_eq!(
+            r.splits[0].by,
+            Separator::Criterion(Criterion::HeadToHeadPoints)
+        );
+        let gd_first = rank(
+            &[1, 2, 3, 4],
+            &games,
+            PTS,
+            &[Criterion::GoalDifference],
+            &[],
+            &mut Rng::from_seed(0),
+        );
+        assert_eq!(&order(&gd_first)[..2], [1, 2]);
+    }
+
+    #[test]
+    fn lots_break_complete_ties_deterministically() {
+        let games = [p(1, 2, 1, 1), p(2, 1, 1, 1)];
+        let crit = [Criterion::GoalDifference, Criterion::HeadToHeadPoints];
+        let a = rank(&[1, 2], &games, PTS, &crit, &[], &mut Rng::from_seed(5));
+        assert_eq!(
+            a,
+            rank(&[2, 1], &games, PTS, &crit, &[], &mut Rng::from_seed(5))
+        );
+        assert_eq!(a.splits[0].by, Separator::Lots);
+        let d = rank(
+            &[1, 2],
+            &games,
+            PTS,
+            &crit,
+            &[(2, 1)],
+            &mut Rng::from_seed(5),
+        );
+        assert_eq!(
+            (order(&d), d.splits[0].by),
+            (vec![2, 1], Separator::Decider)
+        );
+        assert_eq!(d.splits[0].values, (1, 0));
+    }
+
+    #[test]
+    fn teams_without_games_and_custom_points() {
+        let r = rank(
+            &[1, 2, 3],
+            &[p(1, 2, 1, 0)],
+            Points {
+                win: 2,
+                draw: 1,
+                loss: 0,
+            },
+            &[],
+            &[],
+            &mut Rng::from_seed(0),
+        );
+        assert_eq!(r.rows[0].points, 2);
+        assert_eq!(r.rows.len(), 3);
+        assert!(r.rows.iter().any(|row| row.team == 3 && row.played == 0));
+    }
+
+    #[test]
+    fn head_to_head_is_recomputed_within_the_tied_subgroup() {
+        // Cycle 1>2, 2>3, 3>1: everyone on 3 points. Goal difference puts 3 first and leaves
+        // 1 and 2 level; the head-to-head among those two only then ranks 1 above 2.
+        let games = [p(1, 2, 2, 0), p(2, 3, 1, 0), p(3, 1, 3, 0)];
+        let crit = [Criterion::GoalDifference, Criterion::HeadToHeadPoints];
+        let r = rank(&[1, 2, 3], &games, PTS, &crit, &[], &mut Rng::from_seed(0));
+        assert_eq!(order(&r), [3, 1, 2]);
+        assert_eq!(r.splits.len(), 2);
+        assert_eq!(r.splits[0].values, (2, -1));
+        assert_eq!(r.splits[1].values, (3, 0));
+    }
+
+    #[test]
+    fn away_criteria() {
+        // 1 and 2 level on points and goals; 2 has the away win.
+        let games = [p(1, 2, 0, 1), p(2, 1, 0, 0), p(3, 1, 1, 0), p(2, 3, 0, 1)];
+        let r = rank(
+            &[1, 2, 3],
+            &games,
+            PTS,
+            &[Criterion::AwayWins, Criterion::AwayGoalsFor],
+            &[],
+            &mut Rng::from_seed(0),
+        );
+        assert_eq!(order(&r), [3, 2, 1]);
+    }
+}
