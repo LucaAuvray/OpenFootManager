@@ -212,10 +212,29 @@ mod tests {
         let mut w = demo();
         let today = w.meta.today;
         w.contracts[0].end = today.add_days(3);
+        let season = w.season_at(NationId(0), today).unwrap();
+        let e = w.editions_of_season(season)[0];
+        let teams: Vec<TeamId> = w.teams_in_edition(e).take(2).collect();
+        let mut fixture = |days| {
+            let venue = w.home_stadium(teams[0]);
+            w.add_fixture(Fixture {
+                edition: e,
+                round: 1,
+                leg: 1,
+                date: today.add_days(days),
+                home: teams[0],
+                away: teams[1],
+                venue,
+                score: None,
+            })
+        };
+        let (early, late) = (fixture(2), fixture(10));
         let mut sim = Simulation::new(w);
         for _ in 0..5 {
             sim.advance_day();
         }
+        assert!(sim.world().fixtures[early.index()].score.is_some());
+        assert!(sim.world().fixtures[late.index()].score.is_none());
         let rebuilt = Simulation::new(sim.world().clone());
         assert_eq!(rebuilt.agenda, sim.agenda);
     }

@@ -2,7 +2,7 @@
 
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::Balance;
-use ofm_world::{FixtureId, Position, Score, TeamId, World};
+use ofm_world::{FixtureId, Position, Role, Score, TeamId, World};
 
 /// Mean level of the best goalkeeper and the ten best outfield players under contract on `on`;
 /// a missing slot counts 1.
@@ -11,6 +11,9 @@ pub fn team_strength(world: &World, team: TeamId, on: Date) -> u8 {
     let mut outfield = Vec::new();
     for p in world.squad_at(team, on) {
         let person = &world.persons[p.index()];
+        if person.role != Role::Player {
+            continue;
+        }
         let level = u32::from(person.level());
         if person.best_position() == Position::Goalkeeper {
             keeper = keeper.max(level);
@@ -86,8 +89,12 @@ pub(crate) fn penalties(b: &Balance, rng: &mut Rng) -> (u8, u8) {
             return (h, a);
         }
     }
-    // shortcut: after 50 sudden-death pairs a coin toss decides, until kicks are modelled per player
-    if kick() == 1 { (h + 1, a) } else { (h, a + 1) }
+    // shortcut: after 50 sudden-death pairs a fair coin decides, until kicks are modelled per player
+    if rng.below(2) == 0 {
+        (h + 1, a)
+    } else {
+        (h, a + 1)
+    }
 }
 
 pub(crate) fn play_fixture(world: &mut World, f: FixtureId) {
@@ -114,7 +121,7 @@ pub(crate) fn play_fixture(world: &mut World, f: FixtureId) {
 mod tests {
     use super::*;
     use crate::test_support::{demo, rules};
-    use ofm_world::{CompetitionKind, EditionId, GenParams, NationId, WorldSize};
+    use ofm_world::{CompetitionKind, EditionId, GenParams, NationId, Role, WorldSize};
 
     #[test]
     fn scores_are_deterministic_and_stronger_teams_score_more() {
@@ -144,6 +151,39 @@ mod tests {
             reg += u32::from(x + y);
         }
         assert!(et * 2 < reg);
+    }
+
+    #[test]
+    fn a_level_shootout_is_decided_by_a_fair_coin() {
+        for permille in [0, 1000] {
+            let mut b = rules().balance;
+            b.penalty_permille = permille;
+            let (mut home, mut away) = (0, 0);
+            for seed in 0..200 {
+                let (h, a) = penalties(&b, &mut Rng::from_seed(seed));
+                assert_ne!(h, a);
+                if h > a {
+                    home += 1;
+                } else {
+                    away += 1;
+                }
+            }
+            assert!(home > 50 && away > 50, "{permille}: {home} / {away}");
+        }
+    }
+
+    #[test]
+    fn team_strength_ignores_staff() {
+        let mut w = demo();
+        let on = GenParams::preset(WorldSize::Demo).start;
+        let squad: Vec<_> = w.squad_at(TeamId(0), on).collect();
+        assert!(team_strength(&w, TeamId(0), on) > 1 && !squad.is_empty());
+        for p in squad {
+            let person = &mut w.persons[p.index()];
+            person.role = Role::Staff;
+            person.attrs = [20; ofm_world::Attr::COUNT];
+        }
+        assert_eq!(team_strength(&w, TeamId(0), on), 1);
     }
 
     #[test]
