@@ -18,6 +18,9 @@ pub const MAGIC: [u8; 8] = *b"OFMSAVE\0";
 pub const FORMAT_VERSION: u32 = 2;
 /// Largest uncompressed section accepted on load: a forged size never triggers a huge allocation.
 pub const MAX_SECTION_BYTES: usize = 1 << 30;
+/// Largest uncompressed `RULE` section: a rule set is a tree of `Vec` and `String`, whose memory
+/// cost per row is not bounded by the table budget, so its size is capped instead.
+const MAX_RULE_BYTES: usize = 1 << 20;
 /// Largest world accepted on load, counted as table rows times their in-memory size before
 /// decoding: the SPEC memory target for a full world (< 3 Go). Name text is bounded by the
 /// section limit instead.
@@ -146,17 +149,22 @@ fn read_u32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"))
 }
 
-fn decompress(section: [u8; 4], stored: &[u8]) -> Result<Vec<u8>, SaveError> {
+fn decompress(section: [u8; 4], stored: &[u8], max: usize) -> Result<Vec<u8>, SaveError> {
     let (size, compressed) =
         lz4_flex::block::uncompressed_size(stored).map_err(|_| SaveError::Decode { section })?;
-    if size > MAX_SECTION_BYTES {
+    if size > max {
         return Err(SaveError::TooLarge { section });
     }
     lz4_flex::block::decompress(compressed, size).map_err(|_| SaveError::Decode { section })
 }
 
-fn decode<T: DeserializeOwned>(section: [u8; 4], stored: &[u8]) -> Result<T, SaveError> {
-    postcard::from_bytes(&decompress(section, stored)?).map_err(|_| SaveError::Decode { section })
+fn decode<T: DeserializeOwned>(
+    section: [u8; 4],
+    stored: &[u8],
+    max: usize,
+) -> Result<T, SaveError> {
+    postcard::from_bytes(&decompress(section, stored, max)?)
+        .map_err(|_| SaveError::Decode { section })
 }
 
 /// Decodes a table after charging its rows to `budget`: an empty name is one byte on disk
@@ -167,7 +175,7 @@ fn decode_table<T: DeserializeOwned>(
     extra_row_bytes: usize,
     budget: &mut u64,
 ) -> Result<Vec<T>, SaveError> {
-    let raw = decompress(section, stored)?;
+    let raw = decompress(section, stored, MAX_SECTION_BYTES)?;
     // postcard writes a sequence length as the same varint as a u64
     let (rows, _): (u64, _) =
         postcard::take_from_bytes(&raw).map_err(|_| SaveError::Decode { section })?;
@@ -223,7 +231,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<World, SaveError> {
         }
         let b = &mut budget;
         match k {
-            0 => w.meta = decode(section, stored)?,
+            0 => w.meta = decode(section, stored, MAX_SECTION_BYTES)?,
             1 => {
                 w.names = Names::from_strings(decode_table(section, stored, NAME_LOOKUP_BYTES, b)?)
             }
@@ -235,7 +243,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<World, SaveError> {
             7 => w.competitions = decode_table(section, stored, 0, b)?,
             8 => w.persons = decode_table(section, stored, 0, b)?,
             9 => w.contracts = decode_table(section, stored, 0, b)?,
-            10 => w.rules = decode(section, stored)?,
+            10 => w.rules = decode(section, stored, MAX_RULE_BYTES)?,
             11 => w.seasons = decode_table(section, stored, 0, b)?,
             12 => w.editions = decode_table(section, stored, 0, b)?,
             13 => w.entries = decode_table(section, stored, 0, b)?,
@@ -390,6 +398,18 @@ mod tests {
         assert!(matches!(
             from_bytes(&write_container(&sections)),
             Err(SaveError::MissingSection { section }) if section == *b"CLUB"
+        ));
+    }
+
+    #[test]
+    fn rejects_oversized_rules_section() {
+        // 4 MiB announced, far under MAX_SECTION_BYTES but over the cap for rules: refused before decompressing.
+        let mut sections = encode_sections(&demo());
+        let k = sections.iter().position(|(t, _)| t == b"RULE").unwrap();
+        sections[k].1 = lz4_flex::block::compress_prepend_size(&vec![0u8; 4 << 20]);
+        assert!(matches!(
+            from_bytes(&write_container(&sections)),
+            Err(SaveError::TooLarge { section }) if section == *b"RULE"
         ));
     }
 

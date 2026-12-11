@@ -69,6 +69,9 @@ dans cet ordre.
    - tag connu déjà lu → `Decode` ;
    - taille décompressée annoncée supérieure à `MAX_SECTION_BYTES` (1 Gio) → `TooLarge`, avant
      toute allocation ;
+   - pour `RULE`, taille décompressée annoncée supérieure à `MAX_RULE_BYTES` (1 Mio) → `TooLarge`,
+     avant toute allocation : le jeu de règles est un arbre de `Vec` et de `String` dont le coût en
+     mémoire ne se déduit pas d'un nombre de lignes, donc la taille seule le borne ;
    - échec de décompression → `Decode` ;
    - pour une table, nombre de lignes annoncé × taille d'une ligne en mémoire, cumulé sur toutes les
      tables, supérieur à 3 Gio (la cible mémoire de la SPEC pour un monde complet) → `TooLarge`,
@@ -104,9 +107,9 @@ avec la première version publique.
 ## Historique
 
 - **Version 2** (jalon 1a) : ajout des sections `RULE`, `SEAS`, `EDIT`, `ENTR`, `FIXT`, `OUTC` après
-  `CONT`, et des champs `profile` et `calendar` dans `Nation`. `RULE` est décodée comme `META`
-  (hors budget mémoire des tables) ; les cinq autres suivent le même contrôle de budget que les
-  autres tables.
+  `CONT`, et des champs `profile` et `calendar` dans `Nation`. `RULE` n'est pas une table : elle est
+  bornée par sa taille décompressée (`MAX_RULE_BYTES`, 1 Mio) ; les cinq autres suivent le même
+  contrôle de budget que les autres tables.
 - **Version 1** (jalon 0) : les dix premières sections.
 
 ## Invariants de la version 2
