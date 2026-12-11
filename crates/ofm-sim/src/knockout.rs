@@ -85,9 +85,11 @@ pub(crate) fn draw(sim: &mut Simulation, edition: EditionId, round: u8) {
     let teams: Vec<u32> = alive(w, edition, round).iter().map(|t| t.0).collect();
     let key = (u64::from(edition.0) << 8) | u64::from(round);
     let (pairs, _bye) = draw_pairs(&teams, &mut Rng::substream(w.meta.seed, Stream::Draw, key));
-    let date = cup_round_dates(w, edition)[usize::from(round) - 1];
+    let dates = cup_round_dates(w, edition);
+    let date = dates[usize::from(round) - 1];
     let lower_tier_home = profile(w, edition).cup.lower_tier_home;
-    let final_venue = (teams.len() == 2).then(|| national_stadium(w, edition));
+    // the final is the last round, not any round of two: a preliminary one can have two teams
+    let final_venue = (usize::from(round) == dates.len()).then(|| national_stadium(w, edition));
     let matches: Vec<((TeamId, TeamId), StadiumId)> = pairs
         .into_iter()
         .map(|(a, b)| {
@@ -201,6 +203,9 @@ pub(crate) fn decisive_leg(world: &World, f: FixtureId) -> Option<(Tie, (u32, u3
 pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
     let w = &sim.world;
     let kind = competition(w, edition).kind;
+    if !matches!(kind, CompetitionKind::Cup | CompetitionKind::Supercup) {
+        return;
+    }
     let fixtures = w.fixtures_of(edition);
     let pending = fixtures
         .iter()
@@ -208,7 +213,7 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
     let Some(last) = fixtures.last().map(|f| &w.fixtures[f.index()]) else {
         return;
     };
-    if pending || !matches!(kind, CompetitionKind::Cup | CompetitionKind::Supercup) {
+    if pending {
         return;
     }
     let (round, date) = (last.round, last.date);
@@ -537,5 +542,62 @@ mod tests {
         let w = sim.world();
         assert_eq!(w.fixtures_of(sc).len(), 3);
         assert_eq!(w.outcomes_of(sc).len(), 4);
+        let national = w.national_stadium(NationId(0));
+        let (semis, last) = w.fixtures_of(sc).split_at(2);
+        let semi_date = w.fixtures[semis[0].index()].date;
+        for s in semis.iter().map(|s| &w.fixtures[s.index()]) {
+            assert_eq!((s.round, s.date, s.venue), (1, semi_date, national));
+        }
+        let final_ = &w.fixtures[last[0].index()];
+        assert_eq!(final_.round, 2);
+        assert_eq!(final_.date, semi_date.add_days(3));
+        assert_eq!(final_.venue, national);
+        let mut winners: Vec<TeamId> = semis
+            .iter()
+            .map(|&s| knockout::tie_winner(w, &[s]))
+            .collect();
+        let mut finalists = vec![final_.home, final_.away];
+        winners.sort_unstable();
+        finalists.sort_unstable();
+        assert_eq!(finalists, winners);
+    }
+
+    #[test]
+    fn only_the_cup_final_is_at_the_national_stadium() {
+        let mut r = rules();
+        for p in &mut r.profiles {
+            // Demo: 12 + 12 clubs; the lower division goes 12 → 6 → 3 → 2 before the elite enters.
+            p.cup.entry_rounds = vec![5, 1];
+        }
+        let mut sim = Simulation::new(generate(&GenParams::preset(WorldSize::Demo), &r, 7));
+        let season = current_season(&sim);
+        let cup = edition_of_kind(sim.world(), season, CompetitionKind::Cup);
+        let dates = knockout::cup_round_dates(sim.world(), cup);
+        sim.advance_until(dates.last().unwrap().add_days(1));
+        let w = sim.world();
+        let national = w.national_stadium(NationId(0));
+        let elite_round = w
+            .entries_of(cup)
+            .iter()
+            .map(|e| &w.entries[e.index()])
+            .filter(|e| e.seed == 1)
+            .map(|e| e.round)
+            .min()
+            .unwrap();
+        // the round before the elite enters is a preliminary match between two teams
+        let preliminary = elite_round - 1;
+        assert_eq!(knockout::alive(w, cup, preliminary).len(), 2);
+        let last_round = dates.len() as u8;
+        for f in w.fixtures_of(cup).iter().map(|f| &w.fixtures[f.index()]) {
+            if f.round == last_round {
+                assert_eq!(f.venue, national);
+            } else {
+                assert_eq!(f.venue, w.home_stadium(f.home), "round {}", f.round);
+            }
+            if f.round == preliminary {
+                assert_ne!(f.venue, national); // two lower-division clubs: not the biggest stadium
+            }
+        }
+        assert_eq!(w.outcomes_of(cup).len(), w.entries_of(cup).len());
     }
 }
