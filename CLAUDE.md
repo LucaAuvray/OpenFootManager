@@ -52,7 +52,7 @@ Si le code s'écarte de la spec par choix, mettre la spec à jour dans le même 
 
 ## Architecture visée
 
-`ofm-core`, `ofm-world` et `ofm-cli` existent ; les autres crates sont à venir. Corriger ce bloc
+`ofm-core`, `ofm-rules`, `ofm-world`, `ofm-sim` et `ofm-cli` existent ; les autres crates sont à venir. Corriger ce bloc
 quand le code change :
 
 ```
@@ -61,7 +61,7 @@ crates/
   ofm-world/   entités et identifiants, index dérivés, relations datées, générateur, sauvegarde
   ofm-cli/     binaire `ofm` : nouveau, info (simuler : jalon 1)
   ofm-rules/   à venir : moteur de règles déclaratif (nation → compétition → phase)
-  ofm-sim/     à venir : journée de simulation (compétitions, marché, finances, effectifs, IA)
+  ofm-sim/     simulation par agenda dérivé, résultats grossiers, prolongation des contrats (reste : compétitions, marché, finances, IA)
   ofm-match/   à venir : moteur de match headless → trace d'événements
 ```
 

@@ -149,6 +149,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofm-sim"
+version = "0.1.0"
+dependencies = [
+ "ofm-core",
+ "ofm-rules",
+ "ofm-world",
+]
+
+[[package]]
 name = "ofm-world"
 version = "0.1.0"
 dependencies = [

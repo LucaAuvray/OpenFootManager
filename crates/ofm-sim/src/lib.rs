@@ -1,0 +1,233 @@
+//! The simulation: a world plus the agenda derived from its tables. A simulated day pops only
+//! that day's due items.
+
+mod result;
+
+use std::collections::BTreeSet;
+
+use ofm_core::{Agenda, Date};
+use ofm_world::{ContractId, EditionId, FixtureId, SeasonId, World};
+
+pub use result::team_strength;
+#[allow(unused_imports)] // extra_time and penalties: used by cup matches (next task)
+pub(crate) use result::{extra_time, penalties, play_fixture, regulation};
+
+/// Something due on a day. Variant order is the processing order within a day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Due {
+    Fixture(FixtureId),
+    ContractEnd(ContractId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DayReport {
+    pub date: Date,
+    pub fixtures: u32,
+    pub seasons_closed: Vec<SeasonId>,
+}
+
+pub struct Simulation {
+    pub(crate) world: World,
+    pub(crate) agenda: Agenda<Due>,
+}
+
+impl Simulation {
+    /// Rebuilds the agenda from the tables: it is never saved.
+    pub fn new(world: World) -> Simulation {
+        let mut agenda = Agenda::default();
+        for (i, f) in world.fixtures.iter().enumerate() {
+            if f.score.is_none() {
+                agenda.push(f.date, Due::Fixture(FixtureId::from_index(i)));
+            }
+        }
+        for (i, c) in world.contracts.iter().enumerate() {
+            if c.end >= world.meta.today {
+                agenda.push(c.end, Due::ContractEnd(ContractId::from_index(i)));
+            }
+        }
+        Simulation { world, agenda }
+    }
+
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    pub fn into_world(self) -> World {
+        self.world
+    }
+
+    pub fn advance_day(&mut self) -> DayReport {
+        let today = self.world.meta.today;
+        let mut report = DayReport {
+            date: today,
+            fixtures: 0,
+            seasons_closed: Vec::new(),
+        };
+        let mut touched = BTreeSet::new();
+        let mut progressed = false;
+        for due in self.agenda.take_day(today) {
+            if !progressed && due > Due::Fixture(FixtureId(u32::MAX)) {
+                self.progress(&touched); // closings triggered by today's matches
+                progressed = true;
+            }
+            match due {
+                Due::Fixture(f) => {
+                    play_fixture(&mut self.world, f);
+                    touched.insert(self.world.fixtures[f.index()].edition);
+                    report.fixtures += 1;
+                }
+                Due::ContractEnd(c) => self.renew(c),
+            }
+        }
+        if !progressed {
+            self.progress(&touched);
+        }
+        self.world.meta.today = today.add_days(1);
+        report
+    }
+
+    /// Simulates days while `today < date`; returns how many.
+    pub fn advance_until(&mut self, date: Date) -> u32 {
+        let mut days = 0;
+        while self.world.meta.today < date {
+            self.advance_day();
+            days += 1;
+        }
+        days
+    }
+
+    /// Reacts to the day's results (league closings: later tasks).
+    fn progress(&mut self, _touched: &BTreeSet<EditionId>) {}
+
+    // shortcut: contracts renew automatically at expiry, until milestone 3 brings negotiations
+    fn renew(&mut self, c: ContractId) {
+        let years = i32::from(self.world.rules.balance.renewal_years);
+        let contract = &mut self.world.contracts[c.index()];
+        let (y, m, d) = contract.end.ymd();
+        // a 29 February falls back to the 28th
+        let end = Date::from_ymd(y + years, m, d)
+            .or_else(|| Date::from_ymd(y + years, m, 28))
+            .expect("renewed date in range");
+        contract.end = end;
+        self.agenda.push(end, Due::ContractEnd(c));
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+    use ofm_rules::RuleSet;
+    use ofm_world::{CompetitionKind, GenParams, NationId, WorldSize, generate};
+
+    pub fn rules() -> RuleSet {
+        RuleSet::load_dir(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../data"
+        )))
+        .expect("repository rules load")
+    }
+
+    pub fn demo() -> World {
+        generate(&GenParams::preset(WorldSize::Demo), &rules(), 7)
+    }
+
+    /// The last season of nation 0 that is not closed.
+    #[allow(dead_code)] // used by the tests of the next tasks
+    pub fn current_season(sim: &Simulation) -> SeasonId {
+        let w = sim.world();
+        *w.seasons_of(NationId(0))
+            .iter()
+            .rfind(|s| !w.seasons[s.index()].closed)
+            .expect("an open season")
+    }
+
+    #[allow(dead_code)] // used by the tests of the next tasks
+    pub fn edition_of_kind(w: &World, season: SeasonId, kind: CompetitionKind) -> EditionId {
+        *w.editions_of_season(season)
+            .iter()
+            .find(|e| w.competitions[w.editions[e.index()].competition.index()].kind == kind)
+            .expect("an edition of this kind")
+    }
+
+    /// League editions of the season, by division.
+    #[allow(dead_code)] // used by the tests of the next tasks
+    pub fn leagues_of(w: &World, season: SeasonId) -> Vec<EditionId> {
+        let comp = |e: &EditionId| &w.competitions[w.editions[e.index()].competition.index()];
+        let mut v: Vec<EditionId> = w
+            .editions_of_season(season)
+            .iter()
+            .copied()
+            .filter(|e| comp(e).kind == CompetitionKind::League)
+            .collect();
+        v.sort_by_key(|e| comp(e).tier);
+        v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::*;
+    use super::*;
+    use ofm_world::{Fixture, NationId, TeamId};
+
+    #[test]
+    fn a_fixture_is_played_on_its_day() {
+        let mut w = demo();
+        let today = w.meta.today;
+        let season = w.season_at(NationId(0), today).unwrap();
+        let e = w.editions_of_season(season)[0];
+        let teams: Vec<TeamId> = w.teams_in_edition(e).take(2).collect();
+        let f = w.add_fixture(Fixture {
+            edition: e,
+            round: 1,
+            leg: 1,
+            date: today,
+            home: teams[0],
+            away: teams[1],
+            venue: w.home_stadium(teams[0]),
+            score: None,
+        });
+        let mut sim = Simulation::new(w);
+        assert_eq!(sim.advance_day().fixtures, 1);
+        assert!(sim.world().fixtures[f.index()].score.is_some());
+        assert_eq!(sim.world().validate(), Ok(()));
+    }
+
+    #[test]
+    fn contracts_renew_at_expiry() {
+        let mut w = demo();
+        let today = w.meta.today;
+        w.contracts[0].end = today;
+        let mut sim = Simulation::new(w);
+        sim.advance_day();
+        let end = sim.world().contracts[0].end;
+        assert_eq!(
+            end.ymd().0,
+            today.ymd().0 + i32::from(rules().balance.renewal_years)
+        );
+    }
+
+    #[test]
+    fn rebuilt_agenda_equals_live_agenda() {
+        let mut w = demo();
+        let today = w.meta.today;
+        w.contracts[0].end = today.add_days(3);
+        let mut sim = Simulation::new(w);
+        for _ in 0..5 {
+            sim.advance_day();
+        }
+        let rebuilt = Simulation::new(sim.world().clone());
+        assert_eq!(rebuilt.agenda, sim.agenda);
+    }
+
+    #[test]
+    fn advance_until_counts_days_and_helpers_find_the_open_season() {
+        let mut sim = Simulation::new(demo());
+        let today = sim.world().meta.today;
+        assert_eq!(sim.advance_until(today.add_days(3)), 3);
+        assert_eq!(sim.advance_until(today), 0);
+        let season = current_season(&sim);
+        assert!(!leagues_of(sim.world(), season).is_empty());
+        let _ = edition_of_kind(sim.world(), season, ofm_world::CompetitionKind::Cup);
+    }
+}

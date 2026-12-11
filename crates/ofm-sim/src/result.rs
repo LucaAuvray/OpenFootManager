@@ -1,0 +1,176 @@
+//! Rough match results: a few scoring chances per team, each converted with a fixed probability.
+
+use ofm_core::{Date, Rng, Stream};
+use ofm_rules::Balance;
+use ofm_world::{FixtureId, Position, Score, TeamId, World};
+
+/// Mean level of the best goalkeeper and the ten best outfield players under contract on `on`;
+/// a missing slot counts 1.
+pub fn team_strength(world: &World, team: TeamId, on: Date) -> u8 {
+    let mut keeper = 1u32;
+    let mut outfield = Vec::new();
+    for p in world.squad_at(team, on) {
+        let person = &world.persons[p.index()];
+        let level = u32::from(person.level());
+        if person.best_position() == Position::Goalkeeper {
+            keeper = keeper.max(level);
+        } else {
+            outfield.push(level);
+        }
+    }
+    outfield.sort_unstable_by(|a, b| b.cmp(a));
+    outfield.resize(10, 1);
+    ((keeper + outfield.iter().sum::<u32>()) / 11) as u8
+}
+
+/// Goals of both sides when each team gets `percent`% of its chances.
+fn play(home: u8, away: u8, neutral: bool, percent: u32, b: &Balance, rng: &mut Rng) -> (u8, u8) {
+    let chances = |own: u8, other: u8, bonus: u16| {
+        let lead = u32::from(own.saturating_sub(other));
+        let n =
+            u32::from(b.base_chances) + u32::from(b.chances_per_level) * lead + u32::from(bonus);
+        n * percent / 100
+    };
+    let mut goals = |n: u32| {
+        let scored = (0..n)
+            .filter(|_| rng.below(1000) < u32::from(b.conversion_permille))
+            .count();
+        u8::try_from(scored).unwrap_or(u8::MAX)
+    };
+    let bonus = if neutral { 0 } else { b.home_chances };
+    let h = goals(chances(home, away, bonus));
+    (h, goals(chances(away, home, 0)))
+}
+
+pub(crate) fn regulation(
+    home: u8,
+    away: u8,
+    neutral: bool,
+    b: &Balance,
+    rng: &mut Rng,
+) -> (u8, u8) {
+    play(home, away, neutral, 100, b, rng)
+}
+
+#[allow(dead_code)] // used by cup matches (next task)
+pub(crate) fn extra_time(
+    home: u8,
+    away: u8,
+    neutral: bool,
+    b: &Balance,
+    rng: &mut Rng,
+) -> (u8, u8) {
+    play(home, away, neutral, u32::from(b.extra_time_percent), b, rng)
+}
+
+/// Five kicks each, alternating, stopping once the gap cannot be closed; then sudden death by
+/// pairs. Never ends level.
+#[allow(dead_code)] // used by cup matches (next task)
+pub(crate) fn penalties(b: &Balance, rng: &mut Rng) -> (u8, u8) {
+    let mut kick = || u8::from(rng.below(1000) < u32::from(b.penalty_permille));
+    let (mut h, mut a) = (0u8, 0u8);
+    for i in 0..5u8 {
+        h += kick();
+        if h > a + (5 - i) || a > h + (4 - i) {
+            return (h, a);
+        }
+        a += kick();
+        if h > a + (4 - i) || a > h + (4 - i) {
+            return (h, a);
+        }
+    }
+    for _ in 0..50 {
+        h += kick();
+        a += kick();
+        if h != a {
+            return (h, a);
+        }
+    }
+    // shortcut: after 50 sudden-death pairs a coin toss decides, until kicks are modelled per player
+    if kick() == 1 { (h + 1, a) } else { (h, a + 1) }
+}
+
+pub(crate) fn play_fixture(world: &mut World, f: FixtureId) {
+    let fx = &world.fixtures[f.index()];
+    let (home, away, on) = (fx.home, fx.away, fx.date);
+    let neutral = fx.venue != world.home_stadium(home);
+    let mut rng = Rng::substream(world.meta.seed, Stream::Results, u64::from(f.0));
+    let (h, a) = regulation(
+        team_strength(world, home, on),
+        team_strength(world, away, on),
+        neutral,
+        &world.rules.balance,
+        &mut rng,
+    );
+    world.fixtures[f.index()].score = Some(Score {
+        home: h,
+        away: a,
+        extra: None,
+        penalties: None,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{demo, rules};
+    use ofm_world::{CompetitionKind, EditionId, GenParams, NationId, WorldSize};
+
+    #[test]
+    fn scores_are_deterministic_and_stronger_teams_score_more() {
+        let b = rules().balance;
+        let run = |seed| regulation(15, 8, false, &b, &mut Rng::from_seed(seed));
+        assert_eq!(run(3), run(3));
+        let (mut home, mut away) = (0u32, 0u32);
+        for s in 0..10_000 {
+            let (h, a) = run(s);
+            home += u32::from(h);
+            away += u32::from(a);
+        }
+        assert!(home > away * 3 / 2, "{home} / {away}");
+    }
+
+    #[test]
+    fn penalties_never_end_level_and_extra_time_is_shorter() {
+        let b = rules().balance;
+        let mut rng = Rng::from_seed(1);
+        let (mut et, mut reg) = (0u32, 0u32);
+        for _ in 0..5_000 {
+            let (h, a) = penalties(&b, &mut rng);
+            assert_ne!(h, a);
+            let (x, y) = extra_time(10, 10, false, &b, &mut rng);
+            et += u32::from(x + y);
+            let (x, y) = regulation(10, 10, false, &b, &mut rng);
+            reg += u32::from(x + y);
+        }
+        assert!(et * 2 < reg);
+    }
+
+    #[test]
+    fn team_strength_uses_best_eleven() {
+        let w = demo();
+        let on = GenParams::preset(WorldSize::Demo).start;
+        let season = w.season_at(NationId(0), on).unwrap();
+        let tiers: Vec<EditionId> = w
+            .editions_of_season(season)
+            .iter()
+            .copied()
+            .filter(|e| {
+                w.competitions[w.editions[e.index()].competition.index()].kind
+                    == CompetitionKind::League
+            })
+            .collect();
+        let avg = |e: EditionId| {
+            let t: Vec<TeamId> = w.teams_in_edition(e).collect();
+            t.iter()
+                .map(|&x| u32::from(team_strength(&w, x, on)))
+                .sum::<u32>()
+                / t.len() as u32
+        };
+        assert!(avg(tiers[0]) > avg(*tiers.last().unwrap()));
+        assert_eq!(
+            team_strength(&w, TeamId(0), Date::from_ymd(1990, 1, 1).unwrap()),
+            1
+        );
+    }
+}
