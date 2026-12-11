@@ -13,3 +13,5 @@ lz4_flex = "0.14"
 crc32fast = "1"
 ofm-core = { path = "crates/ofm-core" }
 ofm-world = { path = "crates/ofm-world" }
+ofm-rules = { path = "crates/ofm-rules" }
+toml = "1"
