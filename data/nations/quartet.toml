@@ -1,0 +1,17 @@
+# quartet.toml : barrage où le mieux classé passe en cas d'égalité, supercoupe à quatre en cours de saison
+name = "quartet"
+tie_breakers = ["head_to_head_points", "head_to_head_goal_difference", "goal_difference", "goals_for"]
+last_resort = "decider"
+pyramid = { top = 20, lower = 14, min = 10 }
+cup = { entry_rounds = [3, 2], tie = "penalties" }
+supercup = { format = "four", timing = "midseason" }
+[[boundaries]]
+down = 3
+up = 2
+playoff = [
+  { seats = [{ side = "lower", rank = 3 }, { side = "lower", rank = 4 }, { side = "lower", rank = 5 }, { side = "lower", rank = 6 }], legs = 2, tie = "better_ranked" },
+  { seats = [], legs = 2, tie = "better_ranked" },
+]
+[[boundaries]]
+down = 3
+up = 3

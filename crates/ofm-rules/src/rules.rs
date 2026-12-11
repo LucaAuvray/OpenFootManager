@@ -1,0 +1,942 @@
+//! The rule set read from `data/`: types, inheritance (defaults → nation → competition → phase)
+//! and validation.
+
+use crate::{DateRule, Interval};
+use ofm_core::Weekday;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::path::Path;
+
+/// Points for a win, a draw and a loss.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Points {
+    pub win: u8,
+    pub draw: u8,
+    pub loss: u8,
+}
+
+/// How a knockout tie still level settles.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tie {
+    #[default]
+    ExtraTimeThenPenalties,
+    Penalties,
+    /// The better-ranked team goes through.
+    BetterRanked,
+}
+
+/// A league tie-breaker. Points always come first, implicitly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Criterion {
+    #[default]
+    GoalDifference,
+    GoalsFor,
+    HeadToHeadPoints,
+    HeadToHeadGoalDifference,
+    HeadToHeadGoalsFor,
+    Wins,
+    AwayWins,
+    AwayGoalsFor,
+}
+
+/// What separates teams still level after every criterion.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LastResort {
+    /// Drawing of lots.
+    #[default]
+    Lots,
+    /// A one-off match on neutral ground when the place is decisive, lots otherwise.
+    Decider,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Defaults {
+    /// Minimum days between two matches of a team.
+    pub min_rest_days: u8,
+    /// Times each team meets each other in a league.
+    pub legs: u8,
+    pub tie: Tie,
+    pub points: Points,
+    /// Resolved with the calendar year as base.
+    pub international_windows: Vec<Interval>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeekendDay {
+    pub day: Weekday,
+    /// Relative share of a weekend round's matches played that day.
+    pub weight: u8,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SupercupDates {
+    pub opening: DateRule,
+    pub midseason: DateRule,
+}
+
+/// A season calendar. Its rules resolve with the season's start year as base.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarModel {
+    pub name: String,
+    pub season_start: DateRule,
+    pub season_end: DateRule,
+    pub league_start: DateRule,
+    pub league_end: DateRule,
+    /// Consecutive days a weekend round spreads over.
+    pub weekend: Vec<WeekendDay>,
+    /// Day of midweek rounds.
+    pub midweek: Weekday,
+    /// Blocked periods, such as a winter break.
+    #[serde(default)]
+    pub breaks: Vec<Interval>,
+    /// League rounds on fixed dates, whatever the weekday.
+    #[serde(default)]
+    pub holiday_rounds: Vec<DateRule>,
+    /// Midweeks reserved for continental competitions.
+    #[serde(default)]
+    pub continental_weeks: Vec<Interval>,
+    pub cup_dates: Vec<DateRule>,
+    pub supercup: SupercupDates,
+    pub decider_date: DateRule,
+    pub playoff_dates: Vec<DateRule>,
+}
+
+/// Size of the top tier, target size of the lower tiers, smallest tier allowed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pyramid {
+    pub top: u32,
+    pub lower: u32,
+    pub min: u32,
+}
+
+/// Which of the two tiers around a boundary.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    #[default]
+    Upper,
+    Lower,
+}
+
+/// A league position entering a play-off: `rank > 0` counts from the top, `< 0` from the bottom.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Seat {
+    pub side: Side,
+    pub rank: i8,
+}
+
+/// The seats entering a round meet the previous round's winners.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlayoffRound {
+    pub seats: Vec<Seat>,
+    pub legs: u8,
+    #[serde(default)]
+    pub tie: Option<Tie>,
+    #[serde(default)]
+    pub neutral: bool,
+}
+
+/// Moves between a tier and the one below: direct relegations, direct promotions, play-off.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Boundary {
+    pub down: u8,
+    pub up: u8,
+    #[serde(default)]
+    pub playoff: Vec<PlayoffRound>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CupRules {
+    /// Nominal round at which tier `i` enters (0 = top tier); tiers past the list enter at round 1.
+    pub entry_rounds: Vec<u8>,
+    #[serde(default)]
+    pub lower_tier_home: bool,
+    #[serde(default)]
+    pub tie: Option<Tie>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SupercupFormat {
+    /// Champion against cup winner.
+    #[default]
+    Two,
+    /// Semi-finals between champion, runner-up, cup winner and cup finalist, then a final.
+    Four,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SupercupTiming {
+    #[default]
+    Opening,
+    Midseason,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SupercupRules {
+    pub format: SupercupFormat,
+    pub timing: SupercupTiming,
+    #[serde(default)]
+    pub tie: Option<Tie>,
+}
+
+/// The competition rules of a family of nations. `Option` fields inherit at load time.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NationProfile {
+    pub name: String,
+    pub pyramid: Pyramid,
+    /// `boundaries[i]` sits between tiers `i` and `i + 1`; the last one repeats below.
+    pub boundaries: Vec<Boundary>,
+    pub tie_breakers: Vec<Criterion>,
+    pub last_resort: LastResort,
+    #[serde(default)]
+    pub points: Option<Points>,
+    #[serde(default)]
+    pub legs: Option<u8>,
+    #[serde(default)]
+    pub tie: Option<Tie>,
+    pub cup: CupRules,
+    pub supercup: SupercupRules,
+}
+
+/// Values of the coarse score model.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Balance {
+    /// Chances of each team in regulation time.
+    pub base_chances: u16,
+    /// Extra chances per level of strength over the opponent.
+    pub chances_per_level: u16,
+    /// Extra chances of the home team, off neutral ground.
+    pub home_chances: u16,
+    /// Odds, per thousand, that a chance becomes a goal.
+    pub conversion_permille: u16,
+    /// Share of the regulation chances played in extra time.
+    pub extra_time_percent: u8,
+    /// Odds, per thousand, of scoring a penalty kick.
+    pub penalty_permille: u16,
+    /// Length of an automatically renewed contract.
+    pub renewal_years: u8,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleSet {
+    pub defaults: Defaults,
+    pub balance: Balance,
+    pub calendars: Vec<CalendarModel>,
+    pub profiles: Vec<NationProfile>,
+}
+
+const RESOLVED: &str = "résolu au chargement";
+
+impl NationProfile {
+    pub fn points(&self) -> Points {
+        self.points.expect(RESOLVED)
+    }
+
+    pub fn legs(&self) -> u8 {
+        self.legs.expect(RESOLVED)
+    }
+
+    pub fn tie(&self) -> Tie {
+        self.tie.expect(RESOLVED)
+    }
+
+    fn inherit(&mut self, defaults: &Defaults) {
+        self.points.get_or_insert(defaults.points);
+        self.legs.get_or_insert(defaults.legs);
+        let tie = *self.tie.get_or_insert(defaults.tie);
+        self.cup.tie.get_or_insert(tie);
+        // A supercup goes straight to penalties: it does not inherit.
+        self.supercup.tie.get_or_insert(Tie::Penalties);
+        for round in self.boundaries.iter_mut().flat_map(|b| &mut b.playoff) {
+            round.tie.get_or_insert(tie);
+        }
+    }
+}
+
+impl CupRules {
+    pub fn tie(&self) -> Tie {
+        self.tie.expect(RESOLVED)
+    }
+}
+
+impl SupercupRules {
+    pub fn tie(&self) -> Tie {
+        self.tie.expect(RESOLVED)
+    }
+}
+
+impl PlayoffRound {
+    pub fn tie(&self) -> Tie {
+        self.tie.expect(RESOLVED)
+    }
+}
+
+/// A refused rule: the file, the key inside it (empty for the whole file) and the problem.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RulesError {
+    pub file: String,
+    pub key: String,
+    pub problem: String,
+}
+
+impl fmt::Display for RulesError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.key.is_empty() {
+            write!(f, "{} : {}", self.file, self.problem)
+        } else {
+            write!(f, "{}, clé {} : {}", self.file, self.key, self.problem)
+        }
+    }
+}
+
+impl std::error::Error for RulesError {}
+
+/// An error whose file is filled in by the caller (`in_file`).
+fn ensure(ok: bool, key: &str, problem: impl Into<String>) -> Result<(), RulesError> {
+    if ok {
+        Ok(())
+    } else {
+        Err(RulesError {
+            file: String::new(),
+            key: key.into(),
+            problem: problem.into(),
+        })
+    }
+}
+
+fn in_file(file: &str) -> impl FnOnce(RulesError) -> RulesError + '_ {
+    move |e| RulesError {
+        file: file.into(),
+        ..e
+    }
+}
+
+fn check_rule(key: &str, rule: &DateRule) -> Result<(), RulesError> {
+    rule.check().or_else(|p| ensure(false, key, p))
+}
+
+fn check_rules(key: &str, rules: &[DateRule]) -> Result<(), RulesError> {
+    for (i, rule) in rules.iter().enumerate() {
+        check_rule(&format!("{key}[{i}]"), rule)?;
+    }
+    Ok(())
+}
+
+fn check_intervals(key: &str, intervals: &[Interval]) -> Result<(), RulesError> {
+    for (i, interval) in intervals.iter().enumerate() {
+        interval
+            .check()
+            .or_else(|p| ensure(false, &format!("{key}[{i}]"), p))?;
+    }
+    Ok(())
+}
+
+/// A play-off is well formed when every round has an even number of teams (its seats plus the
+/// previous round's winners), at least two, and the last round has a single winner.
+pub fn playoff_winners(rounds: &[PlayoffRound]) -> Result<(), String> {
+    let mut winners = 0;
+    for (j, round) in rounds.iter().enumerate() {
+        let teams = round.seats.len() + winners;
+        if teams < 2 || teams % 2 != 0 {
+            return Err(format!(
+                "le tour playoff[{j}] compte {teams} équipe(s) : il en faut un nombre pair, au moins 2"
+            ));
+        }
+        winners = teams / 2;
+    }
+    if winners != 1 {
+        return Err(format!(
+            "le dernier tour qualifie {winners} équipe(s) au lieu d'une"
+        ));
+    }
+    Ok(())
+}
+
+impl Defaults {
+    fn check(&self) -> Result<(), RulesError> {
+        ensure(self.min_rest_days >= 1, "min_rest_days", "au moins 1 jour")?;
+        ensure(
+            (1..=4).contains(&self.legs),
+            "legs",
+            format!("{} manche(s) : il en faut de 1 à 4", self.legs),
+        )?;
+        check_intervals("international_windows", &self.international_windows)
+    }
+}
+
+impl Balance {
+    fn check(&self) -> Result<(), RulesError> {
+        ensure(
+            self.conversion_permille <= 1000,
+            "conversion_permille",
+            "au plus 1000 ‰",
+        )?;
+        ensure(
+            self.penalty_permille <= 1000,
+            "penalty_permille",
+            "au plus 1000 ‰",
+        )?;
+        ensure(
+            self.extra_time_percent <= 100,
+            "extra_time_percent",
+            "au plus 100 %",
+        )?;
+        ensure(self.renewal_years >= 1, "renewal_years", "au moins 1 an")
+    }
+}
+
+/// Holiday-round gaps are measured in a non-leap year (2026, followed by 2027): the worst case.
+const NON_LEAP_BASE: i32 = 2026;
+
+impl CalendarModel {
+    fn check(&self, rest: u8) -> Result<(), RulesError> {
+        for (key, rule) in [
+            ("season_start", &self.season_start),
+            ("season_end", &self.season_end),
+            ("league_start", &self.league_start),
+            ("league_end", &self.league_end),
+            ("supercup.opening", &self.supercup.opening),
+            ("supercup.midseason", &self.supercup.midseason),
+            ("decider_date", &self.decider_date),
+        ] {
+            check_rule(key, rule)?;
+        }
+        check_rules("holiday_rounds", &self.holiday_rounds)?;
+        check_rules("cup_dates", &self.cup_dates)?;
+        check_rules("playoff_dates", &self.playoff_dates)?;
+        check_intervals("breaks", &self.breaks)?;
+        check_intervals("continental_weeks", &self.continental_weeks)?;
+        ensure(
+            self.season_start.year == 0,
+            "season_start",
+            "la saison commence l'année de base (year = 0)",
+        )?;
+
+        let days = self.weekend.len();
+        ensure(
+            (1..=4).contains(&days),
+            "weekend",
+            format!("{days} jour(s) : il en faut de 1 à 4"),
+        )?;
+        let first = self.weekend[0].day.index();
+        for (i, w) in (0u8..).zip(&self.weekend) {
+            ensure(
+                w.day.index() == (first + i) % 7,
+                &format!("weekend[{i}].day"),
+                "les jours du week-end doivent se suivre",
+            )?;
+            ensure(w.weight >= 1, &format!("weekend[{i}].weight"), "au moins 1")?;
+        }
+        // Days from `a` forward to `b`.
+        let gap = |a: Weekday, b: Weekday| (b.index() + 7 - a.index()) % 7;
+        let last = self.weekend[days - 1].day;
+        ensure(
+            self.weekend.iter().all(|w| w.day != self.midweek),
+            "midweek",
+            "ce jour fait partie du week-end",
+        )?;
+        ensure(
+            gap(last, self.midweek) >= rest,
+            "midweek",
+            format!(
+                "{} jour(s) après la fin du week-end, pour un repos minimum de {rest}",
+                gap(last, self.midweek)
+            ),
+        )?;
+        ensure(
+            self.weekend
+                .iter()
+                .any(|w| gap(self.midweek, w.day) >= rest),
+            "midweek",
+            format!("aucun jour du week-end ne laisse {rest} jours de repos après ce jour"),
+        )?;
+
+        for (i, rule) in self.holiday_rounds.iter().enumerate() {
+            let key = format!("holiday_rounds[{i}]");
+            ensure(
+                rule.weekday.is_none(),
+                &key,
+                "une journée de fête a une date fixe, sans weekday",
+            )?;
+            let day = rule.resolve(NON_LEAP_BASE).days();
+            for (j, other) in self.holiday_rounds[..i].iter().enumerate() {
+                let apart = (day - other.resolve(NON_LEAP_BASE).days()).abs();
+                ensure(
+                    apart >= i32::from(rest),
+                    &key,
+                    format!(
+                        "{apart} jour(s) d'écart avec holiday_rounds[{j}], pour un repos minimum de {rest}"
+                    ),
+                )?;
+            }
+        }
+        ensure(
+            !self.cup_dates.is_empty(),
+            "cup_dates",
+            "aucune date de coupe",
+        )
+    }
+}
+
+impl NationProfile {
+    fn check(&self) -> Result<(), RulesError> {
+        for (key, clubs) in [
+            ("pyramid.top", self.pyramid.top),
+            ("pyramid.lower", self.pyramid.lower),
+            ("pyramid.min", self.pyramid.min),
+        ] {
+            ensure(
+                (2..=100).contains(&clubs),
+                key,
+                format!("{clubs} clubs : il en faut de 2 à 100"),
+            )?;
+        }
+        ensure(
+            !self.boundaries.is_empty(),
+            "boundaries",
+            "aucune frontière entre divisions",
+        )?;
+        for (i, b) in self.boundaries.iter().enumerate() {
+            let key = format!("boundaries[{i}]");
+            for (j, round) in b.playoff.iter().enumerate() {
+                let key = format!("{key}.playoff[{j}]");
+                ensure(
+                    (1..=2).contains(&round.legs),
+                    &format!("{key}.legs"),
+                    format!("{} manche(s) : il en faut 1 ou 2", round.legs),
+                )?;
+                ensure(
+                    !round.neutral || round.legs == 1,
+                    &format!("{key}.neutral"),
+                    "terrain neutre seulement en match unique (legs = 1)",
+                )?;
+                ensure(round.tie.is_some(), &format!("{key}.tie"), "non résolu")?;
+            }
+            if b.playoff.is_empty() {
+                ensure(
+                    b.down == b.up,
+                    &key,
+                    format!(
+                        "sans barrage, {} descente(s) pour {} montée(s) : les divisions changeraient de taille",
+                        b.down, b.up
+                    ),
+                )?;
+            } else {
+                playoff_winners(&b.playoff)
+                    .or_else(|p| ensure(false, &format!("{key}.playoff"), p))?;
+                let upper = b
+                    .playoff
+                    .iter()
+                    .flat_map(|r| &r.seats)
+                    .filter(|s| s.side == Side::Upper)
+                    .count();
+                ensure(
+                    usize::from(b.down) + upper == usize::from(b.up) + 1,
+                    &key,
+                    format!(
+                        "{} descente(s) et {upper} siège(s) de la division du dessus en barrage, pour {} montée(s) et un vainqueur : les divisions changeraient de taille",
+                        b.down, b.up
+                    ),
+                )?;
+            }
+        }
+        for (i, c) in self.tie_breakers.iter().enumerate() {
+            ensure(
+                !self.tie_breakers[..i].contains(c),
+                &format!("tie_breakers[{i}]"),
+                "critère en double",
+            )?;
+        }
+        for (i, &round) in self.cup.entry_rounds.iter().enumerate() {
+            ensure(
+                round >= 1,
+                &format!("cup.entry_rounds[{i}]"),
+                "les tours sont numérotés à partir de 1",
+            )?;
+        }
+        ensure(
+            self.cup.tie != Some(Tie::BetterRanked),
+            "cup.tie",
+            "une coupe n'a pas de classement : better_ranked impossible",
+        )?;
+        ensure(self.points.is_some(), "points", "non résolu")?;
+        ensure(self.tie.is_some(), "tie", "non résolu")?;
+        ensure(self.cup.tie.is_some(), "cup.tie", "non résolu")?;
+        ensure(self.supercup.tie.is_some(), "supercup.tie", "non résolu")?;
+        // The same bounds as `defaults.legs`, which this overrides.
+        let legs = self.legs.unwrap_or(0);
+        ensure(
+            (1..=4).contains(&legs),
+            "legs",
+            format!("{legs} manche(s) : il en faut de 1 à 4"),
+        )
+    }
+}
+
+impl RuleSet {
+    /// Reads `defaults.toml`, `balance.toml`, `calendars/*.toml` and `nations/*.toml` (files
+    /// sorted by name), resolves inheritance and validates.
+    pub fn load_dir(dir: &Path) -> Result<RuleSet, RulesError> {
+        fn pairs(files: &[(String, String)]) -> Vec<(&str, &str)> {
+            files
+                .iter()
+                .map(|(f, t)| (f.as_str(), t.as_str()))
+                .collect()
+        }
+        let calendars = read_folder(dir, "calendars")?;
+        let nations = read_folder(dir, "nations")?;
+        from_texts(
+            &read_file(dir, "defaults.toml")?,
+            &read_file(dir, "balance.toml")?,
+            &pairs(&calendars),
+            &pairs(&nations),
+        )
+    }
+
+    /// The boundary between tiers `upper_tier` and `upper_tier + 1` (0 = top tier); past the
+    /// list, the last boundary repeats.
+    pub fn boundary(&self, profile: usize, upper_tier: usize) -> &Boundary {
+        let boundaries = &self.profiles[profile].boundaries;
+        &boundaries[upper_tier.min(boundaries.len() - 1)]
+    }
+
+    /// Checks resolved rules, such as those stored in a game. Files are named after the
+    /// calendars and profiles.
+    pub fn validate(&self) -> Result<(), RulesError> {
+        let calendars: Vec<String> = self
+            .calendars
+            .iter()
+            .map(|c| format!("calendars/{}.toml", c.name))
+            .collect();
+        let nations: Vec<String> = self
+            .profiles
+            .iter()
+            .map(|p| format!("nations/{}.toml", p.name))
+            .collect();
+        self.check(&calendars, &nations)
+    }
+
+    /// `calendar_files[i]` and `nation_files[i]` name the file of `calendars[i]` and `profiles[i]`.
+    fn check(&self, calendar_files: &[String], nation_files: &[String]) -> Result<(), RulesError> {
+        self.defaults.check().map_err(in_file("defaults.toml"))?;
+        self.balance.check().map_err(in_file("balance.toml"))?;
+        ensure(!self.calendars.is_empty(), "", "aucun modèle de calendrier")
+            .map_err(in_file("calendars/"))?;
+        ensure(!self.profiles.is_empty(), "", "aucun profil de nation")
+            .map_err(in_file("nations/"))?;
+        for (i, (cal, file)) in self.calendars.iter().zip(calendar_files).enumerate() {
+            ensure(
+                self.calendars[..i].iter().all(|c| c.name != cal.name),
+                "name",
+                format!("nom « {} » déjà utilisé", cal.name),
+            )
+            .and_then(|()| cal.check(self.defaults.min_rest_days))
+            .map_err(in_file(file))?;
+        }
+        for (i, (profile, file)) in self.profiles.iter().zip(nation_files).enumerate() {
+            ensure(
+                self.profiles[..i].iter().all(|p| p.name != profile.name),
+                "name",
+                format!("nom « {} » déjà utilisé", profile.name),
+            )
+            .and_then(|()| profile.check())
+            .map_err(in_file(file))?;
+        }
+        Ok(())
+    }
+}
+
+fn parse<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, RulesError> {
+    toml::from_str(text).map_err(|e| RulesError {
+        file: file.into(),
+        key: String::new(),
+        problem: e.to_string(),
+    })
+}
+
+/// `(file name, content)` pairs: the name is the one errors report.
+pub(crate) fn from_texts(
+    defaults: &str,
+    balance: &str,
+    calendars: &[(&str, &str)],
+    nations: &[(&str, &str)],
+) -> Result<RuleSet, RulesError> {
+    let files = |pairs: &[(&str, &str)]| -> Vec<String> {
+        pairs.iter().map(|(file, _)| file.to_string()).collect()
+    };
+    let defaults: Defaults = parse("defaults.toml", defaults)?;
+    let mut rules = RuleSet {
+        balance: parse("balance.toml", balance)?,
+        calendars: calendars
+            .iter()
+            .map(|(file, text)| parse(file, text))
+            .collect::<Result<_, _>>()?,
+        profiles: nations
+            .iter()
+            .map(|(file, text)| parse(file, text))
+            .collect::<Result<_, _>>()?,
+        defaults,
+    };
+    for profile in &mut rules.profiles {
+        profile.inherit(&rules.defaults);
+    }
+    rules.check(&files(calendars), &files(nations))?;
+    Ok(rules)
+}
+
+fn read_file(dir: &Path, rel: &str) -> Result<String, RulesError> {
+    std::fs::read_to_string(dir.join(rel)).map_err(|e| RulesError {
+        file: rel.into(),
+        key: String::new(),
+        problem: e.to_string(),
+    })
+}
+
+/// The `.toml` files of `dir/sub`, sorted by name, as `("sub/name.toml", content)`.
+fn read_folder(dir: &Path, sub: &str) -> Result<Vec<(String, String)>, RulesError> {
+    let fail = |e: std::io::Error| RulesError {
+        file: format!("{sub}/"),
+        key: String::new(),
+        problem: e.to_string(),
+    };
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(dir.join(sub)).map_err(fail)? {
+        let name = entry
+            .map_err(fail)?
+            .file_name()
+            .to_string_lossy()
+            .into_owned();
+        if name.ends_with(".toml") {
+            names.push(name);
+        }
+    }
+    names.sort();
+    names
+        .into_iter()
+        .map(|name| {
+            let rel = format!("{sub}/{name}");
+            read_file(dir, &rel).map(|text| (rel, text))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn data_dir() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A shipped data file, with line endings normalised: git may check `data/` out with CRLF.
+    fn read(rel: &str) -> String {
+        std::fs::read_to_string(data_dir().join(rel))
+            .unwrap()
+            .replace("\r\n", "\n")
+    }
+
+    #[test]
+    fn shipped_data_loads_and_resolves() {
+        let r = RuleSet::load_dir(&data_dir()).unwrap();
+        assert_eq!((r.calendars.len(), r.profiles.len()), (3, 4));
+        for p in &r.profiles {
+            assert_eq!(
+                p.points(),
+                Points {
+                    win: 3,
+                    draw: 1,
+                    loss: 0
+                }
+            );
+            assert_eq!(p.supercup.tie(), Tie::Penalties);
+            assert!(
+                p.boundaries
+                    .iter()
+                    .flat_map(|b| &b.playoff)
+                    .all(|round| round.tie.is_some())
+            );
+        }
+        let ladder = r.profiles.iter().find(|p| p.name == "ladder").unwrap();
+        assert_eq!(ladder.cup.tie(), Tie::Penalties);
+        assert_eq!(r.boundary(0, 5), r.profiles[0].boundaries.last().unwrap()); // la dernière frontière se répète
+        assert_eq!(r.validate(), Ok(())); // as on rules stored in a game
+    }
+
+    #[test]
+    fn inheritance_prefers_the_closest_level() {
+        // en tête de fichier : après un [[boundaries]], les clés appartiendraient à la frontière
+        let nation = format!(
+            "points = {{ win = 2, draw = 1, loss = 0 }}\ntie = \"penalties\"\n{}",
+            read("nations/compact.toml")
+        );
+        let r = from_texts(
+            &read("defaults.toml"),
+            &read("balance.toml"),
+            &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
+            &[("nations/x.toml", &nation)],
+        )
+        .unwrap();
+        assert_eq!(r.profiles[0].points().win, 2);
+        assert_eq!(r.profiles[0].cup.tie(), Tie::Penalties);
+        assert_eq!(r.profiles[0].legs(), 2);
+    }
+
+    #[test]
+    fn unknown_key_names_file_and_key() {
+        let nation = read("nations/compact.toml").replace("pyramid", "pyramd");
+        let e = from_texts(
+            &read("defaults.toml"),
+            &read("balance.toml"),
+            &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
+            &[("nations/x.toml", &nation)],
+        )
+        .unwrap_err();
+        assert_eq!(e.file, "nations/x.toml");
+        assert!(e.to_string().contains("pyramd"), "{e}");
+    }
+
+    #[test]
+    fn unbalanced_or_malformed_boundaries_are_refused() {
+        let cases = [
+            ("down = 3\nup = 3\n", "down = 2\nup = 3\n"), // pas de barrage : down != up
+            ("legs = 2 }]", "legs = 3 }]"),               // manches hors de 1..=2
+            (
+                "{ side = \"lower\", rank = 3 }], legs = 2 }]", // trois sièges au premier tour
+                "{ side = \"lower\", rank = 3 }, { side = \"lower\", rank = 4 }], legs = 2 }]",
+            ),
+        ];
+        for (from, to) in cases {
+            let nation = read("nations/compact.toml").replacen(from, to, 1);
+            let e = from_texts(
+                &read("defaults.toml"),
+                &read("balance.toml"),
+                &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
+                &[("nations/x.toml", &nation)],
+            )
+            .unwrap_err();
+            assert!(e.key.starts_with("boundaries["), "{from} → {e}");
+        }
+    }
+
+    #[test]
+    fn calendar_incompatible_with_rest_is_refused() {
+        let cal =
+            read("calendars/calendar-year.toml").replace("midweek = \"thu\"", "midweek = \"tue\"");
+        let e = from_texts(
+            &read("defaults.toml"),
+            &read("balance.toml"),
+            &[("calendars/c.toml", &cal)],
+            &[("nations/x.toml", &read("nations/compact.toml"))],
+        )
+        .unwrap_err();
+        assert_eq!(
+            (e.file.as_str(), e.key.as_str()),
+            ("calendars/c.toml", "midweek")
+        );
+    }
+
+    #[test]
+    fn other_refusals_name_their_key() {
+        let cal = || read("calendars/autumn-spring-festive.toml");
+        let nation = || read("nations/compact.toml");
+        let cases = [
+            // (calendar, nation, expected file, expected key)
+            (
+                cal().replace("day = 29 }", "day = 28 }"),
+                nation(),
+                "calendars/c.toml",
+                "holiday_rounds[1]",
+            ),
+            (
+                cal().replace("day = \"sun\"", "day = \"mon\""),
+                nation(),
+                "calendars/c.toml",
+                "weekend[1].day",
+            ),
+            (
+                cal(),
+                nation().replace("\"goals_for\"]", "\"goal_difference\"]"),
+                "nations/x.toml",
+                "tie_breakers[3]",
+            ),
+            (
+                cal(),
+                nation().replace("true }", "true, tie = \"better_ranked\" }"),
+                "nations/x.toml",
+                "cup.tie",
+            ),
+            (
+                cal(),
+                format!("legs = 0\n{}", nation()),
+                "nations/x.toml",
+                "legs",
+            ),
+        ];
+        for (cal, nation, file, key) in cases {
+            let e = from_texts(
+                &read("defaults.toml"),
+                &read("balance.toml"),
+                &[("calendars/c.toml", &cal)],
+                &[("nations/x.toml", &nation)],
+            )
+            .unwrap_err();
+            assert_eq!((e.file.as_str(), e.key.as_str()), (file, key), "{e}");
+        }
+        let e = from_texts(
+            &read("defaults.toml"),
+            &read("balance.toml"),
+            &[("calendars/a.toml", &cal()), ("calendars/b.toml", &cal())],
+            &[("nations/x.toml", &nation())],
+        )
+        .unwrap_err();
+        assert_eq!(
+            (e.file.as_str(), e.key.as_str()),
+            ("calendars/b.toml", "name")
+        );
+    }
+
+    #[test]
+    fn rules_roundtrip_through_postcard() {
+        let r = RuleSet::load_dir(&data_dir()).unwrap();
+        let bytes = postcard::to_allocvec(&r).unwrap();
+        assert_eq!(postcard::from_bytes::<RuleSet>(&bytes).unwrap(), r);
+    }
+
+    #[test]
+    fn playoff_shapes() {
+        let seat = |rank| Seat {
+            side: Side::Lower,
+            rank,
+        };
+        let round = |seats: Vec<Seat>| PlayoffRound {
+            seats,
+            legs: 1,
+            tie: None,
+            neutral: false,
+        };
+        assert!(playoff_winners(&[round(vec![seat(4), seat(5)]), round(vec![seat(3)])]).is_ok());
+        assert!(playoff_winners(&[round(vec![seat(3), seat(4), seat(5)])]).is_err());
+        assert!(playoff_winners(&[round(vec![seat(3), seat(6)]), round(vec![])]).is_err()); // un seul participant au tour 2
+    }
+}

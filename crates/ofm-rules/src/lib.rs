@@ -1,3 +1,9 @@
 mod date_rule;
+mod rules;
 
 pub use date_rule::{Align, DateRule, Interval};
+pub use rules::{
+    Balance, Boundary, CalendarModel, Criterion, CupRules, Defaults, LastResort, NationProfile,
+    PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, Side, SupercupDates, SupercupFormat,
+    SupercupRules, SupercupTiming, Tie, WeekendDay, playoff_winners,
+};

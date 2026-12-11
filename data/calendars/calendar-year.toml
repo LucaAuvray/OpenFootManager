@@ -1,0 +1,27 @@
+name = "calendar-year"
+season_start = { month = 1, day = 1 }
+season_end = { month = 12, day = 31 }
+league_start = { month = 4, day = 1, weekday = "sat" }
+league_end = { month = 11, day = 21, weekday = "sat", align = "nearest" }
+weekend = [{ day = "sat", weight = 4 }, { day = "sun", weight = 5 }, { day = "mon", weight = 1 }]
+midweek = "thu"
+breaks = [{ start = { month = 6, day = 17 }, days = 10 }]
+continental_weeks = [
+  { start = { month = 7, day = 6, weekday = "tue" }, days = 3 },
+  { start = { month = 7, day = 20, weekday = "tue" }, days = 3 },
+  { start = { month = 8, day = 3, weekday = "tue" }, days = 3 },
+]
+cup_dates = [
+  { month = 4, day = 15, weekday = "thu" },
+  { month = 5, day = 6, weekday = "thu" },
+  { month = 5, day = 20, weekday = "thu" },
+  { month = 7, day = 4, weekday = "sat" },
+  { month = 7, day = 29, weekday = "thu" },
+  { month = 8, day = 19, weekday = "thu" },
+  { month = 9, day = 2, weekday = "thu" },
+  { month = 10, day = 14, weekday = "thu" },
+  { month = 10, day = 31, weekday = "sat", align = "nearest" },
+]
+supercup = { opening = { month = 3, day = 7, weekday = "sat" }, midseason = { month = 7, day = 14, weekday = "wed" } }
+decider_date = { month = 11, day = 28 }
+playoff_dates = [{ month = 12, day = 2 }, { month = 12, day = 5 }, { month = 12, day = 8 }, { month = 12, day = 11 }]

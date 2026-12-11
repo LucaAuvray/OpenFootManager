@@ -1,0 +1,37 @@
+name = "autumn-spring-break"
+season_start = { month = 7, day = 1 }
+season_end = { year = 1, month = 6, day = 30 }
+league_start = { month = 8, day = 8, weekday = "sat" }
+league_end = { year = 1, month = 5, day = 9, weekday = "sat", align = "nearest" }
+weekend = [{ day = "fri", weight = 1 }, { day = "sat", weight = 5 }, { day = "sun", weight = 4 }]
+midweek = "wed"
+breaks = [{ start = { month = 12, day = 22 }, days = 14 }]
+continental_weeks = [
+  { start = { month = 9, day = 8, weekday = "tue" }, days = 3 },
+  { start = { month = 10, day = 20, weekday = "tue" }, days = 3 },
+  { start = { month = 11, day = 24, weekday = "tue" }, days = 3 },
+  { start = { year = 1, month = 2, day = 16, weekday = "tue" }, days = 3 },
+  { start = { year = 1, month = 3, day = 9, weekday = "tue" }, days = 3 },
+  { start = { year = 1, month = 4, day = 13, weekday = "tue" }, days = 3 },
+]
+# Ancres espacées d'au moins 14 jours : deux tours consécutifs restent à 8 jours ou plus chaque année.
+# Aucune ancre ne peut tomber dans une fenêtre internationale ni dans une semaine continentale, quelle que soit l'année.
+cup_dates = [
+  { month = 8, day = 19, weekday = "wed" },
+  { month = 9, day = 2, weekday = "wed" },
+  { month = 10, day = 7, weekday = "wed" },
+  { month = 10, day = 28, weekday = "wed" },
+  { month = 11, day = 18, weekday = "wed" },
+  { month = 12, day = 12, weekday = "sat" },
+  { year = 1, month = 1, day = 16, weekday = "sat" },
+  { year = 1, month = 2, day = 3, weekday = "wed" },
+  { year = 1, month = 3, day = 3, weekday = "wed" },
+  { year = 1, month = 4, day = 7, weekday = "wed" },
+  { year = 1, month = 5, day = 1, weekday = "sat", align = "nearest" },
+]
+supercup = { opening = { month = 8, day = 1, weekday = "sat" }, midseason = { year = 1, month = 1, day = 6, weekday = "wed" } }
+decider_date = { year = 1, month = 5, day = 15 }
+playoff_dates = [
+  { year = 1, month = 5, day = 19 }, { year = 1, month = 5, day = 22 },
+  { year = 1, month = 5, day = 25 }, { year = 1, month = 5, day = 28 },
+]

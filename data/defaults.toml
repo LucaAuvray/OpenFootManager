@@ -1,0 +1,12 @@
+# Réglages communs ; une nation, une compétition ou une phase peut les surcharger.
+min_rest_days = 3
+legs = 2
+tie = "extra_time_then_penalties"
+points = { win = 3, draw = 1, loss = 0 }
+# Sur le modèle du calendrier international 2025-2030 : mars, juin, fin septembre (16 jours), novembre.
+international_windows = [
+  { start = { month = 3, day = 16, weekday = "mon" }, days = 9 },
+  { start = { month = 6, day = 1, weekday = "mon" }, days = 9 },
+  { start = { month = 9, day = 15, weekday = "mon" }, days = 16 },
+  { start = { month = 11, day = 3, weekday = "mon" }, days = 9 },
+]

@@ -1,0 +1,18 @@
+# ladder.toml : échelle 5e chez le 4e, puis chez le 3e, puis aller-retour contre l'antépénultième de l'élite
+name = "ladder"
+tie_breakers = ["goal_difference", "head_to_head_points", "head_to_head_goal_difference", "goals_for", "wins", "away_wins"]
+last_resort = "lots"
+pyramid = { top = 18, lower = 16, min = 10 }
+cup = { entry_rounds = [4, 3], lower_tier_home = true, tie = "penalties" }
+supercup = { format = "two", timing = "midseason" }
+[[boundaries]]
+down = 2
+up = 2
+playoff = [
+  { seats = [{ side = "lower", rank = 4 }, { side = "lower", rank = 5 }], legs = 1, tie = "penalties" },
+  { seats = [{ side = "lower", rank = 3 }], legs = 1, tie = "penalties" },
+  { seats = [{ side = "upper", rank = -3 }], legs = 2 },
+]
+[[boundaries]]
+down = 2
+up = 2

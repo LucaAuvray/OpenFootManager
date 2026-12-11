@@ -1,0 +1,17 @@
+# broad.toml : différence de buts d'abord, barrage de montée 3e-6e puis finale neutre, match d'appui
+name = "broad"
+tie_breakers = ["goal_difference", "goals_for", "head_to_head_points", "head_to_head_goals_for"]
+last_resort = "decider"
+pyramid = { top = 20, lower = 16, min = 10 }
+cup = { entry_rounds = [3, 3, 2] }
+supercup = { format = "two", timing = "opening" }
+[[boundaries]]
+down = 3
+up = 2
+playoff = [
+  { seats = [{ side = "lower", rank = 3 }, { side = "lower", rank = 4 }, { side = "lower", rank = 5 }, { side = "lower", rank = 6 }], legs = 2 },
+  { seats = [], legs = 1, neutral = true },
+]
+[[boundaries]]
+down = 3
+up = 3

@@ -1,0 +1,14 @@
+# compact.toml : confrontations directes d'abord, duel de barrage, tirage au sort en dernier recours
+name = "compact"
+tie_breakers = ["head_to_head_points", "head_to_head_goal_difference", "goal_difference", "goals_for"]
+last_resort = "lots"
+pyramid = { top = 18, lower = 16, min = 10 }
+cup = { entry_rounds = [3, 2], lower_tier_home = true }
+supercup = { format = "two", timing = "opening" }
+[[boundaries]]
+down = 2
+up = 2
+playoff = [{ seats = [{ side = "upper", rank = -3 }, { side = "lower", rank = 3 }], legs = 2 }]
+[[boundaries]]
+down = 3
+up = 3

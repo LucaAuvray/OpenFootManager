@@ -1,0 +1,8 @@
+# Valeurs initiales du modèle de score grossier, calibrées par la Task 16.
+base_chances = 9
+chances_per_level = 1
+home_chances = 2
+conversion_permille = 130
+extra_time_percent = 33
+penalty_permille = 750
+renewal_years = 2
