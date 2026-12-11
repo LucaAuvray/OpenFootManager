@@ -2,6 +2,7 @@
 //! that day's due items.
 
 mod knockout;
+mod league;
 mod plan;
 mod result;
 
@@ -13,6 +14,7 @@ use ofm_rules::{RuleSet, RulesError};
 use ofm_world::generate::clubs_per_nation;
 use ofm_world::{ContractId, EditionId, FixtureId, GenParams, SeasonId, World, generate};
 
+pub use league::league_ranking;
 pub use plan::check_feasibility;
 use result::play_fixture;
 pub use result::team_strength;
@@ -164,9 +166,11 @@ impl Simulation {
         days
     }
 
-    /// Reacts to the day's results, edition by edition (league closings: later tasks).
+    /// Reacts to the day's results, edition by edition: league closings and deciders, then
+    /// knockout rounds.
     fn progress(&mut self, touched: &BTreeSet<EditionId>) {
         for &e in touched {
+            league::progress(self, e);
             knockout::progress(self, e);
         }
     }

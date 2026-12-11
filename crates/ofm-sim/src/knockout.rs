@@ -73,7 +73,14 @@ pub(crate) fn schedule_supercup(sim: &mut Simulation, edition: EditionId) {
     let teams: Vec<u32> = by_seed.into_iter().map(|(_, t)| t).collect();
     let venue = national_stadium(w, edition);
     for (home, away) in seeded_pairs(&teams) {
-        add_match(sim, edition, 1, date, (TeamId(home), TeamId(away)), venue);
+        add_match(
+            sim,
+            edition,
+            (1, 1),
+            date,
+            (TeamId(home), TeamId(away)),
+            venue,
+        );
     }
 }
 
@@ -101,7 +108,7 @@ pub(crate) fn draw(sim: &mut Simulation, edition: EditionId, round: u8) {
         })
         .collect();
     for (pair, venue) in matches {
-        add_match(sim, edition, round, date, pair, venue);
+        add_match(sim, edition, (round, 1), date, pair, venue);
     }
 }
 
@@ -196,12 +203,16 @@ pub(crate) fn decisive_leg(world: &World, f: FixtureId) -> Option<(Tie, (u32, u3
     })
 }
 
-/// After a day of matches of a cup or a supercup: the final over gives the outcomes; the
-/// semi-finals of a supercup of four over give its final, three days later on neutral ground.
+/// After a day of matches of a cup, a supercup or a play-off: the final over gives the outcomes;
+/// the semi-finals of a supercup of four over give its final, three days later on neutral
+/// ground; a play-off round over gives the next one.
 pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
     let w = &sim.world;
     let kind = competition(w, edition).kind;
-    if !matches!(kind, CompetitionKind::Cup | CompetitionKind::Supercup) {
+    if !matches!(
+        kind,
+        CompetitionKind::Cup | CompetitionKind::Supercup | CompetitionKind::Playoff
+    ) {
         return;
     }
     let fixtures = w.fixtures_of(edition);
@@ -222,7 +233,54 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
         alive.sort_by_key(|&t| (seed(w, edition, t), t));
         let venue = national_stadium(w, edition);
         let pair = (alive[0], alive[1]);
-        add_match(sim, edition, round + 1, date.add_days(3), pair, venue);
+        add_match(sim, edition, (round + 1, 1), date.add_days(3), pair, venue);
+    } else if kind == CompetitionKind::Playoff {
+        playoff_round(sim, edition, round + 1);
+    }
+}
+
+/// The matches of play-off `round`: the previous round's winners and the round's seats, best
+/// seed against worst. One leg: the better ranked hosts, unless on neutral ground; two legs: the
+/// worse ranked hosts first. Legs are created in order, so the last one by id decides the tie.
+pub(crate) fn playoff_round(sim: &mut Simulation, edition: EditionId, round: u8) {
+    let w = &sim.world;
+    let upper_tier = usize::from(competition(w, edition).tier) - 1;
+    let rounds = &w
+        .rules
+        .boundary(profile_index(w, edition), upper_tier)
+        .playoff;
+    let r = usize::from(round) - 1;
+    let earlier_legs: usize = rounds[..r].iter().map(|p| usize::from(p.legs)).sum();
+    let (legs, neutral) = (rounds[r].legs, rounds[r].neutral);
+    let dates = dates_of(w, edition).playoffs;
+    let mut by_seed: Vec<(u16, TeamId)> = alive(w, edition, round)
+        .into_iter()
+        .map(|t| (seed(w, edition, t), t))
+        .collect();
+    by_seed.sort_unstable();
+    let teams: Vec<u32> = by_seed.into_iter().map(|(_, t)| t.0).collect();
+    let neutral = neutral.then(|| national_stadium(w, edition));
+    let mut matches = Vec::new();
+    for leg in 1..=legs {
+        let date = dates[earlier_legs + usize::from(leg) - 1];
+        assert!(
+            date > w.meta.today,
+            "barrage prévu le {:?}, déjà passé le {:?}",
+            date.ymd(),
+            w.meta.today.ymd()
+        );
+        for &(better, worse) in &seeded_pairs(&teams) {
+            let pair = if leg < legs {
+                (TeamId(worse), TeamId(better))
+            } else {
+                (TeamId(better), TeamId(worse))
+            };
+            let venue = neutral.unwrap_or_else(|| w.home_stadium(pair.0));
+            matches.push(((round, leg), date, pair, venue));
+        }
+    }
+    for (round_leg, date, pair, venue) in matches {
+        add_match(sim, edition, round_leg, date, pair, venue);
     }
 }
 
@@ -294,10 +352,10 @@ fn aggregate(world: &World, legs: &[FixtureId], team: TeamId) -> (u32, u32) {
     })
 }
 
-fn add_match(
+pub(crate) fn add_match(
     sim: &mut Simulation,
     edition: EditionId,
-    round: u8,
+    (round, leg): (u8, u8),
     date: Date,
     (home, away): (TeamId, TeamId),
     venue: StadiumId,
@@ -305,7 +363,7 @@ fn add_match(
     let f = sim.world.add_fixture(Fixture {
         edition,
         round,
-        leg: 1,
+        leg,
         date,
         home,
         away,
@@ -319,7 +377,7 @@ fn pair(f: &Fixture) -> (TeamId, TeamId) {
     (f.home.min(f.away), f.home.max(f.away))
 }
 
-fn other(f: &Fixture, team: TeamId) -> TeamId {
+pub(crate) fn other(f: &Fixture, team: TeamId) -> TeamId {
     if f.home == team { f.away } else { f.home }
 }
 
@@ -341,11 +399,11 @@ fn season_of(world: &World, edition: EditionId) -> SeasonId {
     world.editions[edition.index()].season
 }
 
-fn competition(world: &World, edition: EditionId) -> &Competition {
+pub(crate) fn competition(world: &World, edition: EditionId) -> &Competition {
     &world.competitions[world.editions[edition.index()].competition.index()]
 }
 
-fn profile_index(world: &World, edition: EditionId) -> usize {
+pub(crate) fn profile_index(world: &World, edition: EditionId) -> usize {
     let nation = world.seasons[season_of(world, edition).index()].nation;
     usize::from(world.nations[nation.index()].profile)
 }
@@ -354,7 +412,7 @@ fn profile(world: &World, edition: EditionId) -> &NationProfile {
     &world.rules.profiles[profile_index(world, edition)]
 }
 
-fn dates_of(world: &World, edition: EditionId) -> SeasonDates {
+pub(crate) fn dates_of(world: &World, edition: EditionId) -> SeasonDates {
     let season = &world.seasons[season_of(world, edition).index()];
     let calendar = world.nations[season.nation.index()].calendar;
     season_dates(
@@ -363,7 +421,7 @@ fn dates_of(world: &World, edition: EditionId) -> SeasonDates {
     )
 }
 
-fn national_stadium(world: &World, edition: EditionId) -> StadiumId {
+pub(crate) fn national_stadium(world: &World, edition: EditionId) -> StadiumId {
     world.national_stadium(world.seasons[season_of(world, edition).index()].nation)
 }
 

@@ -250,7 +250,7 @@ fn show(day: Date) -> String {
 }
 
 /// Editions of `kind` in the season, in edition order.
-fn editions(world: &World, season: SeasonId, kind: CompetitionKind) -> Vec<EditionId> {
+pub(crate) fn editions(world: &World, season: SeasonId, kind: CompetitionKind) -> Vec<EditionId> {
     let kind_of =
         |e: &EditionId| world.competitions[world.editions[e.index()].competition.index()].kind;
     world
@@ -262,7 +262,7 @@ fn editions(world: &World, season: SeasonId, kind: CompetitionKind) -> Vec<Editi
 }
 
 /// League editions of the season, top division first.
-fn leagues(world: &World, season: SeasonId) -> Vec<EditionId> {
+pub(crate) fn leagues(world: &World, season: SeasonId) -> Vec<EditionId> {
     let mut leagues = editions(world, season, CompetitionKind::League);
     leagues.sort_by_key(|e| world.competitions[world.editions[e.index()].competition.index()].tier);
     leagues
@@ -338,10 +338,17 @@ mod tests {
 
     #[test]
     fn a_played_season_keeps_every_team_rested() {
-        let mut sim = new_game(&GenParams::preset(WorldSize::Standard), rules(), 42).unwrap();
+        let mut r = rules();
+        for p in &mut r.profiles {
+            // level on points is level on everything: deciders come up on decisive lines
+            p.tie_breakers.clear();
+            p.last_resort = LastResort::Decider;
+        }
+        let mut sim = new_game(&GenParams::preset(WorldSize::Standard), r, 42).unwrap();
         sim.advance_until(Date::from_ymd(2027, 6, 1).unwrap());
         let w = sim.world();
-        // cups drawn round by round and a supercup of four with its final are covered
+        // cups drawn round by round, a supercup of four with its final, play-offs and
+        // deciders are covered
         let kind = |f: &ofm_world::Fixture| {
             w.competitions[w.editions[f.edition.index()].competition.index()].kind
         };
@@ -351,6 +358,9 @@ mod tests {
                 .iter()
                 .any(|f| kind(f) == CompetitionKind::Supercup && f.round == 2)
         );
+        for k in [CompetitionKind::Playoff, CompetitionKind::Decider] {
+            assert!(w.fixtures.iter().any(|f| kind(f) == k), "{k:?}");
+        }
         assert_rested_and_unblocked(w);
     }
 
