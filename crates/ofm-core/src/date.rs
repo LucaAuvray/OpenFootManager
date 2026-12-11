@@ -1,5 +1,42 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Weekday {
+    #[default]
+    Mon,
+    Tue,
+    Wed,
+    Thu,
+    Fri,
+    Sat,
+    Sun,
+}
+
+impl Weekday {
+    pub const ALL: [Weekday; 7] = [
+        Weekday::Mon,
+        Weekday::Tue,
+        Weekday::Wed,
+        Weekday::Thu,
+        Weekday::Fri,
+        Weekday::Sat,
+        Weekday::Sun,
+    ];
+
+    /// Monday is 0.
+    pub fn index(self) -> u8 {
+        self as u8
+    }
+
+    /// Index modulo 7, so `from_index(7)` is Monday.
+    pub fn from_index(i: u8) -> Weekday {
+        Weekday::ALL[usize::from(i % 7)]
+    }
+}
+
 /// A civil day (proleptic Gregorian calendar), counted in days since 1970-01-01.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
@@ -42,6 +79,11 @@ impl Date {
         let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u8;
         let year = yoe + era * 400 + i64::from(month <= 2);
         (year as i32, month, day)
+    }
+
+    /// 1970-01-01 was a Thursday.
+    pub fn weekday(self) -> Weekday {
+        Weekday::from_index((self.0 + 3).rem_euclid(7) as u8)
     }
 
     pub fn add_days(self, n: i32) -> Date {
@@ -105,6 +147,18 @@ mod tests {
             let (y, m, d) = Date::from_days(days).ymd();
             assert_eq!(Date::from_ymd(y, m, d), Some(Date::from_days(days)));
         }
+    }
+
+    #[test]
+    fn weekday_of_known_dates() {
+        let wd = |y, m, d| Date::from_ymd(y, m, d).unwrap().weekday();
+        assert_eq!(wd(1970, 1, 1), Weekday::Thu);
+        assert_eq!(wd(1969, 12, 31), Weekday::Wed);
+        assert_eq!(wd(2000, 2, 29), Weekday::Tue);
+        assert_eq!(wd(2026, 7, 1), Weekday::Wed);
+        assert_eq!(wd(2026, 8, 8), Weekday::Sat);
+        assert_eq!(wd(2027, 5, 8), Weekday::Sat);
+        assert_eq!(Weekday::from_index(7), Weekday::Mon);
     }
 
     #[test]

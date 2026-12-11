@@ -12,6 +12,10 @@ pub fn mix64(mut x: u64) -> u64 {
 #[repr(u64)]
 pub enum Stream {
     WorldGen = 1,
+    Calendar = 2,
+    Draw = 3,
+    Results = 4,
+    Lots = 5,
 }
 
 /// Deterministic SplitMix64 generator: same seed, same sequence, on every platform.
@@ -95,6 +99,24 @@ mod tests {
             Rng::substream(42, Stream::WorldGen, 0).next_u64(),
             Rng::substream(43, Stream::WorldGen, 0).next_u64()
         );
+    }
+
+    #[test]
+    fn new_streams_are_distinct() {
+        let first = |s| Rng::substream(42, s, 0).next_u64();
+        let all = [
+            first(Stream::WorldGen),
+            first(Stream::Calendar),
+            first(Stream::Draw),
+            first(Stream::Results),
+            first(Stream::Lots),
+        ];
+        for i in 0..all.len() {
+            for j in i + 1..all.len() {
+                assert_ne!(all[i], all[j]);
+            }
+        }
+        assert_eq!(Stream::Lots as u64, 5);
     }
 
     #[test]
