@@ -163,8 +163,9 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
 pub(crate) const FEASIBILITY_SEASONS: u32 = 28;
 
 /// Refuses a nation of `clubs` clubs whose rules cannot hold `seasons` seasons from
-/// `first_year`: division zones, cup and play-off dates, and the league rounds of each division
-/// around the same reserved dates as a planned season (`specials`).
+/// `first_year`: division zones, cup and play-off dates (the decider and the play-off legs after
+/// the league, in order), and the league rounds of each division around the same reserved dates
+/// as a planned season (`specials`).
 pub fn check_feasibility(
     rules: &RuleSet,
     profile: usize,
@@ -221,6 +222,25 @@ pub fn check_feasibility(
             return fail(format!(
                 "{playoffs} manches de barrage pour {} dates de barrage",
                 dates.playoffs.len()
+            ));
+        }
+        // Each is created once the previous one is over: the decider, then the play-off legs.
+        let mut chain = vec![("la fin du championnat".to_owned(), dates.league_end)];
+        if p.last_resort == LastResort::Decider {
+            chain.push(("le match d'appui".to_owned(), dates.decider));
+        }
+        chain.extend(
+            (1..)
+                .zip(&dates.playoffs[..playoffs])
+                .map(|(i, &d)| (format!("la manche de barrage {i}"), d)),
+        );
+        if let Some(w) = chain.windows(2).find(|w| w[1].1 <= w[0].1) {
+            return fail(format!(
+                "{} le {} ne suit pas {} le {}",
+                w[1].0,
+                show(w[1].1),
+                w[0].0,
+                show(w[0].1)
             ));
         }
         for (tier, &teams) in sizes.iter().enumerate().filter(|&(_, &n)| n >= 2) {
@@ -461,6 +481,40 @@ mod tests {
         }
         let e = check_feasibility(&close, 0, 0, 24, 2026, 1).unwrap_err();
         assert!(e.contains("il en faut au moins 8"), "{e}");
+    }
+
+    #[test]
+    fn decider_and_playoffs_must_follow_the_league() {
+        let r = rules();
+        let cal = (r.calendars.iter())
+            .position(|c| c.name == "autumn-spring-break")
+            .unwrap();
+        let profile = |name| r.profiles.iter().position(|p| p.name == name).unwrap();
+        let early = DateRule {
+            year: 1,
+            month: 4,
+            day: 20,
+            ..DateRule::default()
+        };
+        let mut decider = r.clone();
+        decider.calendars[cal].decider_date = early;
+        let e = check_feasibility(&decider, profile("broad"), cal, 63, 2026, 1).unwrap_err();
+        assert!(
+            e.contains("saison 2026-27 : le match d'appui le 2027-04-20"),
+            "{e}"
+        );
+        // without a decider as last resort, its date does not matter
+        assert_eq!(
+            check_feasibility(&decider, profile("compact"), cal, 63, 2026, 1),
+            Ok(())
+        );
+        let mut playoff = r.clone();
+        playoff.calendars[cal].playoff_dates[0] = early;
+        let e = check_feasibility(&playoff, profile("compact"), cal, 63, 2026, 1).unwrap_err();
+        assert!(
+            e.contains("saison 2026-27 : la manche de barrage 1 le 2027-04-20"),
+            "{e}"
+        );
     }
 
     #[test]
