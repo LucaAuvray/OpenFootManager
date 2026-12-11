@@ -2,12 +2,14 @@
 
 mod naming;
 mod people;
+mod seasons;
 
 pub use people::{PERSONS_PER_CLUB, SENIOR_SHAPE, STAFF_PER_CLUB, U19_SHAPE};
 
 use std::collections::HashSet;
 
 use ofm_core::{Date, Rng, Stream};
+use ofm_rules::{RuleSet, pyramid_sizes};
 
 use crate::ids::*;
 use crate::model::*;
@@ -51,17 +53,11 @@ pub fn clubs_per_nation(clubs: u32, nations: u32) -> Vec<u32> {
         .collect()
 }
 
-/// Tier 1 first; `ceil(clubs / 20)` tiers, the surplus going to the lowest ones.
-pub fn league_sizes(clubs: u32) -> Vec<u32> {
-    let tiers = clubs.div_ceil(20);
-    (0..tiers)
-        .map(|t| clubs / tiers + u32::from(t >= tiers - clubs % tiers))
-        .collect()
-}
-
 const KIND_NATION: u64 = 1;
 const KIND_CLUB: u64 = 2;
 const KIND_FREE: u64 = 3;
+const KIND_RULES: u64 = 4;
+const KIND_HISTORY: u64 = 5;
 
 const CLUB_WORDS: &[&str] = &[
     "FC", "SC", "AC", "Club", "Athletic", "Racing", "Olympic", "City", "Rovers", "Union", "Sport",
@@ -72,7 +68,8 @@ fn stream(seed: u64, kind: u64, index: usize) -> Rng {
     Rng::substream(seed, Stream::WorldGen, (kind << 32) | index as u64)
 }
 
-pub fn generate(params: &GenParams, seed: u64) -> World {
+/// `rules` must be valid (`RuleSet::validate`); the world keeps a copy.
+pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
     assert!(params.nations > 0, "generate : il faut au moins une nation");
     assert!(
         params.clubs >= params.nations,
@@ -92,10 +89,16 @@ pub fn generate(params: &GenParams, seed: u64) -> World {
             seed,
             today: params.start,
         },
+        rules: rules.clone(),
         ..World::default()
     };
+    // Consecutive nations take consecutive profiles and calendars, from random offsets: every
+    // profile and calendar is used once there are enough nations.
+    let mut rng = stream(seed, KIND_RULES, 0);
+    let offset_profile = rng.below(rules.profiles.len() as u32) as usize;
+    let offset_calendar = rng.below(rules.calendars.len() as u32) as usize;
 
-    // Nations first, with their cities, leagues and name pools: foreign players need every pool.
+    // Nations first, with their cities, competitions and name pools: foreign players need every pool.
     let mut nation_names = HashSet::new();
     let mut codes = HashSet::new();
     let mut plans = Vec::new();
@@ -109,41 +112,41 @@ pub fn generate(params: &GenParams, seed: u64) -> World {
         let style = (n % usize::from(naming::STYLE_COUNT)) as u8;
         let name = naming::unique(&mut rng, &mut nation_names, |r| naming::make_name(r, style));
         let code = nation_code(&mut rng, &name, &mut codes);
+        let profile = (n + offset_profile) % rules.profiles.len();
+        let calendar = (n + offset_calendar) % rules.calendars.len();
         w.nations.push(Nation {
             name: w.names.intern(&name),
             code,
             name_style: style,
-            // provisional until the generator chooses rules per nation
-            profile: 0,
-            calendar: 0,
+            profile: u16::try_from(profile).expect("at most 65 536 profiles"),
+            calendar: u16::try_from(calendar).expect("at most 65 536 calendars"),
         });
 
         let first_city = w.cities.len();
         let city_count = add_cities(&mut w, &mut rng, nation, style, club_count);
-
-        let tiers = league_sizes(club_count);
-        let first_league = w.competitions.len();
-        for t in 1..=tiers.len() {
-            w.competitions.push(Competition {
-                name: w.names.intern(&format!("{name} Division {t}")),
-                nation,
-                kind: CompetitionKind::League,
-                tier: u8::try_from(t).expect("at most 255 tiers per nation"),
-            });
-        }
+        let sizes = pyramid_sizes(club_count, &rules.profiles[profile].pyramid);
+        add_competitions(&mut w, nation, &name, profile, sizes.len());
         pools.push(people::NamePool::new(&mut rng, style, &mut w.names));
-        plans.push((nation, style, first_city, city_count, first_league, tiers));
+        // The first season is the one that contains the start date.
+        let season_start = &rules.calendars[calendar].season_start;
+        let year = params.start.ymd().0;
+        let first_year = year - i32::from(season_start.resolve(year) > params.start);
+        plans.push((nation, style, first_city, city_count, sizes, first_year));
     }
 
     let mut club_index = 0;
-    for (nation, style, first_city, city_count, first_league, tiers) in plans {
+    let mut divisions = Vec::new();
+    for (nation, style, first_city, city_count, sizes, first_year) in &plans {
+        let model = &rules.calendars[usize::from(w.nations[nation.index()].calendar)];
         let mut club_names = HashSet::new();
         let mut local = 0;
-        for (t, &size) in tiers.iter().enumerate() {
+        let mut tiers = Vec::new();
+        for (t, &size) in sizes.iter().enumerate() {
+            let mut teams = Vec::new();
             for _ in 0..size {
                 // Each city gets one club first, the biggest clubs in the biggest cities;
                 // the surplus goes to the biggest cities again (derbies).
-                let city = if local < city_count {
+                let city = if local < *city_count {
                     local
                 } else {
                     (local - city_count) % city_count
@@ -151,31 +154,72 @@ pub fn generate(params: &GenParams, seed: u64) -> World {
                 let mut rng = stream(seed, KIND_CLUB, club_index);
                 let new = NewClub {
                     city: CityId::from_index(first_city + city),
-                    league: CompetitionId::from_index(first_league + t),
                     tier: t,
-                    tiers: tiers.len(),
-                    style,
+                    tiers: sizes.len(),
+                    style: *style,
                 };
                 let club = add_club(&mut w, &mut rng, &new, &mut club_names);
+                teams.push(TeamId::from_index(2 * club.index()));
                 let ctx = people::ClubContext {
                     club,
-                    nation,
+                    nation: *nation,
                     tier: t,
-                    tiers: tiers.len(),
+                    tiers: sizes.len(),
                     start: params.start,
+                    season_start: model.season_start.resolve(*first_year),
+                    season_end: model.season_end,
+                    first_year: *first_year,
                     pools: &pools,
                 };
                 people::add_club_people(&mut w, &mut rng, &ctx);
                 local += 1;
                 club_index += 1;
             }
+            tiers.push(teams);
         }
+        divisions.push(tiers);
     }
 
     let free = (u64::from(params.persons) - in_clubs) as u32;
     people::add_free_people(&mut w, seed, free, params.start, &pools);
     w.rebuild_indexes();
+
+    for ((nation, .., first_year), tiers) in plans.iter().zip(&divisions) {
+        let previous =
+            seasons::invent_previous_season(&mut w, seed, *nation, first_year - 1, tiers);
+        let first = w.open_season(*nation, *first_year, tiers, Some(previous));
+        w.meta.today = w.meta.today.min(w.seasons[first.index()].start);
+    }
     w
+}
+
+/// The competitions of a nation, in the order `World::open_season` opens them.
+fn add_competitions(w: &mut World, nation: NationId, name: &str, profile: usize, tiers: usize) {
+    // A play-off sits between its upper division and the next one, when that boundary has one.
+    let playoffs: Vec<usize> = (1..tiers)
+        .filter(|&upper| !w.rules.boundary(profile, upper - 1).playoff.is_empty())
+        .collect();
+    let mut add = |label: String, kind, tier: usize| {
+        w.competitions.push(Competition {
+            name: w.names.intern(&label),
+            nation,
+            kind,
+            tier: u8::try_from(tier).expect("at most 255 tiers per nation"),
+        });
+    };
+    for t in 1..=tiers {
+        add(format!("{name} Division {t}"), CompetitionKind::League, t);
+    }
+    add(format!("{name} Cup"), CompetitionKind::Cup, 0);
+    add(format!("{name} Super Cup"), CompetitionKind::Supercup, 0);
+    for upper in playoffs {
+        add(
+            format!("{name} Play-off {upper}"),
+            CompetitionKind::Playoff,
+            upper,
+        );
+    }
+    add(format!("{name} Decider"), CompetitionKind::Decider, 0);
 }
 
 /// Three unique uppercase ASCII letters, taken from the name when free.
@@ -218,14 +262,13 @@ fn add_cities(w: &mut World, rng: &mut Rng, nation: NationId, style: u8, clubs: 
 
 struct NewClub {
     city: CityId,
-    league: CompetitionId,
     /// 0 for the first tier.
     tier: usize,
     tiers: usize,
     style: u8,
 }
 
-/// Adds a club, its stadium, its senior team (in its league) and its under-19 team.
+/// Adds a club, its stadium, its senior team and its under-19 team.
 fn add_club(w: &mut World, rng: &mut Rng, new: &NewClub, taken: &mut HashSet<String>) -> ClubId {
     let city_name = w.names.get(w.cities[new.city.index()].name).to_owned();
     let name = naming::unique(rng, taken, |r| {
@@ -261,12 +304,10 @@ fn add_club(w: &mut World, rng: &mut Rng, new: &NewClub, taken: &mut HashSet<Str
     w.teams.push(Team {
         club,
         kind: TeamKind::Senior,
-        league: Some(new.league),
     });
     w.teams.push(Team {
         club,
         kind: TeamKind::Under19,
-        league: None,
     });
     club
 }
@@ -282,9 +323,28 @@ pub(crate) fn small_params() -> GenParams {
     }
 }
 
+/// Test helper: the league editions of a nation's first season, top division first.
+#[cfg(test)]
+pub(crate) fn first_divisions(w: &World, nation: usize) -> Vec<EditionId> {
+    let first = w.seasons_of(NationId::from_index(nation))[1];
+    w.editions_of_season(first)
+        .iter()
+        .copied()
+        .filter(|e| {
+            w.competitions[w.editions[e.index()].competition.index()].kind
+                == CompetitionKind::League
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{small_params as small, *};
+    use std::collections::BTreeSet;
+
+    use ofm_rules::{SupercupFormat, pyramid_sizes};
+
+    use super::{first_divisions, small_params as small, *};
+    use crate::world::test_rules;
 
     #[test]
     fn presets_match_spec_volumetry() {
@@ -309,53 +369,127 @@ mod tests {
     }
 
     #[test]
-    fn league_sizes_examples_and_properties() {
-        assert_eq!(league_sizes(62), [15, 15, 16, 16]);
-        assert_eq!(league_sizes(60), [20, 20, 20]);
-        assert_eq!(league_sizes(24), [12, 12]);
-        assert_eq!(league_sizes(21), [10, 11]);
-        assert_eq!(league_sizes(150), [18, 18, 19, 19, 19, 19, 19, 19]);
-        for n in 1..=400 {
-            let s = league_sizes(n);
-            assert_eq!(s.iter().sum::<u32>(), n);
-            assert_eq!(s.len() as u32, n.div_ceil(20));
-            assert!(
-                s.windows(2).all(|w| w[0] <= w[1] && w[1] - w[0] <= 1),
-                "{n}: {s:?}"
-            );
-        }
-    }
-
-    #[test]
     fn skeleton_matches_standard_preset() {
-        let w = generate(&GenParams::preset(WorldSize::Standard), 42);
+        let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
         assert_eq!(
-            (
-                w.nations.len(),
-                w.clubs.len(),
-                w.teams.len(),
-                w.competitions.len()
-            ),
-            (8, 500, 1_000, 32)
+            (w.nations.len(), w.clubs.len(), w.teams.len()),
+            (8, 500, 1_000)
         );
         for (i, t) in w.teams.iter().enumerate() {
             assert_eq!(t.club.index(), i / 2);
-            assert_eq!(t.league.is_some(), t.kind == TeamKind::Senior);
         }
-        for (i, c) in w.competitions.iter().enumerate() {
-            let in_nation = clubs_per_nation(500, 8)[c.nation.index()];
-            let expected = league_sizes(in_nation)[usize::from(c.tier) - 1];
-            assert_eq!(
-                w.teams_in_league(CompetitionId::from_index(i)).len() as u32,
-                expected
+        for (n, nation) in w.nations.iter().enumerate() {
+            let profile = usize::from(nation.profile);
+            let sizes = pyramid_sizes(
+                clubs_per_nation(500, 8)[n],
+                &w.rules.profiles[profile].pyramid,
             );
+            // divisions, cup, supercup, one play-off per boundary that has one, decider
+            let name = w.names.get(nation.name);
+            let mut expected: Vec<String> = (1..=sizes.len())
+                .map(|t| format!("{name} Division {t}"))
+                .collect();
+            expected.extend([format!("{name} Cup"), format!("{name} Super Cup")]);
+            expected.extend(
+                (0..sizes.len() - 1)
+                    .filter(|&b| !w.rules.boundary(profile, b).playoff.is_empty())
+                    .map(|b| format!("{name} Play-off {}", b + 1)),
+            );
+            expected.push(format!("{name} Decider"));
+            let names: Vec<&str> = w
+                .competitions_of(NationId::from_index(n))
+                .iter()
+                .map(|c| w.names.get(w.competitions[c.index()].name))
+                .collect();
+            assert_eq!(names, expected);
+            let divisions: Vec<u32> = first_divisions(&w, n)
+                .iter()
+                .map(|e| w.entries_of(*e).len() as u32)
+                .collect();
+            assert_eq!(divisions, sizes);
         }
         assert_eq!(w.validate(), Ok(()));
     }
 
     #[test]
+    fn standard_world_uses_every_calendar_and_profile() {
+        let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
+        let cals: BTreeSet<u16> = w.nations.iter().map(|n| n.calendar).collect();
+        let profs: BTreeSet<u16> = w.nations.iter().map(|n| n.profile).collect();
+        assert_eq!((cals.len(), profs.len()), (3, 4));
+    }
+
+    #[test]
+    fn first_season_contains_start_and_today_is_the_earliest_start() {
+        let params = GenParams::preset(WorldSize::Standard);
+        let w = generate(&params, &test_rules(), 42);
+        let mut earliest = params.start;
+        for n in 0..w.nations.len() {
+            let nation = NationId::from_index(n);
+            let s = w.season_at(nation, params.start).expect("saison en cours");
+            assert!(!w.seasons[s.index()].closed);
+            earliest = earliest.min(w.seasons[s.index()].start);
+        }
+        assert_eq!(w.meta.today, earliest);
+        assert_eq!(earliest, Date::from_ymd(2026, 1, 1).unwrap());
+    }
+
+    #[test]
+    fn previous_season_is_synthetic_with_honours() {
+        let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
+        for n in 0..w.nations.len() {
+            let first = w.seasons_of(NationId::from_index(n))[0];
+            let s = &w.seasons[first.index()];
+            assert!(s.synthetic && s.closed);
+            let positions: Vec<u16> = w
+                .editions_of_season(first)
+                .iter()
+                .flat_map(|e| w.outcomes_of(*e))
+                .map(|o| w.outcomes[o.index()].position)
+                .collect();
+            assert_eq!(positions.iter().filter(|&&p| p == 1).count(), 2); // champion et vainqueur de coupe
+            assert!(positions.contains(&4));
+        }
+    }
+
+    #[test]
+    fn supercup_and_cup_entries_follow_the_profile() {
+        let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
+        for (n, nation) in w.nations.iter().enumerate() {
+            let profile = &w.rules.profiles[nation.profile as usize];
+            let season = w.seasons_of(NationId::from_index(n))[1];
+            let by_kind = |k| {
+                w.editions_of_season(season)
+                    .iter()
+                    .copied()
+                    .find(|e| w.competitions[w.editions[e.index()].competition.index()].kind == k)
+            };
+            let expected = match profile.supercup.format {
+                SupercupFormat::Two => 2,
+                SupercupFormat::Four => 4,
+            };
+            assert_eq!(
+                w.entries_of(by_kind(CompetitionKind::Supercup).unwrap())
+                    .len(),
+                expected
+            );
+            let cup = by_kind(CompetitionKind::Cup).unwrap();
+            let leagues: usize = w
+                .editions_of_season(season)
+                .iter()
+                .filter(|e| {
+                    w.competitions[w.editions[e.index()].competition.index()].kind
+                        == CompetitionKind::League
+                })
+                .map(|e| w.entries_of(*e).len())
+                .sum();
+            assert_eq!(w.entries_of(cup).len(), leagues);
+        }
+    }
+
+    #[test]
     fn nation_names_are_unique() {
-        let w = generate(&small(), 7);
+        let w = generate(&small(), &test_rules(), 7);
         let mut names: Vec<&str> = w.nations.iter().map(|n| w.names.get(n.name)).collect();
         let mut codes: Vec<[u8; 3]> = w.nations.iter().map(|n| n.code).collect();
         names.sort_unstable();
@@ -367,8 +501,8 @@ mod tests {
 
     #[test]
     fn club_names_are_unique_per_nation() {
-        let w = generate(&small(), 7);
-        let mut seen = std::collections::BTreeSet::new();
+        let w = generate(&small(), &test_rules(), 7);
+        let mut seen = BTreeSet::new();
         for c in &w.clubs {
             let nation = w.cities[c.city.index()].nation;
             assert!(
@@ -381,15 +515,12 @@ mod tests {
 
     #[test]
     fn reputation_decreases_with_tier() {
-        let w = generate(&GenParams::preset(WorldSize::Standard), 42);
+        let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
         for nation in 0..w.nations.len() {
-            let avg: Vec<u32> = w
-                .competitions
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.nation.index() == nation)
-                .map(|(i, _)| {
-                    let teams = w.teams_in_league(CompetitionId::from_index(i));
+            let avg: Vec<u32> = first_divisions(&w, nation)
+                .into_iter()
+                .map(|e| {
+                    let teams: Vec<TeamId> = w.teams_in_edition(e).collect();
                     teams
                         .iter()
                         .map(|t| u32::from(w.clubs[w.teams[t.index()].club.index()].reputation))
@@ -406,8 +537,15 @@ mod tests {
 
     #[test]
     fn same_seed_same_world() {
-        assert_eq!(generate(&small(), 42), generate(&small(), 42));
-        assert_ne!(generate(&small(), 42), generate(&small(), 43));
+        let rules = test_rules();
+        assert_eq!(
+            generate(&small(), &rules, 42),
+            generate(&small(), &rules, 42)
+        );
+        assert_ne!(
+            generate(&small(), &rules, 42),
+            generate(&small(), &rules, 43)
+        );
     }
 
     #[test]
@@ -418,7 +556,11 @@ mod tests {
                 persons: clubs * PERSONS_PER_CLUB,
                 ..GenParams::preset(WorldSize::Demo)
             };
-            assert_eq!(generate(&params, 7).validate(), Ok(()), "{clubs} clubs");
+            assert_eq!(
+                generate(&params, &test_rules(), 7).validate(),
+                Ok(()),
+                "{clubs} clubs"
+            );
         }
     }
 }

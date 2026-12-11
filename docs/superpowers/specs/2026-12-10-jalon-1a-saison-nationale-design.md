@@ -69,9 +69,11 @@ Chaque règle de ce document s'appuie sur une pratique réelle vérifiée (annex
   jeunes existent dans la réalité et viendront plus tard.
 - Changement de calendrier d'une nation en cours de partie (passage de l'année civile à août-mai,
   qui arrive dans la réalité).
-- Deuxième coupe nationale (coupe réservée à l'élite, etc.) dans les données livrées. Le moteur ne
-  doit pourtant pas supposer « une seule coupe » : la coupe qualificative pour la supercoupe est
-  désignée en données.
+- Deuxième coupe nationale (coupe réservée à l'élite, etc.) dans les données livrées. Le code de
+  coupe travaille par édition et ne suppose pas « une seule coupe ». **Écart assumé à
+  l'implémentation** : un profil déclare **une** coupe, qui est donc la coupe qualificative pour la
+  supercoupe ; aucune clé de désignation en données tant qu'une deuxième coupe n'existe pas (elle
+  demanderait aussi ses propres dates dans les modèles de calendrier).
 - Championnats à plusieurs phases (élite scindée en poules de haut et de bas de tableau), poules
   régionales, format suisse : nouveaux formats de base, plus tard.
 - Horaires, programmation TV (choix des affiches selon leur attrait), reports, forfaits, matchs à
@@ -250,7 +252,7 @@ création de la partie, pas en cours de saison.
   exempt tiré au sort si le nombre d'équipes d'un tour est impair.
 - **Coupe nationale** : chaque tour déclare les divisions qui y entrent et s'il se joue le week-end
   ou en semaine ; finale chaque année sur le même stade, le plus grand de la nation.
-- **Supercoupe** : le champion et le vainqueur de la coupe désignée de la saison précédente ; si
+- **Supercoupe** : le champion et le vainqueur de la coupe (celle du profil, §2) de la saison précédente ; si
   c'est le même club, le dauphin du championnat. Un seul match, tirs au but directs en cas
   d'égalité. Le profil choisit la date (ouverture de saison ou en cours de saison) et le format :
   à deux clubs, ou à quatre (champion, dauphin, vainqueur et finaliste de la coupe, demi-finales

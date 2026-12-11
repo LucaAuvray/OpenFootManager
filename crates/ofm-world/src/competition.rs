@@ -3,6 +3,7 @@
 use std::cmp::Reverse;
 
 use ofm_core::Date;
+use ofm_rules::{SupercupFormat, cup_shape};
 
 use crate::ids::*;
 use crate::model::*;
@@ -130,6 +131,112 @@ impl World {
         self.cities[club.city.index()].nation
     }
 
+    /// Opens the season of `nation` starting in `year`: one edition per competition, in the order
+    /// of `competitions_of`. `tiers[d]` holds the senior teams of division `d` (0 = top);
+    /// `previous` gives the supercup its participants. Play-off entries are added once the
+    /// leagues are over; a decider edition is created when needed.
+    pub fn open_season(
+        &mut self,
+        nation: NationId,
+        year: i32,
+        tiers: &[Vec<TeamId>],
+        previous: Option<SeasonId>,
+    ) -> SeasonId {
+        let n = &self.nations[nation.index()];
+        let model = &self.rules.calendars[usize::from(n.calendar)];
+        let profile = &self.rules.profiles[usize::from(n.profile)];
+        let (start, end) = (
+            model.season_start.resolve(year),
+            model.season_end.resolve(year),
+        );
+        let sizes: Vec<u32> = tiers.iter().map(|t| t.len() as u32).collect();
+        let cup_rounds = cup_shape(&sizes, &profile.cup.entry_rounds).entry_round;
+        let supercup = previous.map_or_else(Vec::new, |s| {
+            let (league, cup) = self.honours(s);
+            supercup_teams(&league, &cup, profile.supercup.format)
+        });
+        let season = self.add_season(Season {
+            nation,
+            start,
+            end,
+            closed: false,
+            synthetic: false,
+        });
+        for competition in self.competitions_of(nation).to_vec() {
+            let c = &self.competitions[competition.index()];
+            let tier = usize::from(c.tier);
+            match c.kind {
+                CompetitionKind::League => {
+                    let teams = tiers[tier - 1].iter().map(|&t| (t, 1, tier as u16));
+                    self.add_edition_with(competition, season, teams);
+                }
+                CompetitionKind::Cup => {
+                    let teams = tiers.iter().zip(&cup_rounds).zip(1..).flat_map(
+                        |((teams, &round), division)| {
+                            teams.iter().map(move |&t| (t, round, division))
+                        },
+                    );
+                    self.add_edition_with(competition, season, teams);
+                }
+                CompetitionKind::Supercup if supercup.len() >= 2 => {
+                    let teams = (1..).zip(&supercup).map(|(seed, &t)| (t, 1, seed));
+                    self.add_edition_with(competition, season, teams);
+                }
+                // `tier` is the upper division: both exist when the lower one, `tier + 1`, does
+                CompetitionKind::Playoff if tier < tiers.len() => {
+                    self.add_edition_with(competition, season, []);
+                }
+                _ => {}
+            }
+        }
+        season
+    }
+
+    /// An edition and its entries, given as `(team, round, seed)`.
+    fn add_edition_with(
+        &mut self,
+        competition: CompetitionId,
+        season: SeasonId,
+        entries: impl IntoIterator<Item = (TeamId, u8, u16)>,
+    ) {
+        let edition = self.add_edition(Edition {
+            competition,
+            season,
+        });
+        for (team, round, seed) in entries {
+            self.add_entry(Entry {
+                team,
+                edition,
+                round,
+                seed,
+            });
+        }
+    }
+
+    /// Final standings of the top league and the cup of a season, best first; a cup has only
+    /// its winner and finalist.
+    fn honours(&self, season: SeasonId) -> (Vec<TeamId>, Vec<TeamId>) {
+        let ranked = |kind, tier| {
+            let edition = self.editions_of_season(season).iter().find(|e| {
+                let c = &self.competitions[self.editions[e.index()].competition.index()];
+                c.kind == kind && c.tier == tier
+            });
+            let mut rows: Vec<(u16, TeamId)> = edition
+                .map_or(&[][..], |e| self.outcomes_of(*e))
+                .iter()
+                .map(|o| &self.outcomes[o.index()])
+                .filter(|o| o.position > 0)
+                .map(|o| (o.position, o.team))
+                .collect();
+            rows.sort_unstable();
+            rows.into_iter().map(|(_, t)| t).collect()
+        };
+        (
+            ranked(CompetitionKind::League, 1),
+            ranked(CompetitionKind::Cup, 0),
+        )
+    }
+
     /// Biggest stadium among the clubs of `nation`; the lowest id on a tie.
     /// Panics if the nation has no club.
     pub fn national_stadium(&self, nation: NationId) -> StadiumId {
@@ -141,6 +248,32 @@ impl World {
             .min_by_key(|s| (Reverse(self.stadiums[s.index()].capacity), *s))
             .expect("national_stadium: the nation has no club")
     }
+}
+
+/// Supercup participants by seed, from the previous top league standings and cup (winner,
+/// finalist): champion and cup winner (`Two`), or champion, runner-up, cup winner and cup
+/// finalist (`Four`). A duplicate gives way to the next league position. Short of four distinct
+/// clubs, the first two play; short of two, nobody.
+fn supercup_teams(league: &[TeamId], cup: &[TeamId], format: SupercupFormat) -> Vec<TeamId> {
+    let wanted = match format {
+        SupercupFormat::Two => vec![league.first(), cup.first()],
+        SupercupFormat::Four => vec![league.first(), league.get(1), cup.first(), cup.get(1)],
+    };
+    let mut teams: Vec<TeamId> = Vec::new();
+    for want in wanted {
+        let pick = want
+            .copied()
+            .filter(|t| !teams.contains(t))
+            .or_else(|| league.iter().copied().find(|t| !teams.contains(t)));
+        teams.extend(pick);
+    }
+    let keep = match teams.len() {
+        0 | 1 => 0,
+        2 | 3 => 2,
+        n => n,
+    };
+    teams.truncate(keep);
+    teams
 }
 
 /// An index row, empty when the table has grown past the index (rows pushed without `add_*`).
@@ -305,7 +438,6 @@ mod tests {
             w.teams.push(Team {
                 club: ClubId(0),
                 kind: TeamKind::Under19,
-                league: None,
             });
             w.rebuild_indexes();
             fixture(&mut w, date, home, score);
@@ -319,7 +451,6 @@ mod tests {
         w.teams.push(Team {
             club: ClubId(0),
             kind: TeamKind::Under19,
-            league: None,
         });
         w.rebuild_indexes();
         let s = season(&mut w, d(2026, 7, 1), d(2027, 6, 30));
@@ -364,6 +495,22 @@ mod tests {
             season: s,
         });
         assert_eq!(w.validate().unwrap_err().problem, "nation différente");
+    }
+
+    #[test]
+    fn supercup_replaces_duplicates_with_the_next_league_positions() {
+        use super::supercup_teams;
+        use ofm_rules::SupercupFormat::{Four, Two};
+        let [a, b, c, d, e, f] = [0, 1, 2, 3, 4, 5].map(TeamId);
+        let league = [a, b, c, d];
+        assert_eq!(supercup_teams(&league, &[e, f], Two), [a, e]);
+        assert_eq!(supercup_teams(&league, &[a, f], Two), [a, b]); // doublé : le dauphin
+        assert_eq!(supercup_teams(&league, &[e, f], Four), [a, b, e, f]);
+        assert_eq!(supercup_teams(&league, &[b, c], Four), [a, b, c, d]);
+        // three distinct clubs: played by the first two; fewer than two: no supercup
+        assert_eq!(supercup_teams(&[a, b, c], &[b, a], Four), [a, b]);
+        assert_eq!(supercup_teams(&[a], &[a], Four), []);
+        assert_eq!(supercup_teams(&[a], &[a], Two), []);
     }
 
     #[test]

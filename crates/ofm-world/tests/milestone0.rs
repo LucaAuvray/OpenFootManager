@@ -1,18 +1,27 @@
-use ofm_world::{GenParams, WorldSize, generate, load, save, to_bytes};
+use ofm_rules::RuleSet;
+use ofm_world::{GenParams, World, WorldSize, generate, load, save, to_bytes};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 const MB: usize = 1024 * 1024;
 // Empreinte du monde Demo, graine 42. Elle doit être identique sous Linux et Windows.
 // Si un changement voulu du générateur ou du format la modifie, la mettre à jour dans le même commit.
-const DEMO_FINGERPRINT: u32 = 2_711_385_237;
+const DEMO_FINGERPRINT: u32 = 573_001_784;
 
 fn temp_path(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("ofm-m0-{}-{name}.ofm", std::process::id()))
 }
 
+/// A world generated with the rules shipped in `data/`, seed 42.
+fn world(size: WorldSize) -> World {
+    let rules = RuleSet::load_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"))
+        .expect("shipped rules load");
+    generate(&GenParams::preset(size), &rules, 42)
+}
+
 #[test]
 fn standard_world_saves_and_loads() {
-    let world = generate(&GenParams::preset(WorldSize::Standard), 42);
+    let world = world(WorldSize::Standard);
     assert_eq!(
         (world.nations.len(), world.clubs.len(), world.persons.len()),
         (8, 500, 120_000)
@@ -25,7 +34,7 @@ fn standard_world_saves_and_loads() {
 
 #[test]
 fn demo_world_is_identical_on_every_platform() {
-    let bytes = to_bytes(&generate(&GenParams::preset(WorldSize::Demo), 42));
+    let bytes = to_bytes(&world(WorldSize::Demo));
     assert_eq!(crc32fast::hash(&bytes), DEMO_FINGERPRINT);
 }
 
@@ -36,7 +45,7 @@ fn check_budgets(
     max_heap: usize,
     max_file: Option<usize>,
 ) {
-    let world = generate(&GenParams::preset(size), 42);
+    let world = world(size);
     let path = temp_path(&format!("budget-{size:?}")); // distinct even on case-insensitive disks
     let t = Instant::now();
     save(&world, &path).unwrap();

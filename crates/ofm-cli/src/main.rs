@@ -1,10 +1,12 @@
 //! `ofm`: headless command line for OpenFootManager.
 
+use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use ofm_world::{GenParams, SaveError, WorldSize, generate, load, save};
+use ofm_rules::RuleSet;
+use ofm_world::{GenParams, WorldSize, generate, load, save};
 
 const USAGE: &str = "usage :
   ofm nouveau <fichier> [--taille demo|standard|complet] [--graine <entier>]
@@ -96,14 +98,17 @@ fn main() -> ExitCode {
     }
 }
 
-fn new_world(path: &Path, size: WorldSize, seed: Option<u64>) -> Result<(), SaveError> {
+fn new_world(path: &Path, size: WorldSize, seed: Option<u64>) -> Result<(), Box<dyn Error>> {
+    // shortcut: rules read from ./data (run from the repository root), until `--donnees` exists
+    let rules =
+        RuleSet::load_dir(Path::new("data")).map_err(|e| format!("règles de data/ : {e}"))?;
     let seed = seed.unwrap_or_else(|| {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64)
     });
     let t = Instant::now();
-    let world = generate(&GenParams::preset(size), seed);
+    let world = generate(&GenParams::preset(size), &rules, seed);
     let generated = t.elapsed();
     println!("graine {seed}");
     println!(
@@ -124,7 +129,7 @@ fn new_world(path: &Path, size: WorldSize, seed: Option<u64>) -> Result<(), Save
     Ok(())
 }
 
-fn info(path: &Path) -> Result<(), SaveError> {
+fn info(path: &Path) -> Result<(), Box<dyn Error>> {
     let t = Instant::now();
     let w = load(path)?;
     let loaded = t.elapsed();

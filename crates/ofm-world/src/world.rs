@@ -43,7 +43,6 @@ pub struct World {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Indexes {
     teams_by_club: GroupIndex<TeamId>,
-    teams_by_league: GroupIndex<TeamId>,
     contracts_by_team: GroupIndex<ContractId>,
     contracts_by_person: GroupIndex<ContractId>,
     pub(crate) competitions_by_nation: GroupIndex<CompetitionId>,
@@ -69,18 +68,14 @@ fn group<V>(keys: usize, rows: impl Iterator<Item = (usize, V)>) -> Vec<Vec<V>> 
 impl World {
     /// Panics on an out-of-range reference: run `validate()` first on untrusted data.
     pub fn rebuild_indexes(&mut self) {
-        let teams = self.teams.iter().enumerate();
         let contracts = self.contracts.iter().enumerate();
         self.index = Indexes {
             teams_by_club: GroupIndex::build(
                 self.clubs.len(),
-                teams
-                    .clone()
+                self.teams
+                    .iter()
+                    .enumerate()
                     .map(|(i, t)| (t.club.index(), TeamId::from_index(i))),
-            ),
-            teams_by_league: GroupIndex::build(
-                self.competitions.len(),
-                teams.filter_map(|(i, t)| Some((t.league?.index(), TeamId::from_index(i)))),
             ),
             contracts_by_team: GroupIndex::build(
                 self.teams.len(),
@@ -155,10 +150,6 @@ impl World {
         self.index.teams_by_club.get(club.index())
     }
 
-    pub fn teams_in_league(&self, league: CompetitionId) -> &[TeamId] {
-        self.index.teams_by_league.get(league.index())
-    }
-
     pub fn contracts_of_team(&self, team: TeamId) -> &[ContractId] {
         self.index.contracts_by_team.get(team.index())
     }
@@ -222,7 +213,6 @@ impl World {
             + table(&self.contracts)
             + self.names.heap_bytes()
             + i.teams_by_club.heap_bytes()
-            + i.teams_by_league.heap_bytes()
             + i.contracts_by_team.heap_bytes()
             + i.contracts_by_person.heap_bytes()
     }
@@ -287,9 +277,27 @@ impl World {
             ensure(len <= u32::MAX as usize, table, len, "table trop grande")?;
         }
         let name = |id: NameId| id.index() < self.names.len();
+        ensure(
+            self.rules.validate().is_ok(),
+            "rules",
+            0,
+            "règles incohérentes",
+        )?;
 
         for (i, n) in self.nations.iter().enumerate() {
             ensure(name(n.name), "nations", i, "nom inconnu")?;
+            ensure(
+                usize::from(n.profile) < self.rules.profiles.len(),
+                "nations",
+                i,
+                "profil inconnu",
+            )?;
+            ensure(
+                usize::from(n.calendar) < self.rules.calendars.len(),
+                "nations",
+                i,
+                "calendrier inconnu",
+            )?;
         }
         for (i, c) in self.cities.iter().enumerate() {
             ensure(name(c.name), "cities", i, "nom inconnu")?;
@@ -337,8 +345,6 @@ impl World {
                 i,
                 "club inconnu",
             )?;
-            let league_ok = t.league.is_none_or(|l| l.index() < self.competitions.len());
-            ensure(league_ok, "teams", i, "compétition inconnue")?;
         }
         for (i, c) in self.competitions.iter().enumerate() {
             ensure(name(c.name), "competitions", i, "nom inconnu")?;
@@ -501,6 +507,13 @@ impl World {
     }
 }
 
+/// Test helper: the rule set shipped in the repository's `data/`.
+#[cfg(test)]
+pub(crate) fn test_rules() -> RuleSet {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    RuleSet::load_dir(&dir).expect("shipped rules load")
+}
+
 /// Test helper: the smallest valid world, with one player under contract and one journalist.
 #[cfg(test)]
 pub(crate) fn tiny_world() -> World {
@@ -559,7 +572,6 @@ pub(crate) fn tiny_world() -> World {
         teams: vec![Team {
             club: ClubId(0),
             kind: TeamKind::Senior,
-            league: Some(CompetitionId(0)),
         }],
         competitions: vec![Competition {
             name: league,
@@ -575,6 +587,7 @@ pub(crate) fn tiny_world() -> World {
             end: Date::from_ymd(2028, 6, 30).unwrap(),
             weekly_wage: 5_000,
         }],
+        rules: test_rules(),
         ..World::default()
     };
     w.rebuild_indexes();
@@ -596,6 +609,21 @@ mod tests {
         w.contracts[0].team = TeamId(9);
         let e = w.validate().unwrap_err();
         assert_eq!((e.table, e.row), ("contracts", 0));
+    }
+
+    #[test]
+    fn detects_unknown_profile_calendar_and_bad_rules() {
+        let problem = |change: fn(&mut World)| {
+            let mut w = tiny_world();
+            change(&mut w);
+            w.validate().unwrap_err().problem
+        };
+        assert_eq!(problem(|w| w.nations[0].profile = 99), "profil inconnu");
+        assert_eq!(
+            problem(|w| w.nations[0].calendar = 99),
+            "calendrier inconnu"
+        );
+        assert_eq!(problem(|w| w.rules.profiles.clear()), "règles incohérentes");
     }
 
     #[test]
@@ -631,7 +659,6 @@ mod tests {
     fn indexes_follow_tables() {
         let w = tiny_world();
         assert_eq!(w.teams_of_club(ClubId(0)), &[TeamId(0)]);
-        assert_eq!(w.teams_in_league(CompetitionId(0)), &[TeamId(0)]);
         assert_eq!(w.contracts_of_team(TeamId(0)), &[ContractId(0)]);
         assert_eq!(w.contracts_of_person(PersonId(0)), &[ContractId(0)]);
         assert_eq!(w.contracts_of_person(PersonId(1)), &[] as &[ContractId]);
@@ -643,7 +670,6 @@ mod tests {
         w.teams.push(Team {
             club: ClubId(0),
             kind: TeamKind::Under19,
-            league: None,
         }); // TeamId(1)
         w.contracts[0].start = d(2026, 7, 1);
         w.contracts[0].end = d(2027, 6, 30);
@@ -669,7 +695,6 @@ mod tests {
         w.teams.push(Team {
             club: ClubId(0),
             kind: TeamKind::Under19,
-            league: None,
         });
         let c = w.contracts[0].clone();
         w.contracts.push(Contract {

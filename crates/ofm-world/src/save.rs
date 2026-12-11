@@ -289,7 +289,11 @@ mod tests {
     use super::*;
 
     fn demo() -> World {
-        crate::generate(&crate::GenParams::preset(crate::WorldSize::Demo), 7)
+        crate::generate(
+            &crate::GenParams::preset(crate::WorldSize::Demo),
+            &crate::world::test_rules(),
+            7,
+        )
     }
 
     fn temp_path(name: &str) -> std::path::PathBuf {
@@ -414,6 +418,13 @@ mod tests {
     }
 
     #[test]
+    fn shipped_rules_stay_far_under_the_rule_cap() {
+        let raw = postcard::to_allocvec(&crate::world::test_rules()).unwrap();
+        assert!(raw.len() < 64 << 10, "{} octets", raw.len());
+        const { assert!(64 << 10 < MAX_RULE_BYTES) };
+    }
+
+    #[test]
     fn missing_rules_section_is_reported() {
         let sections: Vec<_> = encode_sections(&demo())
             .into_iter()
@@ -434,7 +445,6 @@ mod tests {
         w.teams.push(Team {
             club: ClubId(0),
             kind: TeamKind::Under19,
-            league: None,
         });
         w.rebuild_indexes();
         let s = w.add_season(Season {

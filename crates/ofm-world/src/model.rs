@@ -43,12 +43,11 @@ pub enum TeamKind {
     Under19,
 }
 
+/// League membership is dated: see `World::league_at`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Team {
     pub club: ClubId,
     pub kind: TeamKind,
-    /// Current league; dated membership comes with seasons (milestone 1).
-    pub league: Option<CompetitionId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

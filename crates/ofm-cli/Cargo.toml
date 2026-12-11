@@ -11,3 +11,4 @@ path = "src/main.rs"
 [dependencies]
 ofm-core.workspace = true
 ofm-world.workspace = true
+ofm-rules.workspace = true
