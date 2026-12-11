@@ -29,15 +29,11 @@ pub fn round_robin(teams: usize, legs: u8, rng: &mut Rng) -> Vec<Vec<(u16, u16)>
                 (ring[slot(0)], fixed)
             }];
             for i in 1..m / 2 {
-                // Orient ring pairs by circular distance between their slots (a regular
-                // tournament): each ring team gets as many home as away games among them.
-                let (p, q) = (slot(i), slot(m - 1 - i));
-                let (a, b) = (ring[p], ring[q]);
-                pairs.push(if (p + n_ring - q) % n_ring <= n_ring / 2 {
-                    (a, b)
-                } else {
-                    (b, a)
-                });
+                // Ring pair (k + i, k - i): slot k + i is home iff i is odd. Together with the
+                // fixed team alternating by round parity this keeps every team balanced and
+                // limits home/away runs to 2.
+                let (a, b) = (ring[slot(i)], ring[slot(m - 1 - i)]);
+                pairs.push(if i % 2 == 1 { (a, b) } else { (b, a) });
             }
             pairs.retain(|&(h, a)| h != dummy && a != dummy);
             pairs
@@ -122,6 +118,29 @@ mod tests {
     fn odd_team_count_gets_one_bye_per_round() {
         for round in round_robin(7, 2, &mut Rng::from_seed(1)) {
             assert_eq!(round.len(), 3);
+        }
+    }
+
+    #[test]
+    fn no_team_plays_three_home_or_away_in_a_row() {
+        for n in 2..=24usize {
+            let rounds = round_robin(n, 2, &mut Rng::from_seed(9));
+            let per_leg = if n.is_multiple_of(2) { n - 1 } else { n };
+            for leg in rounds.chunks(per_leg) {
+                for t in 0..n as u16 {
+                    // true = home; byes are skipped
+                    let seq: Vec<bool> = leg
+                        .iter()
+                        .flatten()
+                        .filter(|m| m.0 == t || m.1 == t)
+                        .map(|m| m.0 == t)
+                        .collect();
+                    assert!(
+                        seq.windows(3).all(|w| w.iter().any(|&x| x != w[0])),
+                        "n={n} équipe {t} : {seq:?}"
+                    );
+                }
+            }
         }
     }
 
