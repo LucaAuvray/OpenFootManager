@@ -39,9 +39,9 @@ impl fmt::Display for NewGameError {
 
 impl std::error::Error for NewGameError {}
 
-/// Validates the rules, generates the world, refuses any nation whose calendar cannot hold
-/// eight seasons, plans the first seasons and plays up to `params.start`: nations on the
-/// calendar year start the game mid-season.
+/// Validates the rules, generates the world, refuses any nation whose calendar cannot hold its
+/// seasons (`plan::FEASIBILITY_SEASONS`: every season to come), plans the first seasons and
+/// plays up to `params.start`: nations on the calendar year start the game mid-season.
 pub fn new_game(params: &GenParams, rules: RuleSet, seed: u64) -> Result<Simulation, NewGameError> {
     rules.validate().map_err(NewGameError::Rules)?;
     let world = generate(params, &rules, seed);
@@ -59,7 +59,7 @@ pub fn new_game(params: &GenParams, rules: RuleSet, seed: u64) -> Result<Simulat
             usize::from(nation.calendar),
             clubs[season.nation.index()],
             season.start.ymd().0,
-            8,
+            plan::FEASIBILITY_SEASONS,
         )
         .map_err(|problem| NewGameError::Nation {
             nation: world.names.get(nation.name).to_owned(),

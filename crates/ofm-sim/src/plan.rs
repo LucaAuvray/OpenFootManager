@@ -154,6 +154,11 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
     }
 }
 
+/// Seasons checked when a game is created: the weekdays and leap years of a season's two years
+/// repeat every 28 years (1901-2099) and division sizes never change, so every later season
+/// plans like one of these.
+pub(crate) const FEASIBILITY_SEASONS: u32 = 28;
+
 /// Refuses a nation of `clubs` clubs whose rules cannot hold `seasons` seasons from
 /// `first_year`: division zones, cup and play-off dates, and the league rounds of each division
 /// around the same reserved dates as a planned season (`specials`).
@@ -407,13 +412,13 @@ mod tests {
     }
 
     #[test]
-    fn shipped_data_is_feasible_for_eight_seasons() {
+    fn shipped_data_is_feasible_over_a_full_calendar_cycle() {
         let r = rules();
         for p in 0..r.profiles.len() {
             for c in 0..r.calendars.len() {
                 for clubs in [24, 62, 63, 150] {
                     assert_eq!(
-                        check_feasibility(&r, p, c, clubs, 2026, 8),
+                        check_feasibility(&r, p, c, clubs, 2026, FEASIBILITY_SEASONS),
                         Ok(()),
                         "{} / {} / {clubs}",
                         r.profiles[p].name,
