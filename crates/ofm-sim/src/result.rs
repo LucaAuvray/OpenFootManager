@@ -1,8 +1,10 @@
 //! Rough match results: a few scoring chances per team, each converted with a fixed probability.
 
 use ofm_core::{Date, Rng, Stream};
-use ofm_rules::Balance;
+use ofm_rules::{Balance, Tie};
 use ofm_world::{FixtureId, Position, Role, Score, TeamId, World};
+
+use crate::knockout;
 
 /// Mean level of the best goalkeeper and the ten best outfield players under contract on `on`;
 /// a missing slot counts 1.
@@ -55,7 +57,6 @@ pub(crate) fn regulation(
     play(home, away, neutral, 100, b, rng)
 }
 
-#[allow(dead_code)] // used by cup matches (next task)
 pub(crate) fn extra_time(
     home: u8,
     away: u8,
@@ -68,7 +69,6 @@ pub(crate) fn extra_time(
 
 /// Five kicks each, alternating, stopping once the gap cannot be closed; then sudden death by
 /// pairs. Never ends level.
-#[allow(dead_code)] // used by cup matches (next task)
 pub(crate) fn penalties(b: &Balance, rng: &mut Rng) -> (u8, u8) {
     let mut kick = || u8::from(rng.below(1000) < u32::from(b.penalty_permille));
     let (mut h, mut a) = (0u8, 0u8);
@@ -97,24 +97,38 @@ pub(crate) fn penalties(b: &Balance, rng: &mut Rng) -> (u8, u8) {
     }
 }
 
+/// Plays regulation time; the last leg of a knockout tie still level on aggregate goes on as
+/// its tie rule says: extra time then penalties, penalties, or nothing (better ranked).
 pub(crate) fn play_fixture(world: &mut World, f: FixtureId) {
     let fx = &world.fixtures[f.index()];
     let (home, away, on) = (fx.home, fx.away, fx.date);
     let neutral = fx.venue != world.home_stadium(home);
     let mut rng = Rng::substream(world.meta.seed, Stream::Results, u64::from(f.0));
-    let (h, a) = regulation(
+    let b = world.rules.balance;
+    let (home_level, away_level) = (
         team_strength(world, home, on),
         team_strength(world, away, on),
-        neutral,
-        &world.rules.balance,
-        &mut rng,
     );
-    world.fixtures[f.index()].score = Some(Score {
+    let (h, a) = regulation(home_level, away_level, neutral, &b, &mut rng);
+    let mut score = Score {
         home: h,
         away: a,
         extra: None,
         penalties: None,
-    });
+    };
+    if let Some((tie, (before_h, before_a))) = knockout::decisive_leg(world, f) {
+        let level = |s: &Score| {
+            let (h, a) = s.total();
+            before_h + u32::from(h) == before_a + u32::from(a)
+        };
+        if tie == Tie::ExtraTimeThenPenalties && level(&score) {
+            score.extra = Some(extra_time(home_level, away_level, neutral, &b, &mut rng));
+        }
+        if tie != Tie::BetterRanked && level(&score) {
+            score.penalties = Some(penalties(&b, &mut rng));
+        }
+    }
+    world.fixtures[f.index()].score = Some(score);
 }
 
 #[cfg(test)]

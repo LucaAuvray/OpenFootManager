@@ -61,8 +61,8 @@ crates/
   ofm-world/   entités et identifiants, index dérivés, relations datées, générateur, sauvegarde
   ofm-cli/     binaire `ofm` : nouveau, info (simuler : jalon 1)
   ofm-rules/   règles en TOML (calendriers, formats, classement, équilibrage), algorithmes purs
-  ofm-sim/     jour simulé par agenda dérivé, résultats grossiers, prolongation des contrats
-               (reste : compétitions, marché, finances, IA)
+  ofm-sim/     jour simulé par agenda dérivé, résultats grossiers, prolongation des contrats,
+               coupe et supercoupe (reste : championnats, barrages, marché, finances, IA)
   ofm-match/   à venir : moteur de match headless → trace d'événements
 ```
 

@@ -1,0 +1,541 @@
+//! Knockout competitions: cup draws, ties and their settlement, the national cup and the supercup.
+
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
+
+use ofm_core::{Date, Rng, Stream};
+use ofm_rules::{
+    NationProfile, SeasonDates, SupercupTiming, Tie, cup_shape, draw_pairs, season_dates,
+    seeded_pairs,
+};
+use ofm_world::{
+    Competition, CompetitionKind, EditionId, Entry, Fixture, FixtureId, Outcome, Reason, SeasonId,
+    StadiumId, TeamId, World,
+};
+
+use crate::{Due, Simulation};
+
+/// A cup round is drawn this many days before it is played.
+pub(crate) const DRAW_LEAD_DAYS: i32 = 7;
+
+/// Dates of the played cup rounds: the last `rounds` cup dates of the season.
+pub(crate) fn cup_round_dates(world: &World, edition: EditionId) -> Vec<Date> {
+    let season = season_of(world, edition);
+    let mut leagues: Vec<(u8, u32)> = world
+        .editions_of_season(season)
+        .iter()
+        .filter(|&&e| competition(world, e).kind == CompetitionKind::League)
+        .map(|&e| (competition(world, e).tier, world.entries_of(e).len() as u32))
+        .collect();
+    leagues.sort_unstable();
+    let sizes: Vec<u32> = leagues.into_iter().map(|(_, n)| n).collect();
+    let rounds = cup_shape(&sizes, &profile(world, edition).cup.entry_rounds).rounds;
+    let mut dates = dates_of(world, edition).cup;
+    let first = dates
+        .len()
+        .checked_sub(usize::from(rounds))
+        .expect("enough cup dates: checked when the game is created");
+    dates.split_off(first)
+}
+
+/// Puts the draw of each round on the agenda; a cup of a single club is won without playing.
+#[allow(dead_code)] // called by the season plan (next task)
+pub(crate) fn schedule_cup(sim: &mut Simulation, edition: EditionId) {
+    let dates = cup_round_dates(&sim.world, edition);
+    for (round, date) in (1..).zip(&dates) {
+        sim.agenda
+            .push(date.add_days(-DRAW_LEAD_DAYS), Due::Draw(edition, round));
+    }
+    if !dates.is_empty() {
+        return;
+    }
+    let single = sim.world.teams_in_edition(edition).next();
+    if let Some(team) = single {
+        sim.world.add_outcome(Outcome {
+            team,
+            edition,
+            position: 1,
+            reason: Reason::Won { fixture: None },
+        });
+    }
+}
+
+/// One match, or semi-finals (best seed against worst) when there are four participants: the
+/// final of four is created once the semi-finals are over (`progress`).
+#[allow(dead_code)] // called by the season plan (next task)
+pub(crate) fn schedule_supercup(sim: &mut Simulation, edition: EditionId) {
+    let w = &sim.world;
+    let dates = dates_of(w, edition);
+    let date = match profile(w, edition).supercup.timing {
+        SupercupTiming::Opening => dates.supercup_opening,
+        SupercupTiming::Midseason => dates.supercup_midseason,
+    };
+    let mut by_seed: Vec<(u16, u32)> = entries(w, edition).map(|e| (e.seed, e.team.0)).collect();
+    by_seed.sort_unstable();
+    let teams: Vec<u32> = by_seed.into_iter().map(|(_, t)| t).collect();
+    let venue = national_stadium(w, edition);
+    for (home, away) in seeded_pairs(&teams) {
+        add_match(sim, edition, 1, date, (TeamId(home), TeamId(away)), venue);
+    }
+}
+
+/// Draws the matches of a cup round among the teams still in.
+pub(crate) fn draw(sim: &mut Simulation, edition: EditionId, round: u8) {
+    let w = &sim.world;
+    let teams: Vec<u32> = alive(w, edition, round).iter().map(|t| t.0).collect();
+    let key = (u64::from(edition.0) << 8) | u64::from(round);
+    let (pairs, _bye) = draw_pairs(&teams, &mut Rng::substream(w.meta.seed, Stream::Draw, key));
+    let date = cup_round_dates(w, edition)[usize::from(round) - 1];
+    let lower_tier_home = profile(w, edition).cup.lower_tier_home;
+    let final_venue = (teams.len() == 2).then(|| national_stadium(w, edition));
+    let matches: Vec<((TeamId, TeamId), StadiumId)> = pairs
+        .into_iter()
+        .map(|(a, b)| {
+            let (a, b) = (TeamId(a), TeamId(b));
+            let pair = if lower_tier_home && seed(w, edition, b) > seed(w, edition, a) {
+                (b, a)
+            } else {
+                (a, b)
+            };
+            (pair, final_venue.unwrap_or_else(|| w.home_stadium(pair.0)))
+        })
+        .collect();
+    for (pair, venue) in matches {
+        add_match(sim, edition, round, date, pair, venue);
+    }
+}
+
+/// How a tie of `round` still level after its legs settles.
+pub(crate) fn tie_rule(world: &World, edition: EditionId, round: u8) -> Tie {
+    let c = competition(world, edition);
+    match c.kind {
+        CompetitionKind::Cup => profile(world, edition).cup.tie(),
+        CompetitionKind::Supercup => profile(world, edition).supercup.tie(),
+        CompetitionKind::Playoff => {
+            let boundary = world
+                .rules
+                .boundary(profile_index(world, edition), usize::from(c.tier) - 1);
+            boundary.playoff[usize::from(round) - 1].tie()
+        }
+        CompetitionKind::Decider => Tie::ExtraTimeThenPenalties,
+        CompetitionKind::League => unreachable!("a league has no knockout tie"),
+    }
+}
+
+/// The aggregate over `legs` (extra time included), then the shoot-out of the last leg; still
+/// level without one (better-ranked rule), the smaller seed goes through.
+pub(crate) fn tie_winner(world: &World, legs: &[FixtureId]) -> TeamId {
+    let last = &world.fixtures[legs.last().expect("a tie has legs").index()];
+    let (home, away) = (last.home, last.away);
+    let (h, a) = aggregate(world, legs, home);
+    let home_through = match (h.cmp(&a), last.score.and_then(|s| s.penalties)) {
+        (Ordering::Equal, Some((h, a))) => h > a,
+        (Ordering::Equal, None) => {
+            let rank = |t| (seed(world, last.edition, t), t);
+            rank(home) < rank(away)
+        }
+        (order, _) => order == Ordering::Greater,
+    };
+    if home_through { home } else { away }
+}
+
+/// Outcomes of every participant once the final is over: winner 1, finalist 2, the others 0,
+/// each with the round and the last leg of the tie it lost.
+pub(crate) fn finish(world: &mut World, edition: EditionId) {
+    let mut lost = BTreeMap::new();
+    let mut last = None;
+    for ((round, ..), legs) in ties(world, edition) {
+        let leg = *legs.last().expect("a tie has legs");
+        let winner = tie_winner(world, &legs);
+        lost.insert(other(&world.fixtures[leg.index()], winner), (round, leg));
+        last = Some((winner, leg));
+    }
+    // ties come by round: the last one is the final
+    let (champion, final_leg) = last.expect("a finished knockout has a final");
+    for team in world.teams_in_edition(edition).collect::<Vec<_>>() {
+        let (position, reason) = if team == champion {
+            let fixture = Some(final_leg);
+            (1, Reason::Won { fixture })
+        } else {
+            let (round, leg) = *lost.get(&team).expect("finish: every other team is out");
+            let fixture = Some(leg);
+            let position = if leg == final_leg { 2 } else { 0 };
+            (position, Reason::Eliminated { round, fixture })
+        };
+        world.add_outcome(Outcome {
+            team,
+            edition,
+            position,
+            reason,
+        });
+    }
+}
+
+/// When `f` is the last leg of a knockout tie: the tie rule and the goals of the earlier legs,
+/// for and against the home team of `f`.
+pub(crate) fn decisive_leg(world: &World, f: FixtureId) -> Option<(Tie, (u32, u32))> {
+    let fx = &world.fixtures[f.index()];
+    if competition(world, fx.edition).kind == CompetitionKind::League {
+        return None;
+    }
+    let legs: Vec<FixtureId> = world
+        .fixtures_of(fx.edition)
+        .iter()
+        .copied()
+        .filter(|l| {
+            let leg = &world.fixtures[l.index()];
+            leg.round == fx.round && pair(leg) == pair(fx)
+        })
+        .collect();
+    let (&last, earlier) = legs.split_last().expect("f is one of the legs");
+    (last == f).then(|| {
+        (
+            tie_rule(world, fx.edition, fx.round),
+            aggregate(world, earlier, fx.home),
+        )
+    })
+}
+
+/// After a day of matches of a cup or a supercup: the final over gives the outcomes; the
+/// semi-finals of a supercup of four over give its final, three days later on neutral ground.
+pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
+    let w = &sim.world;
+    let kind = competition(w, edition).kind;
+    let fixtures = w.fixtures_of(edition);
+    let pending = fixtures
+        .iter()
+        .any(|f| w.fixtures[f.index()].score.is_none());
+    let Some(last) = fixtures.last().map(|f| &w.fixtures[f.index()]) else {
+        return;
+    };
+    if pending || !matches!(kind, CompetitionKind::Cup | CompetitionKind::Supercup) {
+        return;
+    }
+    let (round, date) = (last.round, last.date);
+    let mut alive = alive(w, edition, round + 1);
+    if alive.len() == 1 {
+        finish(&mut sim.world, edition);
+    } else if kind == CompetitionKind::Supercup {
+        alive.sort_by_key(|&t| (seed(w, edition, t), t));
+        let venue = national_stadium(w, edition);
+        let pair = (alive[0], alive[1]);
+        add_match(sim, edition, round + 1, date.add_days(3), pair, venue);
+    }
+}
+
+/// Draws still to come in the cups of the open seasons: rounds without a match yet whose draw
+/// is today or later.
+pub(crate) fn pending_draws(world: &World) -> Vec<(Date, Due)> {
+    let mut due = Vec::new();
+    for (i, season) in world.seasons.iter().enumerate() {
+        if season.closed {
+            continue;
+        }
+        for &e in world.editions_of_season(SeasonId::from_index(i)) {
+            if competition(world, e).kind != CompetitionKind::Cup {
+                continue;
+            }
+            for (round, date) in (1..).zip(cup_round_dates(world, e)) {
+                let on = date.add_days(-DRAW_LEAD_DAYS);
+                let drawn = world
+                    .fixtures_of(e)
+                    .iter()
+                    .any(|f| world.fixtures[f.index()].round == round);
+                if !drawn && on >= world.meta.today {
+                    due.push((on, Due::Draw(e, round)));
+                }
+            }
+        }
+    }
+    due
+}
+
+/// Teams still in at `round`: entrants up to that round minus the losers of earlier rounds,
+/// sorted by id.
+fn alive(world: &World, edition: EditionId, round: u8) -> Vec<TeamId> {
+    let out: BTreeSet<TeamId> = ties(world, edition)
+        .into_iter()
+        .filter(|((r, ..), _)| *r < round)
+        .map(|(_, legs)| other(&world.fixtures[legs[0].index()], tie_winner(world, &legs)))
+        .collect();
+    let mut teams: Vec<TeamId> = entries(world, edition)
+        .filter(|e| e.round <= round && !out.contains(&e.team))
+        .map(|e| e.team)
+        .collect();
+    teams.sort_unstable();
+    teams
+}
+
+/// The legs of each tie, keyed by round then pair, in fixture order.
+fn ties(world: &World, edition: EditionId) -> BTreeMap<(u8, TeamId, TeamId), Vec<FixtureId>> {
+    let mut ties: BTreeMap<_, Vec<FixtureId>> = BTreeMap::new();
+    for &f in world.fixtures_of(edition) {
+        let fx = &world.fixtures[f.index()];
+        let (a, b) = pair(fx);
+        ties.entry((fx.round, a, b)).or_default().push(f);
+    }
+    ties
+}
+
+/// Goals of `team` and of its opponent over `legs`, extra time included.
+fn aggregate(world: &World, legs: &[FixtureId], team: TeamId) -> (u32, u32) {
+    legs.iter().fold((0, 0), |(scored, conceded), l| {
+        let fx = &world.fixtures[l.index()];
+        let (h, a) = fx.score.expect("a played leg").total();
+        let (h, a) = (u32::from(h), u32::from(a));
+        if fx.home == team {
+            (scored + h, conceded + a)
+        } else {
+            (scored + a, conceded + h)
+        }
+    })
+}
+
+fn add_match(
+    sim: &mut Simulation,
+    edition: EditionId,
+    round: u8,
+    date: Date,
+    (home, away): (TeamId, TeamId),
+    venue: StadiumId,
+) {
+    let f = sim.world.add_fixture(Fixture {
+        edition,
+        round,
+        leg: 1,
+        date,
+        home,
+        away,
+        venue,
+        score: None,
+    });
+    sim.agenda.push(date, Due::Fixture(f));
+}
+
+fn pair(f: &Fixture) -> (TeamId, TeamId) {
+    (f.home.min(f.away), f.home.max(f.away))
+}
+
+fn other(f: &Fixture, team: TeamId) -> TeamId {
+    if f.home == team { f.away } else { f.home }
+}
+
+fn entries(world: &World, edition: EditionId) -> impl Iterator<Item = &Entry> {
+    world
+        .entries_of(edition)
+        .iter()
+        .map(|e| &world.entries[e.index()])
+}
+
+fn seed(world: &World, edition: EditionId, team: TeamId) -> u16 {
+    entries(world, edition)
+        .find(|e| e.team == team)
+        .expect("the team takes part in the edition")
+        .seed
+}
+
+fn season_of(world: &World, edition: EditionId) -> SeasonId {
+    world.editions[edition.index()].season
+}
+
+fn competition(world: &World, edition: EditionId) -> &Competition {
+    &world.competitions[world.editions[edition.index()].competition.index()]
+}
+
+fn profile_index(world: &World, edition: EditionId) -> usize {
+    let nation = world.seasons[season_of(world, edition).index()].nation;
+    usize::from(world.nations[nation.index()].profile)
+}
+
+fn profile(world: &World, edition: EditionId) -> &NationProfile {
+    &world.rules.profiles[profile_index(world, edition)]
+}
+
+fn dates_of(world: &World, edition: EditionId) -> SeasonDates {
+    let season = &world.seasons[season_of(world, edition).index()];
+    let calendar = world.nations[season.nation.index()].calendar;
+    season_dates(
+        &world.rules.calendars[usize::from(calendar)],
+        season.start.ymd().0,
+    )
+}
+
+fn national_stadium(world: &World, edition: EditionId) -> StadiumId {
+    world.national_stadium(world.seasons[season_of(world, edition).index()].nation)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Simulation;
+    use crate::knockout;
+    use crate::test_support::*;
+    use ofm_core::Date;
+    use ofm_rules::{SupercupFormat, Tie};
+    use ofm_world::{
+        CompetitionKind, Fixture, GenParams, NationId, Outcome, Reason, Score, TeamId, WorldSize,
+        generate,
+    };
+
+    #[test]
+    fn tie_winner_reads_aggregate_then_shoot_out_then_seed() {
+        let mut w = demo();
+        let today = w.meta.today;
+        let season = w.season_at(NationId(0), today).unwrap();
+        let sc = edition_of_kind(&w, season, CompetitionKind::Supercup);
+        let mut by_seed: Vec<(u16, TeamId)> = w
+            .entries_of(sc)
+            .iter()
+            .map(|e| (w.entries[e.index()].seed, w.entries[e.index()].team))
+            .collect();
+        by_seed.sort_unstable();
+        let (best, other) = (by_seed[0].1, by_seed[1].1);
+        // Scores written by hand: the score/date invariant is broken, do not validate.
+        let mut leg = |home, away, penalties| {
+            let venue = w.home_stadium(home);
+            let score = Some(Score {
+                home: 2,
+                away: 1,
+                extra: None,
+                penalties,
+            });
+            w.add_fixture(Fixture {
+                edition: sc,
+                round: 1,
+                leg: 1,
+                date: today,
+                home,
+                away,
+                venue,
+                score,
+            })
+        };
+        let first = leg(other, best, None);
+        let level = leg(best, other, None);
+        assert_eq!(knockout::decisive_leg(&w, first), None); // a second leg follows
+        let tie = knockout::tie_rule(&w, sc, 1);
+        assert_eq!(knockout::decisive_leg(&w, level), Some((tie, (1, 2))));
+        assert_eq!(knockout::tie_winner(&w, &[first]), other);
+        assert_eq!(knockout::tie_winner(&w, &[first, level]), best); // 3-3, no shoot-out: the better seed
+        let mut w2 = w.clone();
+        w2.fixtures[level.index()].score.as_mut().unwrap().penalties = Some((3, 4));
+        assert_eq!(knockout::tie_winner(&w2, &[first, level]), other);
+    }
+
+    #[test]
+    fn rebuilt_agenda_keeps_the_draws_still_to_come() {
+        let mut sim = Simulation::new(demo());
+        let season = current_season(&sim);
+        let cup = edition_of_kind(sim.world(), season, CompetitionKind::Cup);
+        knockout::schedule_cup(&mut sim, cup);
+        let first = knockout::cup_round_dates(sim.world(), cup)[0];
+        sim.advance_until(first.add_days(1 - knockout::DRAW_LEAD_DAYS)); // the day after the first draw
+        assert!(!sim.world().fixtures_of(cup).is_empty());
+        assert_eq!(Simulation::new(sim.world().clone()).agenda, sim.agenda);
+    }
+
+    #[test]
+    fn draw_pairs_every_alive_team_once() {
+        let mut sim = Simulation::new(demo());
+        let season = current_season(&sim);
+        let cup = edition_of_kind(sim.world(), season, CompetitionKind::Cup);
+        knockout::draw(&mut sim, cup, 1);
+        let w = sim.world();
+        let entrants: Vec<TeamId> = w
+            .entries_of(cup)
+            .iter()
+            .map(|e| &w.entries[e.index()])
+            .filter(|e| e.round == 1)
+            .map(|e| e.team)
+            .collect();
+        let fixtures: Vec<&Fixture> = w
+            .fixtures_of(cup)
+            .iter()
+            .map(|f| &w.fixtures[f.index()])
+            .collect();
+        assert_eq!(fixtures.len(), entrants.len() / 2);
+        let date = knockout::cup_round_dates(w, cup)[0];
+        assert!(fixtures.iter().all(|f| f.round == 1 && f.date == date));
+    }
+
+    #[test]
+    fn lower_tier_hosts_when_enabled() {
+        let mut r = rules();
+        for p in &mut r.profiles {
+            p.cup.lower_tier_home = true;
+            p.cup.entry_rounds = vec![1, 1]; // les deux divisions au premier tour
+        }
+        let mut sim = Simulation::new(generate(&GenParams::preset(WorldSize::Demo), &r, 7));
+        let season = current_season(&sim);
+        let cup = edition_of_kind(sim.world(), season, CompetitionKind::Cup);
+        knockout::draw(&mut sim, cup, 1);
+        let w = sim.world();
+        let seed = |t: TeamId| {
+            w.entries_of(cup)
+                .iter()
+                .map(|e| &w.entries[e.index()])
+                .find(|e| e.team == t)
+                .unwrap()
+                .seed
+        };
+        for f in w.fixtures_of(cup).iter().map(|f| &w.fixtures[f.index()]) {
+            assert!(seed(f.home) >= seed(f.away));
+        }
+    }
+
+    #[test]
+    fn cup_runs_to_a_single_winner_with_consistent_tie_breaks() {
+        let mut sim = Simulation::new(demo());
+        let season = current_season(&sim);
+        let cup = edition_of_kind(sim.world(), season, CompetitionKind::Cup);
+        knockout::schedule_cup(&mut sim, cup);
+        let final_day = *knockout::cup_round_dates(sim.world(), cup).last().unwrap();
+        sim.advance_until(final_day.add_days(1));
+        let w = sim.world();
+        let outcomes: Vec<&Outcome> = w
+            .outcomes_of(cup)
+            .iter()
+            .map(|o| &w.outcomes[o.index()])
+            .collect();
+        assert_eq!(outcomes.len(), w.entries_of(cup).len());
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|o| matches!(o.reason, Reason::Won { .. }))
+                .count(),
+            1
+        );
+        assert_eq!(outcomes.iter().filter(|o| o.position == 2).count(), 1);
+        let tie = knockout::tie_rule(w, cup, 1);
+        for f in w.fixtures_of(cup).iter().map(|f| &w.fixtures[f.index()]) {
+            let s = f.score.unwrap();
+            let level = s.home == s.away;
+            assert_eq!(
+                s.extra.is_some(),
+                level && tie == Tie::ExtraTimeThenPenalties
+            );
+            assert_eq!(
+                s.penalties.is_some(),
+                level && s.total().0 == s.total().1 && tie != Tie::BetterRanked
+            );
+            if let Some((h, a)) = s.penalties {
+                assert_ne!(h, a);
+            }
+        }
+    }
+
+    #[test]
+    fn supercup_of_four_creates_its_final() {
+        let mut rules = rules();
+        for p in &mut rules.profiles {
+            p.supercup.format = SupercupFormat::Four;
+        }
+        let mut sim = Simulation::new(generate(&GenParams::preset(WorldSize::Demo), &rules, 7));
+        let season = current_season(&sim);
+        let sc = edition_of_kind(sim.world(), season, CompetitionKind::Supercup);
+        knockout::schedule_supercup(&mut sim, sc);
+        sim.advance_until(Date::from_ymd(2028, 1, 1).unwrap());
+        let w = sim.world();
+        assert_eq!(w.fixtures_of(sc).len(), 3);
+        assert_eq!(w.outcomes_of(sc).len(), 4);
+    }
+}

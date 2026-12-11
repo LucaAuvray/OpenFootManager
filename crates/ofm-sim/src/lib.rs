@@ -1,6 +1,7 @@
 //! The simulation: a world plus the agenda derived from its tables. A simulated day pops only
 //! that day's due items.
 
+mod knockout;
 mod result;
 
 use std::collections::BTreeSet;
@@ -8,13 +9,14 @@ use std::collections::BTreeSet;
 use ofm_core::{Agenda, Date};
 use ofm_world::{ContractId, EditionId, FixtureId, SeasonId, World};
 
+use result::play_fixture;
 pub use result::team_strength;
-#[allow(unused_imports)] // extra_time and penalties: used by cup matches (next task)
-pub(crate) use result::{extra_time, penalties, play_fixture, regulation};
 
 /// Something due on a day. Variant order is the processing order within a day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Due {
+    /// The draw of a cup round.
+    Draw(EditionId, u8),
     Fixture(FixtureId),
     ContractEnd(ContractId),
 }
@@ -39,6 +41,9 @@ impl Simulation {
             if f.score.is_none() {
                 agenda.push(f.date, Due::Fixture(FixtureId::from_index(i)));
             }
+        }
+        for (on, due) in knockout::pending_draws(&world) {
+            agenda.push(on, due);
         }
         for (i, c) in world.contracts.iter().enumerate() {
             if c.end >= world.meta.today {
@@ -71,6 +76,7 @@ impl Simulation {
                 progressed = true;
             }
             match due {
+                Due::Draw(e, round) => knockout::draw(self, e, round),
                 Due::Fixture(f) => {
                     play_fixture(&mut self.world, f);
                     touched.insert(self.world.fixtures[f.index()].edition);
@@ -96,8 +102,12 @@ impl Simulation {
         days
     }
 
-    /// Reacts to the day's results (league closings: later tasks).
-    fn progress(&mut self, _touched: &BTreeSet<EditionId>) {}
+    /// Reacts to the day's results, edition by edition (league closings: later tasks).
+    fn progress(&mut self, touched: &BTreeSet<EditionId>) {
+        for &e in touched {
+            knockout::progress(self, e);
+        }
+    }
 
     // shortcut: contracts renew automatically at expiry, until milestone 3 brings negotiations
     fn renew(&mut self, c: ContractId) {
@@ -132,7 +142,6 @@ pub(crate) mod test_support {
     }
 
     /// The last season of nation 0 that is not closed.
-    #[allow(dead_code)] // used by the tests of the next tasks
     pub fn current_season(sim: &Simulation) -> SeasonId {
         let w = sim.world();
         *w.seasons_of(NationId(0))
@@ -141,7 +150,6 @@ pub(crate) mod test_support {
             .expect("an open season")
     }
 
-    #[allow(dead_code)] // used by the tests of the next tasks
     pub fn edition_of_kind(w: &World, season: SeasonId, kind: CompetitionKind) -> EditionId {
         *w.editions_of_season(season)
             .iter()
