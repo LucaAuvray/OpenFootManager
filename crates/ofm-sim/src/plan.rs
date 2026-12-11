@@ -1,0 +1,448 @@
+//! A season's calendar: league fixtures on planned days, the cup and the supercup scheduled,
+//! and the feasibility check run when a game is created.
+
+use ofm_core::{Date, Rng, Stream};
+use ofm_rules::{
+    LastResort, RuleSet, SeasonDates, SupercupFormat, SupercupTiming, assign_days, check_nation,
+    cup_shape, plan_league, pyramid_sizes, round_robin, season_dates,
+};
+use ofm_world::{CompetitionKind, EditionId, Fixture, Outcome, Reason, SeasonId, TeamId, World};
+
+use crate::knockout::{self, DRAW_LEAD_DAYS};
+use crate::{Due, Simulation};
+
+/// The dates division `tier` (0 = top) of a season keeps free of league rounds.
+pub(crate) fn specials(world: &World, season: SeasonId, tier: usize) -> Vec<Date> {
+    let s = &world.seasons[season.index()];
+    let nation = &world.nations[s.nation.index()];
+    let dates = season_dates(
+        &world.rules.calendars[usize::from(nation.calendar)],
+        s.start.ymd().0,
+    );
+    let sizes: Vec<u32> = leagues(world, season)
+        .iter()
+        .map(|&e| world.entries_of(e).len() as u32)
+        .collect();
+    let supercup = editions(world, season, CompetitionKind::Supercup)
+        .first()
+        .map_or(0, |&e| world.entries_of(e).len());
+    reserved(
+        &world.rules,
+        usize::from(nation.profile),
+        &dates,
+        &sizes,
+        supercup,
+        tier,
+    )
+}
+
+/// Spec §5.5: the cup rounds from the division's entry round (only the divisions playing a
+/// round lose its weekend), the supercup (and, three days later, the final of a supercup of
+/// four), the decider when the profile has one, and the first play-off dates, as many as the
+/// longest play-off of the nation has legs. `supercup` is its number of participants.
+fn reserved(
+    rules: &RuleSet,
+    profile: usize,
+    dates: &SeasonDates,
+    sizes: &[u32],
+    supercup: usize,
+    tier: usize,
+) -> Vec<Date> {
+    let p = &rules.profiles[profile];
+    let shape = cup_shape(sizes, &p.cup.entry_rounds);
+    // The played rounds are the last cup dates (`knockout::cup_round_dates`).
+    let first = dates.cup.len() - usize::from(shape.rounds);
+    let mut days = dates.cup[first + usize::from(shape.entry_round[tier]) - 1..].to_vec();
+    let kickoff = match p.supercup.timing {
+        SupercupTiming::Opening => dates.supercup_opening,
+        SupercupTiming::Midseason => dates.supercup_midseason,
+    };
+    match supercup {
+        0 => {}
+        4 => days.extend([kickoff, kickoff.add_days(3)]),
+        _ => days.push(kickoff),
+    }
+    if p.last_resort == LastResort::Decider {
+        days.push(dates.decider);
+    }
+    let playoffs = playoff_legs(rules, profile, sizes.len());
+    days.extend(dates.playoffs.iter().take(playoffs));
+    days
+}
+
+/// The most legs a play-off of the nation plays, over its boundaries.
+fn playoff_legs(rules: &RuleSet, profile: usize, tiers: usize) -> usize {
+    (0..tiers.saturating_sub(1))
+        .map(|b| {
+            let rounds = &rules.boundary(profile, b).playoff;
+            rounds.iter().map(|r| usize::from(r.legs)).sum()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Rounds of a league of `teams` teams: with an odd count, each team sits out one round a leg.
+fn league_rounds(teams: usize, legs: u8) -> usize {
+    let per_leg = if teams.is_multiple_of(2) {
+        teams - 1
+    } else {
+        teams
+    };
+    usize::from(legs) * per_leg
+}
+
+/// Writes the league fixtures of the season on their planned days, then schedules the supercup
+/// and the cup draws.
+pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
+    let w = &sim.world;
+    let s = &w.seasons[season.index()];
+    let nation = &w.nations[s.nation.index()];
+    let (profile, calendar) = (usize::from(nation.profile), usize::from(nation.calendar));
+    let year = s.start.ymd().0;
+    let legs = w.rules.profiles[profile].legs();
+    for (tier, edition) in leagues(w, season).into_iter().enumerate() {
+        let w = &sim.world;
+        let mut teams: Vec<TeamId> = w.teams_in_edition(edition).collect();
+        teams.sort_unstable();
+        if teams.len() < 2 {
+            // No match would ever close it.
+            for team in teams {
+                sim.world.add_outcome(Outcome {
+                    team,
+                    edition,
+                    position: 1,
+                    reason: Reason::Stay,
+                });
+            }
+            continue;
+        }
+        let slots = plan_league(
+            &w.rules.calendars[calendar],
+            &w.rules.defaults,
+            year,
+            league_rounds(teams.len(), legs),
+            &specials(w, season, tier),
+        )
+        .expect("league dates: feasibility is checked when the game is created");
+        let key = (u64::from(season.0) << 8) | tier as u64;
+        let mut rng = Rng::substream(w.meta.seed, Stream::Calendar, key);
+        let schedule = round_robin(teams.len(), legs, &mut rng);
+        let per_leg = schedule.len() / usize::from(legs);
+        for (k, (matches, slot)) in schedule.iter().zip(&slots).enumerate() {
+            let days = assign_days(slot, matches.len(), k);
+            for (&(h, a), date) in matches.iter().zip(days) {
+                let (home, away) = (teams[usize::from(h)], teams[usize::from(a)]);
+                let f = sim.world.add_fixture(Fixture {
+                    edition,
+                    round: u8::try_from(k + 1).expect("a season holds fewer than 256 rounds"),
+                    leg: u8::try_from(k / per_leg + 1).expect("at most 4 legs"),
+                    date,
+                    home,
+                    away,
+                    venue: sim.world.home_stadium(home),
+                    score: None,
+                });
+                sim.agenda.push(date, Due::Fixture(f));
+            }
+        }
+    }
+    if let Some(&supercup) = editions(&sim.world, season, CompetitionKind::Supercup).first() {
+        knockout::schedule_supercup(sim, supercup);
+    }
+    for cup in editions(&sim.world, season, CompetitionKind::Cup) {
+        knockout::schedule_cup(sim, cup);
+    }
+}
+
+/// Refuses a nation of `clubs` clubs whose rules cannot hold `seasons` seasons from
+/// `first_year`: division zones, cup and play-off dates, and the league rounds of each division
+/// around the same reserved dates as a planned season (`specials`).
+pub fn check_feasibility(
+    rules: &RuleSet,
+    profile: usize,
+    calendar: usize,
+    clubs: u32,
+    first_year: i32,
+    seasons: u32,
+) -> Result<(), String> {
+    let p = &rules.profiles[profile];
+    let model = &rules.calendars[calendar];
+    let sizes = pyramid_sizes(clubs, &p.pyramid);
+    check_nation(&sizes, rules, profile)?;
+    let cup_rounds = usize::from(cup_shape(&sizes, &p.cup.entry_rounds).rounds);
+    let playoffs = playoff_legs(rules, profile, sizes.len());
+    // Supercup participants, as `World::open_season` finds them: none for a single club; two
+    // when the top division has fewer than four clubs (a single division: the cup finalists
+    // come from it).
+    let supercup = match sizes[0] {
+        0 | 1 => 0,
+        top if top >= 4 && p.supercup.format == SupercupFormat::Four => 4,
+        _ => 2,
+    };
+    for year in first_year..first_year + seasons as i32 {
+        let dates = season_dates(model, year);
+        let fail = |problem: String| Err(format!("saison {} : {problem}", label(&dates)));
+        if cup_rounds > dates.cup.len() {
+            return fail(format!(
+                "{cup_rounds} tours de coupe pour {} dates de coupe",
+                dates.cup.len()
+            ));
+        }
+        let used = &dates.cup[dates.cup.len() - cup_rounds..];
+        // A round is drawn once the previous one is played.
+        if let Some(w) = used
+            .windows(2)
+            .find(|w| w[1].days() - w[0].days() <= DRAW_LEAD_DAYS)
+        {
+            return fail(format!(
+                "tours de coupe du {} et du {} : {} jour(s) d'écart, il en faut au moins {} (tirage {DRAW_LEAD_DAYS} jours avant)",
+                show(w[0]),
+                show(w[1]),
+                w[1].days() - w[0].days(),
+                DRAW_LEAD_DAYS + 1
+            ));
+        }
+        if let Some(&first) = used.first()
+            && first.add_days(-DRAW_LEAD_DAYS) < dates.start
+        {
+            return fail(format!(
+                "tirage du premier tour de coupe le {}, avant le début de la saison ({})",
+                show(first.add_days(-DRAW_LEAD_DAYS)),
+                show(dates.start)
+            ));
+        }
+        if playoffs > dates.playoffs.len() {
+            return fail(format!(
+                "{playoffs} manches de barrage pour {} dates de barrage",
+                dates.playoffs.len()
+            ));
+        }
+        for (tier, &teams) in sizes.iter().enumerate().filter(|&(_, &n)| n >= 2) {
+            let days = reserved(rules, profile, &dates, &sizes, supercup, tier);
+            let rounds = league_rounds(teams as usize, p.legs());
+            if let Err(e) = plan_league(model, &rules.defaults, year, rounds, &days) {
+                return fail(format!("division {}, {e}", tier + 1));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// "2026-27" for a season over two years, "2026" for a calendar year.
+fn label(dates: &SeasonDates) -> String {
+    let (first, last) = (dates.start.ymd().0, dates.end.ymd().0);
+    if first == last {
+        first.to_string()
+    } else {
+        format!("{first}-{:02}", last.rem_euclid(100))
+    }
+}
+
+fn show(day: Date) -> String {
+    let (y, m, d) = day.ymd();
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Editions of `kind` in the season, in edition order.
+fn editions(world: &World, season: SeasonId, kind: CompetitionKind) -> Vec<EditionId> {
+    let kind_of =
+        |e: &EditionId| world.competitions[world.editions[e.index()].competition.index()].kind;
+    world
+        .editions_of_season(season)
+        .iter()
+        .copied()
+        .filter(|e| kind_of(e) == kind)
+        .collect()
+}
+
+/// League editions of the season, top division first.
+fn leagues(world: &World, season: SeasonId) -> Vec<EditionId> {
+    let mut leagues = editions(world, season, CompetitionKind::League);
+    leagues.sort_by_key(|e| world.competitions[world.editions[e.index()].competition.index()].tier);
+    leagues
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use ofm_rules::blocked_ranges;
+    use ofm_world::{GenParams, NationId, WorldSize, generate};
+
+    use super::*;
+    use crate::test_support::{edition_of_kind, rules};
+    use crate::{NewGameError, new_game};
+
+    #[test]
+    fn league_fixtures_cover_every_pair_on_planned_days() {
+        let sim = new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
+        let w = sim.world();
+        let season = w.season_at(NationId(0), w.meta.today).unwrap();
+        for e in w.editions_of_season(season).iter().copied().filter(|e| {
+            w.competitions[w.editions[e.index()].competition.index()].kind
+                == CompetitionKind::League
+        }) {
+            let n = w.entries_of(e).len();
+            assert_eq!(w.fixtures_of(e).len(), n * (n - 1)); // deux manches
+            let pairs: BTreeSet<(TeamId, TeamId)> = w
+                .fixtures_of(e)
+                .iter()
+                .map(|f| (w.fixtures[f.index()].home, w.fixtures[f.index()].away))
+                .collect();
+            assert_eq!(pairs.len(), n * (n - 1)); // each pair once at home, once away
+        }
+    }
+
+    /// Every team rests at least three days between two matches; no match in a blocked period.
+    fn assert_rested_and_unblocked(w: &World) {
+        let mut by_team: BTreeMap<TeamId, Vec<Date>> = BTreeMap::new();
+        for f in &w.fixtures {
+            by_team.entry(f.home).or_default().push(f.date);
+            by_team.entry(f.away).or_default().push(f.date);
+        }
+        for dates in by_team.values_mut() {
+            dates.sort_unstable();
+            assert!(
+                dates.windows(2).all(|p| p[1].days() - p[0].days() >= 3),
+                "{dates:?}"
+            );
+        }
+        for f in &w.fixtures {
+            let season = &w.seasons[w.editions[f.edition.index()].season.index()];
+            let nation = &w.nations[season.nation.index()];
+            let blocked = blocked_ranges(
+                &w.rules.calendars[nation.calendar as usize],
+                &w.rules.defaults,
+                season.start.ymd().0,
+            );
+            assert!(
+                !blocked.iter().any(|&(a, b)| a <= f.date && f.date <= b),
+                "{:?}",
+                f.date
+            );
+        }
+    }
+
+    #[test]
+    fn first_season_respects_rest_blocks_and_specials() {
+        let sim = new_game(&GenParams::preset(WorldSize::Standard), rules(), 42).unwrap();
+        assert_rested_and_unblocked(sim.world());
+    }
+
+    #[test]
+    fn a_played_season_keeps_every_team_rested() {
+        let mut sim = new_game(&GenParams::preset(WorldSize::Standard), rules(), 42).unwrap();
+        sim.advance_until(Date::from_ymd(2027, 6, 1).unwrap());
+        let w = sim.world();
+        // cups drawn round by round and a supercup of four with its final are covered
+        let kind = |f: &ofm_world::Fixture| {
+            w.competitions[w.editions[f.edition.index()].competition.index()].kind
+        };
+        assert!(w.fixtures.iter().any(|f| kind(f) == CompetitionKind::Cup));
+        assert!(
+            w.fixtures
+                .iter()
+                .any(|f| kind(f) == CompetitionKind::Supercup && f.round == 2)
+        );
+        assert_rested_and_unblocked(w);
+    }
+
+    #[test]
+    fn new_game_starts_on_july_first_with_calendar_year_nations_already_playing() {
+        let params = GenParams::preset(WorldSize::Standard);
+        let sim = new_game(&params, rules(), 42).unwrap();
+        let w = sim.world();
+        assert_eq!(w.meta.today, params.start);
+        for (n, nation) in w.nations.iter().enumerate() {
+            let calendar_year = w.rules.calendars[nation.calendar as usize].name == "calendar-year";
+            let season = w.season_at(NationId::from_index(n), params.start).unwrap();
+            let played = w
+                .editions_of_season(season)
+                .iter()
+                .flat_map(|e| w.fixtures_of(*e))
+                .filter(|f| w.fixtures[f.index()].score.is_some())
+                .count();
+            assert_eq!(played > 0, calendar_year, "nation {n}");
+        }
+        assert_eq!(w.validate(), Ok(()));
+    }
+
+    #[test]
+    fn specials_follow_the_division_entry_and_the_profile() {
+        let mut r = rules();
+        for p in &mut r.profiles {
+            p.last_resort = LastResort::Decider;
+            p.supercup.format = SupercupFormat::Four;
+        }
+        let w = generate(&GenParams::preset(WorldSize::Demo), &r, 7);
+        let season = *w.seasons_of(NationId(0)).last().unwrap();
+        let cup = knockout::cup_round_dates(&w, edition_of_kind(&w, season, CompetitionKind::Cup));
+        let nation = &w.nations[0];
+        let model = &w.rules.calendars[nation.calendar as usize];
+        let dates = season_dates(model, w.seasons[season.index()].start.ymd().0);
+        let profile = nation.profile as usize;
+        let supercup = match w.rules.profiles[profile].supercup.timing {
+            SupercupTiming::Opening => dates.supercup_opening,
+            SupercupTiming::Midseason => dates.supercup_midseason,
+        };
+        let legs: usize = (w.rules.boundary(profile, 0).playoff.iter())
+            .map(|round| usize::from(round.legs))
+            .sum();
+        // Demo: 12 + 12 clubs, the elite enters the cup one played round after division 2
+        let (elite, lower) = (specials(&w, season, 0), specials(&w, season, 1));
+        assert!(lower.contains(&cup[0]) && !elite.contains(&cup[0]));
+        for s in [&elite, &lower] {
+            let expected = [
+                cup[cup.len() - 1],
+                supercup,
+                supercup.add_days(3),
+                dates.decider,
+            ];
+            assert!(expected.iter().all(|d| s.contains(d)), "{s:?}");
+            assert!(dates.playoffs[..legs].iter().all(|d| s.contains(d)));
+            if let Some(next) = dates.playoffs.get(legs) {
+                assert!(!s.contains(next), "only the first {legs} play-off dates");
+            }
+        }
+    }
+
+    #[test]
+    fn shipped_data_is_feasible_for_eight_seasons() {
+        let r = rules();
+        for p in 0..r.profiles.len() {
+            for c in 0..r.calendars.len() {
+                for clubs in [24, 62, 63, 150] {
+                    assert_eq!(
+                        check_feasibility(&r, p, c, clubs, 2026, 8),
+                        Ok(()),
+                        "{} / {} / {clubs}",
+                        r.profiles[p].name,
+                        r.calendars[c].name
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn infeasible_calendar_is_reported_at_creation() {
+        let mut r = rules();
+        for c in &mut r.calendars {
+            c.league_end = c.league_start;
+        }
+        let e = new_game(&GenParams::preset(WorldSize::Demo), r, 7)
+            .err()
+            .unwrap();
+        assert!(matches!(e, NewGameError::Nation { .. }), "{e}");
+        // the faulty season and division are named
+        assert!(e.to_string().contains(" : saison 2026"), "{e}");
+        assert!(e.to_string().contains("division 1, il manque"), "{e}");
+        let mut close = rules();
+        for c in &mut close.calendars {
+            let last = c.cup_dates.len() - 1;
+            c.cup_dates[last - 1] = c.cup_dates[last]; // the semi-final on the day of the final
+        }
+        let e = check_feasibility(&close, 0, 0, 24, 2026, 1).unwrap_err();
+        assert!(e.contains("il en faut au moins 8"), "{e}");
+    }
+}

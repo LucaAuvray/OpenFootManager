@@ -39,7 +39,6 @@ pub(crate) fn cup_round_dates(world: &World, edition: EditionId) -> Vec<Date> {
 }
 
 /// Puts the draw of each round on the agenda; a cup of a single club is won without playing.
-#[allow(dead_code)] // called by the season plan (next task)
 pub(crate) fn schedule_cup(sim: &mut Simulation, edition: EditionId) {
     let dates = cup_round_dates(&sim.world, edition);
     for (round, date) in (1..).zip(&dates) {
@@ -62,7 +61,6 @@ pub(crate) fn schedule_cup(sim: &mut Simulation, edition: EditionId) {
 
 /// One match, or semi-finals (best seed against worst) when there are four participants: the
 /// final of four is created once the semi-finals are over (`progress`).
-#[allow(dead_code)] // called by the season plan (next task)
 pub(crate) fn schedule_supercup(sim: &mut Simulation, edition: EditionId) {
     let w = &sim.world;
     let dates = dates_of(w, edition);

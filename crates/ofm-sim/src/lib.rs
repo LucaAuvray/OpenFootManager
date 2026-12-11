@@ -2,15 +2,77 @@
 //! that day's due items.
 
 mod knockout;
+mod plan;
 mod result;
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use ofm_core::{Agenda, Date};
-use ofm_world::{ContractId, EditionId, FixtureId, SeasonId, World};
+use ofm_rules::{RuleSet, RulesError};
+use ofm_world::generate::clubs_per_nation;
+use ofm_world::{ContractId, EditionId, FixtureId, GenParams, SeasonId, World, generate};
 
+pub use plan::check_feasibility;
 use result::play_fixture;
 pub use result::team_strength;
+
+/// Why a game could not be created.
+#[derive(Debug)]
+pub enum NewGameError {
+    Rules(RulesError),
+    /// A nation whose rules cannot hold its seasons.
+    Nation {
+        nation: String,
+        problem: String,
+    },
+}
+
+impl fmt::Display for NewGameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NewGameError::Rules(e) => write!(f, "règles invalides : {e}"),
+            NewGameError::Nation { nation, problem } => write!(f, "{nation} : {problem}"),
+        }
+    }
+}
+
+impl std::error::Error for NewGameError {}
+
+/// Validates the rules, generates the world, refuses any nation whose calendar cannot hold
+/// eight seasons, plans the first seasons and plays up to `params.start`: nations on the
+/// calendar year start the game mid-season.
+pub fn new_game(params: &GenParams, rules: RuleSet, seed: u64) -> Result<Simulation, NewGameError> {
+    rules.validate().map_err(NewGameError::Rules)?;
+    let world = generate(params, &rules, seed);
+    let clubs = clubs_per_nation(params.clubs, params.nations);
+    let first_seasons: Vec<SeasonId> = (0..world.seasons.len())
+        .map(SeasonId::from_index)
+        .filter(|s| !world.seasons[s.index()].closed)
+        .collect();
+    for &s in &first_seasons {
+        let season = &world.seasons[s.index()];
+        let nation = &world.nations[season.nation.index()];
+        check_feasibility(
+            &rules,
+            usize::from(nation.profile),
+            usize::from(nation.calendar),
+            clubs[season.nation.index()],
+            season.start.ymd().0,
+            8,
+        )
+        .map_err(|problem| NewGameError::Nation {
+            nation: world.names.get(nation.name).to_owned(),
+            problem,
+        })?;
+    }
+    let mut sim = Simulation::new(world);
+    for s in first_seasons {
+        plan::plan_season(&mut sim, s);
+    }
+    sim.advance_until(params.start);
+    Ok(sim)
+}
 
 /// Something due on a day. Variant order is the processing order within a day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
