@@ -1,9 +1,13 @@
 mod date_rule;
+mod format;
 mod ranking;
 mod rules;
 mod schedule;
 
 pub use date_rule::{Align, DateRule, Interval};
+pub use format::{
+    CupShape, check_nation, cup_shape, draw_pairs, pyramid_sizes, seat_position, seeded_pairs,
+};
 pub use ranking::{Played, Ranking, Row, Separator, Split, rank};
 pub use rules::{
     Balance, Boundary, CalendarModel, Criterion, CupRules, Defaults, LastResort, NationProfile,
