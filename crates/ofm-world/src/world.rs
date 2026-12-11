@@ -538,7 +538,7 @@ pub(crate) fn tiny_world() -> World {
     let city = names.intern("Orsk");
     let stadium = names.intern("Orsk Arena");
     let club = names.intern("Orsk FC");
-    let league = names.intern("Vellaria Ligue 1");
+    let league = names.intern("Vellaria Division 1");
     let mut w = World {
         meta: Meta {
             seed: 1,
