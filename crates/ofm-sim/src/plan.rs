@@ -39,7 +39,8 @@ pub(crate) fn specials(world: &World, season: SeasonId, tier: usize) -> Vec<Date
 /// Spec §5.5: the cup rounds from the division's entry round (only the divisions playing a
 /// round lose its weekend), the supercup (and, three days later, the final of a supercup of
 /// four), the decider when the profile has one, and the first play-off dates, as many as the
-/// longest play-off of the nation has legs. `supercup` is its number of participants.
+/// longest play-off of the nation has legs. `supercup` is its number of participants
+/// (the feasibility check passes the most its format allows).
 fn reserved(
     rules: &RuleSet,
     profile: usize,
@@ -51,7 +52,9 @@ fn reserved(
     let p = &rules.profiles[profile];
     let shape = cup_shape(sizes, &p.cup.entry_rounds);
     // The played rounds are the last cup dates (`knockout::cup_round_dates`).
-    let first = dates.cup.len() - usize::from(shape.rounds);
+    let first = (dates.cup.len())
+        .checked_sub(usize::from(shape.rounds))
+        .expect("enough cup dates: checked when the game is created");
     let mut days = dates.cup[first + usize::from(shape.entry_round[tier]) - 1..].to_vec();
     let kickoff = match p.supercup.timing {
         SupercupTiming::Opening => dates.supercup_opening,
@@ -176,13 +179,11 @@ pub fn check_feasibility(
     check_nation(&sizes, rules, profile)?;
     let cup_rounds = usize::from(cup_shape(&sizes, &p.cup.entry_rounds).rounds);
     let playoffs = playoff_legs(rules, profile, sizes.len());
-    // Supercup participants, as `World::open_season` finds them: none for a single club; two
-    // when the top division has fewer than four clubs (a single division: the cup finalists
-    // come from it).
-    let supercup = match sizes[0] {
-        0 | 1 => 0,
-        top if top >= 4 && p.supercup.format == SupercupFormat::Four => 4,
-        _ => 2,
+    // A supercup of four may end up with two (too few distinct clubs, which can change from one
+    // season to the next): its four-team dates are a superset, so checking them covers both.
+    let supercup = match p.supercup.format {
+        SupercupFormat::Four => 4,
+        SupercupFormat::Two => 2,
     };
     for year in first_year..first_year + seasons as i32 {
         let dates = season_dates(model, year);
@@ -271,7 +272,8 @@ fn leagues(world: &World, season: SeasonId) -> Vec<EditionId> {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use ofm_rules::blocked_ranges;
+    use ofm_core::Weekday;
+    use ofm_rules::{DateRule, Interval, blocked_ranges};
     use ofm_world::{GenParams, NationId, WorldSize, generate};
 
     use super::*;
@@ -449,5 +451,34 @@ mod tests {
         }
         let e = check_feasibility(&close, 0, 0, 24, 2026, 1).unwrap_err();
         assert!(e.contains("il en faut au moins 8"), "{e}");
+    }
+
+    #[test]
+    fn a_supercup_of_four_is_checked_whatever_the_elite_size() {
+        let mut r = rules();
+        let quartet = r.profiles.iter().position(|p| p.name == "quartet").unwrap();
+        let calendar = (r.calendars.iter())
+            .position(|c| c.name == "autumn-spring-break")
+            .unwrap();
+        // An elite of 3: the cup finalists can come from division 2, so four clubs can qualify.
+        r.profiles[quartet].pyramid.top = 3;
+        assert_eq!(pyramid_sizes(20, &r.profiles[quartet].pyramid), [3, 17]);
+        assert_eq!(
+            check_feasibility(&r, quartet, calendar, 20, 2026, 1),
+            Ok(())
+        );
+        // The final of four, three days after the midseason semi-finals (Wed 2027-01-06).
+        r.calendars[calendar].breaks.push(Interval {
+            start: DateRule {
+                year: 1,
+                month: 1,
+                day: 9,
+                weekday: Some(Weekday::Sat),
+                ..DateRule::default()
+            },
+            days: 1,
+        });
+        let e = check_feasibility(&r, quartet, calendar, 20, 2026, 1).unwrap_err();
+        assert!(e.contains("2027-01-09 dans une période bloquée"), "{e}");
     }
 }
