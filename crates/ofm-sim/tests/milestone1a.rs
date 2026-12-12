@@ -15,8 +15,9 @@ use ofm_world::{
 };
 
 // Empreinte du monde démo, graine 42, après une saison. Elle doit être identique sous Linux et
-// Windows. Si un changement voulu de la simulation ou des données la modifie, la mettre à jour
-// dans le même commit.
+// Windows. Si un changement voulu du générateur, de la simulation, du format ou des données (les
+// règles de `data/`, dont balance.toml, sont sauvegardées dans le monde) la modifie, la mettre à
+// jour dans le même commit, comme `DEMO_FINGERPRINT` (ofm-world/tests/milestone0.rs).
 const DEMO_SEASON_FINGERPRINT: u32 = 3_499_217_877;
 
 const MB: u64 = 1024 * 1024;
@@ -85,7 +86,9 @@ fn every_team_plays_its_full_league_schedule() {
         let nation = w.seasons[season.index()].nation;
         let legs =
             usize::from(w.rules.profiles[usize::from(w.nations[nation.index()].profile)].legs());
-        for e in leagues(w, season) {
+        let leagues = leagues(w, season);
+        assert!(!leagues.is_empty(), "saison sans championnat");
+        for e in leagues {
             let n = w.entries_of(e).len();
             let mut played: BTreeMap<TeamId, usize> =
                 w.teams_in_edition(e).map(|t| (t, 0)).collect();
@@ -220,6 +223,7 @@ fn seasons_roll_over() {
         assert!(w.seasons[season.index()].closed);
         assert!(next != season && !w.seasons[next.index()].closed);
         let (before, after) = (leagues(w, season), leagues(w, next));
+        assert!(!before.is_empty(), "saison sans championnat");
         let sizes = |v: &[EditionId]| v.iter().map(|&e| w.entries_of(e).len()).collect::<Vec<_>>();
         assert_eq!(sizes(&before), sizes(&after));
         assert!(after.iter().all(|&e| !w.fixtures_of(e).is_empty()));
@@ -430,7 +434,7 @@ fn standard_world_after_a_season_meets_save_budgets() {
 #[cfg_attr(debug_assertions, ignore = "calibrage mesuré en --release")]
 fn calibration_targets_hold() {
     let mut sim = standard();
-    sim.advance_seasons(2);
+    sim.advance_seasons(4);
     let w = sim.world();
     let (mut matches, mut goals, mut home_wins, mut draws) = (0u32, 0u32, 0u32, 0u32);
     for f in &w.fixtures {
@@ -481,6 +485,9 @@ fn calibration_targets_hold() {
         "victoires à domicile"
     );
     assert!((220..=300).contains(&permille(draws)), "nuls");
+    // shortcut: team_strength is an integer mean, so most elite clubs share the max and both
+    // targets reduce to "the champion has the max strength"; lift it once strength gets a finer
+    // granularity (match engine, milestone 2)
     assert!(
         top_four * 10 >= elites * 7,
         "champion parmi les quatre plus forts"

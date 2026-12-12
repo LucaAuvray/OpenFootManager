@@ -250,8 +250,8 @@ Formats de base en place depuis le jalon 1a, assemblés par les profils de natio
 
 - **championnat** à N rencontres contre chaque adversaire (2 par défaut) ;
 - **élimination directe** : tirage au sort ou appariement par le classement, match unique ou
-  aller-retour, égalité réglée au choix par tour (prolongation puis tirs au but, tirs au but
-  directs, ou qualification du mieux classé) ; la coupe nationale fait entrer chaque division à
+  aller-retour, égalité réglée au choix par compétition, et par tour de barrage (prolongation
+  puis tirs au but, tirs au but directs, ou qualification du mieux classé) ; la coupe nationale fait entrer chaque division à
   son tour ;
 - **barrage** en **duel** entre deux divisions ou en **échelle** sur plusieurs tours, chaque tour
   déclarant les places du classement qui y entrent ;
