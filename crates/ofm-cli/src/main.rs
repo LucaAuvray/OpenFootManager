@@ -222,27 +222,28 @@ fn main() -> ExitCode {
     }
 }
 
-/// The one item named `query`: an exact match (case ignored) wins, else a single partial match.
+/// The one item named `query`: a single exact match (case ignored) wins, else a single partial
+/// match; several exact matches (same name in two nations) are ambiguous.
 fn find_by_name<T: Copy>(
     items: impl Iterator<Item = (T, String)>,
     query: &str,
 ) -> Result<T, String> {
     let wanted = query.to_lowercase();
-    let mut partial: Vec<(T, String)> = Vec::new();
+    let (mut exact, mut partial) = (Vec::new(), Vec::new());
     for (item, name) in items {
         let lower = name.to_lowercase();
         if lower == wanted {
-            return Ok(item);
-        }
-        if lower.contains(&wanted) {
+            exact.push((item, name));
+        } else if lower.contains(&wanted) {
             partial.push((item, name));
         }
     }
-    match partial[..] {
+    let candidates = if exact.is_empty() { partial } else { exact };
+    match candidates[..] {
         [(item, _)] => Ok(item),
         [] => Err(format!("aucun résultat pour « {query} »")),
         _ => {
-            let mut names: Vec<&str> = partial.iter().map(|(_, n)| n.as_str()).collect();
+            let mut names: Vec<&str> = candidates.iter().map(|(_, n)| n.as_str()).collect();
             names.sort_unstable();
             let more = if names.len() > 10 { ", …" } else { "" };
             names.truncate(10);
@@ -868,6 +869,19 @@ mod tests {
             find_by_name(many, "club").unwrap_err().matches(',').count(),
             10
         );
+    }
+
+    #[test]
+    fn find_by_name_refuses_two_identical_names() {
+        let twins = || [(1, "Orsk FC".to_string()), (2, "orsk fc".to_string())].into_iter();
+        assert!(
+            find_by_name(twins(), "Orsk FC")
+                .unwrap_err()
+                .contains("ambigu")
+        );
+        // an exact match still beats longer names that merely contain it
+        let nested = [(1, "Orsk".to_string()), (2, "Orsk Rovers".to_string())].into_iter();
+        assert_eq!(find_by_name(nested, "orsk"), Ok(1));
     }
 
     #[test]
