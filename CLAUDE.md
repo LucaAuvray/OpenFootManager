@@ -59,7 +59,7 @@ venir. Corriger ce bloc quand le code change :
 crates/
   ofm-core/    dates, RNG par sous-système, index de groupes, agenda d'échéances
   ofm-world/   entités et identifiants, index dérivés, relations datées, générateur, sauvegarde
-  ofm-cli/     binaire `ofm` : nouveau, info (simuler : jalon 1)
+  ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, palmares, info
   ofm-rules/   règles en TOML (calendriers, formats, classement, équilibrage), algorithmes purs
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
                simulé par agenda dérivé, résultats grossiers, prolongation des contrats, coupe,
@@ -142,7 +142,11 @@ cargo test --workspace --release             # release : budgets de perf inclus 
 cargo test -p ofm-world <filtre>             # un seul test ou un module
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
-cargo run --release -p ofm-cli -- nouveau monde.ofm --taille standard --graine 42
+cargo run --release -p ofm-cli -- nouveau monde.ofm --taille standard --graine 42 [--donnees data]
+cargo run --release -p ofm-cli -- simuler monde.ofm --saisons 1     # ou --jours <n>, --jusqu-au AAAA-MM-JJ
+cargo run --release -p ofm-cli -- classement monde.ofm [--competition <nom>]
+cargo run --release -p ofm-cli -- calendrier monde.ofm --club <nom>
+cargo run --release -p ofm-cli -- palmares monde.ofm [--nation <nom>]
 cargo run --release -p ofm-cli -- info monde.ofm
 ```
 

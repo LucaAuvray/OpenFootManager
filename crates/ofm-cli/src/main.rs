@@ -1,16 +1,36 @@
 //! `ofm`: headless command line for OpenFootManager.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use ofm_rules::RuleSet;
-use ofm_world::{GenParams, WorldSize, generate, load, save};
+use ofm_core::{Date, Weekday};
+use ofm_rules::{Criterion, RuleSet, Separator};
+use ofm_sim::{Simulation, league_ranking};
+use ofm_world::{
+    CompetitionId, CompetitionKind, EditionId, GenParams, NationId, Outcome, Reason, Season,
+    SeasonId, TeamId, TeamKind, World, WorldSize, load, save,
+};
 
 const USAGE: &str = "usage :
-  ofm nouveau <fichier> [--taille demo|standard|complet] [--graine <entier>]
+  ofm nouveau <fichier> [--taille demo|standard|complet] [--graine <entier>] [--donnees <dossier>]
+  ofm simuler <fichier> [--jours <n> | --jusqu-au <AAAA-MM-JJ> | --saisons <n>]
+  ofm classement <fichier> [--competition <nom>]
+  ofm calendrier <fichier> --club <nom>
+  ofm palmares <fichier> [--nation <nom>]
   ofm info <fichier>";
+
+/// How far `simuler` goes.
+#[derive(Debug, PartialEq, Eq)]
+enum Span {
+    Days(u32),
+    /// Up to and including this day.
+    Until(Date),
+    /// Until every nation has closed this many more seasons.
+    Seasons(u32),
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -18,10 +38,63 @@ enum Command {
         path: PathBuf,
         size: WorldSize,
         seed: Option<u64>,
+        data: PathBuf,
+    },
+    Simulate {
+        path: PathBuf,
+        span: Span,
+    },
+    Table {
+        path: PathBuf,
+        competition: Option<String>,
+    },
+    Fixtures {
+        path: PathBuf,
+        club: String,
+    },
+    Honours {
+        path: PathBuf,
+        nation: Option<String>,
     },
     Info {
         path: PathBuf,
     },
+}
+
+/// `--name value` pairs, in order.
+type Options<'a> = Vec<(&'a str, &'a str)>;
+
+/// `<file> [--name value]...`: the file and the options as (name, value) pairs.
+fn file_and_options<'a>(
+    command: &str,
+    rest: &'a [String],
+) -> Result<(PathBuf, Options<'a>), String> {
+    let (path, mut tail) = rest
+        .split_first()
+        .filter(|(path, _)| !path.starts_with("--"))
+        .ok_or_else(|| format!("{command} : fichier manquant"))?;
+    let mut options = Vec::new();
+    while let [name, after @ ..] = tail {
+        let (value, after) = after
+            .split_first()
+            .ok_or_else(|| format!("{name} : valeur manquante"))?;
+        options.push((name.as_str(), value.as_str()));
+        tail = after;
+    }
+    Ok((path.into(), options))
+}
+
+fn count(name: &str, value: &str) -> Result<u32, String> {
+    value
+        .parse()
+        .map_err(|_| format!("{name} : entier positif attendu, pas « {value} »"))
+}
+
+/// `AAAA-MM-JJ`.
+fn parse_date(value: &str) -> Option<Date> {
+    let mut parts = value.splitn(3, '-');
+    let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
+    Date::from_ymd(y.parse().ok()?, m.parse().ok()?, d.parse().ok()?)
 }
 
 /// `args` without the program name.
@@ -29,18 +102,12 @@ fn parse(args: &[String]) -> Result<Command, String> {
     let (command, rest) = args.split_first().ok_or("commande manquante")?;
     match command.as_str() {
         "nouveau" => {
-            let (path, mut options) = rest
-                .split_first()
-                .filter(|(path, _)| !path.starts_with("--"))
-                .ok_or("nouveau : fichier manquant")?;
-            let (mut size, mut seed) = (WorldSize::Standard, None);
-            while let [name, tail @ ..] = options {
-                let value = tail
-                    .first()
-                    .ok_or_else(|| format!("{name} : valeur manquante"))?;
-                match name.as_str() {
+            let (path, options) = file_and_options("nouveau", rest)?;
+            let (mut size, mut seed, mut data) = (WorldSize::Standard, None, PathBuf::from("data"));
+            for (name, value) in options {
+                match name {
                     "--taille" => {
-                        size = match value.as_str() {
+                        size = match value {
                             "demo" => WorldSize::Demo,
                             "standard" => WorldSize::Standard,
                             "complet" => WorldSize::Full,
@@ -57,15 +124,63 @@ fn parse(args: &[String]) -> Result<Command, String> {
                         })?;
                         seed = Some(parsed);
                     }
+                    "--donnees" => data = value.into(),
                     other => return Err(format!("option inconnue : {other}")),
                 }
-                options = &tail[1..];
             }
             Ok(Command::New {
-                path: path.into(),
+                path,
                 size,
                 seed,
+                data,
             })
+        }
+        "simuler" => {
+            let (path, options) = file_and_options("simuler", rest)?;
+            let span = match options[..] {
+                [] => Span::Days(1),
+                [("--jours", n)] => Span::Days(count("--jours", n)?),
+                [("--jusqu-au", date)] => Span::Until(parse_date(date).ok_or_else(|| {
+                    format!("--jusqu-au : date AAAA-MM-JJ attendue, pas « {date} »")
+                })?),
+                [("--saisons", n)] => match count("--saisons", n)? {
+                    0 => return Err("--saisons : au moins une saison".into()),
+                    n => Span::Seasons(n),
+                },
+                [(other, _)] => return Err(format!("option inconnue : {other}")),
+                _ => {
+                    return Err("simuler : --jours, --jusqu-au et --saisons s'excluent".into());
+                }
+            };
+            Ok(Command::Simulate { path, span })
+        }
+        "classement" => {
+            let (path, options) = file_and_options("classement", rest)?;
+            let competition = match options[..] {
+                [] => None,
+                [("--competition", name)] => Some(name.to_owned()),
+                _ => return Err("classement : seule --competition <nom> est permise".into()),
+            };
+            Ok(Command::Table { path, competition })
+        }
+        "calendrier" => {
+            let (path, options) = file_and_options("calendrier", rest)?;
+            match options[..] {
+                [("--club", name)] => Ok(Command::Fixtures {
+                    path,
+                    club: name.to_owned(),
+                }),
+                _ => Err("calendrier : --club <nom> attendu".into()),
+            }
+        }
+        "palmares" => {
+            let (path, options) = file_and_options("palmares", rest)?;
+            let nation = match options[..] {
+                [] => None,
+                [("--nation", name)] => Some(name.to_owned()),
+                _ => return Err("palmares : seule --nation <nom> est permise".into()),
+            };
+            Ok(Command::Honours { path, nation })
         }
         "info" => match rest {
             [path] => Ok(Command::Info { path: path.into() }),
@@ -86,7 +201,16 @@ fn main() -> ExitCode {
         }
     };
     let result = match command {
-        Command::New { path, size, seed } => new_world(&path, size, seed),
+        Command::New {
+            path,
+            size,
+            seed,
+            data,
+        } => new_world(&path, size, seed, &data),
+        Command::Simulate { path, span } => simulate(&path, span),
+        Command::Table { path, competition } => table(&path, competition.as_deref()),
+        Command::Fixtures { path, club } => fixtures(&path, &club),
+        Command::Honours { path, nation } => honours(&path, nation.as_deref()),
         Command::Info { path } => info(&path),
     };
     match result {
@@ -98,24 +222,338 @@ fn main() -> ExitCode {
     }
 }
 
-fn new_world(path: &Path, size: WorldSize, seed: Option<u64>) -> Result<(), Box<dyn Error>> {
-    // shortcut: rules read from ./data (run from the repository root), until `--donnees` exists
+/// The one item named `query`: an exact match (case ignored) wins, else a single partial match.
+fn find_by_name<T: Copy>(
+    items: impl Iterator<Item = (T, String)>,
+    query: &str,
+) -> Result<T, String> {
+    let wanted = query.to_lowercase();
+    let mut partial: Vec<(T, String)> = Vec::new();
+    for (item, name) in items {
+        let lower = name.to_lowercase();
+        if lower == wanted {
+            return Ok(item);
+        }
+        if lower.contains(&wanted) {
+            partial.push((item, name));
+        }
+    }
+    match partial[..] {
+        [(item, _)] => Ok(item),
+        [] => Err(format!("aucun résultat pour « {query} »")),
+        _ => {
+            let mut names: Vec<&str> = partial.iter().map(|(_, n)| n.as_str()).collect();
+            names.sort_unstable();
+            let more = if names.len() > 10 { ", …" } else { "" };
+            names.truncate(10);
+            Err(format!(
+                "« {query} » est ambigu : {}{more}",
+                names.join(", ")
+            ))
+        }
+    }
+}
+
+/// "2026-27" for a season over two years, "2026" for a calendar year.
+fn season_label(season: &Season) -> String {
+    let (first, last) = (season.start.ymd().0, season.end.ymd().0);
+    if first == last {
+        first.to_string()
+    } else {
+        format!("{first}-{:02}", last.rem_euclid(100))
+    }
+}
+
+fn name_of(w: &World, name: ofm_world::NameId) -> &str {
+    w.names.get(name)
+}
+
+fn team_name(w: &World, team: TeamId) -> String {
+    let t = &w.teams[team.index()];
+    let club = name_of(w, w.clubs[t.club.index()].name);
+    match t.kind {
+        TeamKind::Senior => club.to_owned(),
+        TeamKind::Under19 => format!("{club} (U19)"),
+    }
+}
+
+/// The season being played: the nation's first one not closed.
+fn current_season(w: &World, nation: NationId) -> Option<SeasonId> {
+    w.seasons_of(nation)
+        .iter()
+        .copied()
+        .find(|s| !w.seasons[s.index()].closed)
+}
+
+fn competition_of(w: &World, edition: EditionId) -> &ofm_world::Competition {
+    &w.competitions[w.editions[edition.index()].competition.index()]
+}
+
+fn signed(value: i32) -> String {
+    format!("{value:+}")
+}
+
+/// Why `upper` ranks above `lower` although they have the same points.
+fn separator_text(by: Separator, (a, b): (i32, i32)) -> String {
+    let (label, show_sign) = match by {
+        Separator::Decider => return "match d'appui".into(),
+        Separator::Lots => return "tirage au sort".into(),
+        Separator::Criterion(c) => match c {
+            Criterion::GoalDifference => ("différence de buts", true),
+            Criterion::GoalsFor => ("buts marqués", false),
+            Criterion::HeadToHeadPoints => ("confrontations directes, points", false),
+            Criterion::HeadToHeadGoalDifference => {
+                ("confrontations directes, différence de buts", true)
+            }
+            Criterion::HeadToHeadGoalsFor => ("confrontations directes, buts marqués", false),
+            Criterion::Wins => ("victoires", false),
+            Criterion::AwayWins => ("victoires à l'extérieur", false),
+            Criterion::AwayGoalsFor => ("buts marqués à l'extérieur", false),
+        },
+    };
+    if show_sign {
+        format!("{label} ({} contre {})", signed(a), signed(b))
+    } else {
+        format!("{label} ({a} contre {b})")
+    }
+}
+
+/// The league table as the league closes on it: one line per team, then one per tie-break.
+fn table_lines(w: &World, edition: EditionId) -> Vec<String> {
+    let ranking = league_ranking(w, edition);
+    let names: Vec<String> = ranking
+        .rows
+        .iter()
+        .map(|r| team_name(w, TeamId(r.team)))
+        .collect();
+    let width = names
+        .iter()
+        .map(|n| n.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max("Club".len());
+    let mut lines = vec![format!(
+        "{:>3} {:<width$} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>4} {:>3}",
+        "Pos", "Club", "J", "G", "N", "P", "BP", "BC", "Diff", "Pts"
+    )];
+    for (i, (row, name)) in ranking.rows.iter().zip(&names).enumerate() {
+        let diff = i32::from(row.goals_for) - i32::from(row.goals_against);
+        lines.push(format!(
+            "{:>3} {name:<width$} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>4} {:>3}",
+            i + 1,
+            row.played,
+            row.won,
+            row.drawn,
+            row.lost,
+            row.goals_for,
+            row.goals_against,
+            signed(diff),
+            row.points
+        ));
+    }
+    if ranking.rows.iter().all(|r| r.played == 0) {
+        lines.push("(aucun match joué)".into()); // every pair would be settled by lots
+        return lines;
+    }
+    for split in &ranking.splits {
+        lines.push(format!(
+            "{} devant {} : {}",
+            names[split.upper],
+            names[split.upper + 1],
+            separator_text(split.by, split.values)
+        ));
+    }
+    lines
+}
+
+fn weekday_text(day: Weekday) -> &'static str {
+    ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."][usize::from(day.index())]
+}
+
+/// The team's matches of its nation's current season, by date.
+fn fixture_lines(w: &World, team: TeamId) -> Vec<String> {
+    let Some(season) = current_season(w, w.nation_of_team(team)) else {
+        return Vec::new();
+    };
+    let mut rows: Vec<_> = w
+        .editions_of_season(season)
+        .iter()
+        .flat_map(|&e| w.fixtures_of(e))
+        .map(|&f| (f, &w.fixtures[f.index()]))
+        .filter(|(_, f)| f.home == team || f.away == team)
+        .map(|(f, fx)| {
+            let score = fx.score.map_or_else(
+                || "—".to_owned(),
+                |s| {
+                    let (h, a) = s.total();
+                    let mut text = format!("{h}-{a}");
+                    if s.extra.is_some() {
+                        text.push_str(" a.p.");
+                    }
+                    if let Some((ph, pa)) = s.penalties {
+                        text.push_str(&format!(" t.a.b. {ph}-{pa}"));
+                    }
+                    text
+                },
+            );
+            (
+                (fx.date, f),
+                format!("{} {}", fx.date, weekday_text(fx.date.weekday())),
+                name_of(w, competition_of(w, fx.edition).name),
+                team_name(w, fx.home),
+                team_name(w, fx.away),
+                score,
+            )
+        })
+        .collect();
+    rows.sort_by_key(|r| r.0);
+    let width = |pick: fn(&(_, String, &str, String, String, String)) -> usize| {
+        rows.iter().map(pick).max().unwrap_or(0)
+    };
+    let (cw, hw, aw) = (
+        width(|r| r.2.chars().count()),
+        width(|r| r.3.chars().count()),
+        width(|r| r.4.chars().count()),
+    );
+    rows.iter()
+        .map(|(_, date, comp, home, away, score)| {
+            format!("{date}  {comp:<cw$}  {home:>hw$} – {away:<aw$}  {score}")
+                .trim_end()
+                .to_owned()
+        })
+        .collect()
+}
+
+/// Winner of the edition of `kind` (top division for a league) of a season, if there is one.
+fn winner(w: &World, season: SeasonId, kind: CompetitionKind) -> Option<String> {
+    let edition = w.editions_of_season(season).iter().copied().find(|&e| {
+        let c = competition_of(w, e);
+        c.kind == kind && (kind != CompetitionKind::League || c.tier == 1)
+    })?;
+    let first = |o: &&Outcome| match kind {
+        CompetitionKind::League => o.position == 1,
+        _ => matches!(o.reason, Reason::Won { .. }),
+    };
+    let outcome = w
+        .outcomes_of(edition)
+        .iter()
+        .map(|o| &w.outcomes[o.index()])
+        .find(first)?;
+    Some(team_name(w, outcome.team))
+}
+
+/// Teams that changed division between a season and the nation's next one, by destination:
+/// (promoted, relegated). A promoted team goes to a lower tier number.
+fn movements(
+    w: &World,
+    season: SeasonId,
+) -> (BTreeMap<u8, Vec<String>>, BTreeMap<u8, Vec<String>>) {
+    let (mut up, mut down) = (BTreeMap::new(), BTreeMap::new());
+    let nation = w.seasons[season.index()].nation;
+    let seasons = w.seasons_of(nation);
+    let Some(next) = seasons
+        .iter()
+        .position(|&s| s == season)
+        .and_then(|i| seasons.get(i + 1))
+    else {
+        return (up, down);
+    };
+    let on = w.seasons[next.index()].start;
+    for &e in w.editions_of_season(season) {
+        let c = competition_of(w, e);
+        if c.kind != CompetitionKind::League {
+            continue;
+        }
+        for team in w.teams_in_edition(e) {
+            let Some(to) = w.league_at(team, on).map(|to| competition_of(w, to).tier) else {
+                continue;
+            };
+            let moves = match to.cmp(&c.tier) {
+                std::cmp::Ordering::Less => &mut up,
+                std::cmp::Ordering::Greater => &mut down,
+                std::cmp::Ordering::Equal => continue,
+            };
+            moves
+                .entry(to)
+                .or_insert_with(Vec::new)
+                .push(team_name(w, team));
+        }
+    }
+    (up, down)
+}
+
+/// Honours of a nation, season by season: champion, cup, supercup, promotions and relegations.
+fn honours_lines(w: &World, nation: NationId) -> Vec<String> {
+    let mut lines = vec![name_of(w, w.nations[nation.index()].name).to_owned()];
+    for &s in w.seasons_of(nation) {
+        let season = &w.seasons[s.index()];
+        if !season.closed {
+            continue;
+        }
+        let note = if season.synthetic {
+            " (saison inventée)"
+        } else {
+            ""
+        };
+        lines.push(format!("  Saison {}{note}", season_label(season)));
+        for (label, kind) in [
+            ("Champion", CompetitionKind::League),
+            ("Coupe", CompetitionKind::Cup),
+            ("Supercoupe", CompetitionKind::Supercup),
+        ] {
+            if let Some(team) = winner(w, s, kind) {
+                lines.push(format!("    {label} : {team}"));
+            }
+        }
+        let (up, down) = movements(w, s);
+        for (label, moves) in [("Montées", up), ("Descentes", down)] {
+            for (tier, teams) in moves {
+                lines.push(format!(
+                    "    {label} en division {tier} : {}",
+                    teams.join(", ")
+                ));
+            }
+        }
+    }
+    lines
+}
+
+/// Played fixtures and closed seasons: what `simuler` reports the difference of.
+fn progress(w: &World) -> (usize, usize) {
+    (
+        w.fixtures.iter().filter(|f| f.score.is_some()).count(),
+        w.seasons.iter().filter(|s| s.closed).count(),
+    )
+}
+
+fn new_world(
+    path: &Path,
+    size: WorldSize,
+    seed: Option<u64>,
+    data: &Path,
+) -> Result<(), Box<dyn Error>> {
     let rules =
-        RuleSet::load_dir(Path::new("data")).map_err(|e| format!("règles de data/ : {e}"))?;
+        RuleSet::load_dir(data).map_err(|e| format!("règles de {} : {e}", data.display()))?;
     let seed = seed.unwrap_or_else(|| {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64)
     });
     let t = Instant::now();
-    let world = generate(&GenParams::preset(size), &rules, seed);
-    let generated = t.elapsed();
+    let sim = ofm_sim::new_game(&GenParams::preset(size), rules, seed)?;
+    let created = t.elapsed();
+    let world = sim.into_world();
     println!("graine {seed}");
     println!(
-        "{} nations, {} clubs, {} personnes, générés en {generated:.2?}",
+        "{} nations, {} clubs, {} personnes, créés en {created:.2?}",
         world.nations.len(),
         world.clubs.len(),
         world.persons.len()
+    );
+    println!(
+        "date du monde {}, {} matchs déjà joués",
+        world.meta.today,
+        progress(&world).0
     );
     let t = Instant::now();
     save(&world, path)?;
@@ -129,13 +567,134 @@ fn new_world(path: &Path, size: WorldSize, seed: Option<u64>) -> Result<(), Box<
     Ok(())
 }
 
+fn simulate(path: &Path, span: Span) -> Result<(), Box<dyn Error>> {
+    let world = load(path)?;
+    let from = world.meta.today;
+    if let Span::Until(date) = span
+        && date < from
+    {
+        return Err(format!("le {date} est déjà passé : le monde est au {from}").into());
+    }
+    let before = progress(&world);
+    let mut sim = Simulation::new(world);
+    let t = Instant::now();
+    match span {
+        Span::Days(n) => (0..n).for_each(|_| {
+            sim.advance_day();
+        }),
+        Span::Until(date) => {
+            sim.advance_until(date.add_days(1));
+        }
+        Span::Seasons(n) => {
+            sim.advance_seasons(n);
+        }
+    }
+    let elapsed = t.elapsed();
+    let world = sim.into_world();
+    save(&world, path)?;
+    let after = progress(&world);
+    println!(
+        "{} jours simulés, {} matchs, {} saisons closes, en {elapsed:.2?}",
+        world.meta.today.days() - from.days(),
+        after.0 - before.0,
+        after.1 - before.1
+    );
+    println!("date du monde {}", world.meta.today);
+    Ok(())
+}
+
+fn table(path: &Path, competition: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let (w, named) = (load(path)?, competition.is_some());
+    let leagues = || {
+        (0..w.competitions.len())
+            .map(CompetitionId::from_index)
+            .filter(|c| w.competitions[c.index()].kind == CompetitionKind::League)
+    };
+    let competition = match competition {
+        Some(query) => find_by_name(
+            leagues().map(|c| (c, name_of(&w, w.competitions[c.index()].name).to_owned())),
+            query,
+        )?,
+        None => leagues()
+            .find(|c| w.competitions[c.index()].tier == 1)
+            .ok_or("aucun championnat dans ce monde")?,
+    };
+    let c = &w.competitions[competition.index()];
+    let season = current_season(&w, c.nation).ok_or("aucune saison en cours")?;
+    let edition = w
+        .edition_of(competition, season)
+        .ok_or("pas de championnat cette saison")?;
+    println!(
+        "{} — saison {}",
+        name_of(&w, c.name),
+        season_label(&w.seasons[season.index()])
+    );
+    for line in table_lines(&w, edition) {
+        println!("{line}");
+    }
+    if !named {
+        println!("\nautres championnats : --competition <nom>");
+    }
+    Ok(())
+}
+
+fn fixtures(path: &Path, club: &str) -> Result<(), Box<dyn Error>> {
+    let w = load(path)?;
+    let club = find_by_name(
+        w.clubs.iter().enumerate().map(|(i, c)| {
+            (
+                ofm_world::ClubId::from_index(i),
+                name_of(&w, c.name).to_owned(),
+            )
+        }),
+        club,
+    )?;
+    let team = *w
+        .teams_of_club(club)
+        .iter()
+        .find(|t| w.teams[t.index()].kind == TeamKind::Senior)
+        .ok_or("ce club n'a pas d'équipe première")?;
+    let season = current_season(&w, w.nation_of_team(team)).ok_or("aucune saison en cours")?;
+    println!(
+        "{} — saison {}",
+        team_name(&w, team),
+        season_label(&w.seasons[season.index()])
+    );
+    for line in fixture_lines(&w, team) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+fn honours(path: &Path, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let w = load(path)?;
+    let nations: Vec<NationId> = match nation {
+        Some(query) => vec![find_by_name(
+            w.nations
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (NationId::from_index(i), name_of(&w, n.name).to_owned())),
+            query,
+        )?],
+        None => (0..w.nations.len()).map(NationId::from_index).collect(),
+    };
+    for (i, n) in nations.into_iter().enumerate() {
+        if i > 0 {
+            println!();
+        }
+        for line in honours_lines(&w, n) {
+            println!("{line}");
+        }
+    }
+    Ok(())
+}
+
 fn info(path: &Path) -> Result<(), Box<dyn Error>> {
     let t = Instant::now();
     let w = load(path)?;
     let loaded = t.elapsed();
-    let (y, m, d) = w.meta.today.ymd();
     println!("graine {}", w.meta.seed);
-    println!("date du monde {y:04}-{m:02}-{d:02}");
+    println!("date du monde {}", w.meta.today);
     let tables = [
         ("noms", w.names.len()),
         ("nations", w.nations.len()),
@@ -150,6 +709,18 @@ fn info(path: &Path) -> Result<(), Box<dyn Error>> {
     for (table, rows) in tables {
         println!("{rows:>8} {table}");
     }
+    for (i, n) in w.nations.iter().enumerate() {
+        if let Some(s) = current_season(&w, NationId::from_index(i)) {
+            let s = &w.seasons[s.index()];
+            println!(
+                "{} : saison {} ({} → {})",
+                name_of(&w, n.name),
+                season_label(s),
+                s.start,
+                s.end
+            );
+        }
+    }
     println!("chargé en {loaded:.2?}");
     Ok(())
 }
@@ -157,6 +728,7 @@ fn info(path: &Path) -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ofm_world::{NationId, Season};
 
     fn args(s: &str) -> Vec<String> {
         s.split_whitespace().map(String::from).collect()
@@ -169,7 +741,8 @@ mod tests {
             Ok(Command::New {
                 path: "monde.ofm".into(),
                 size: WorldSize::Demo,
-                seed: Some(42)
+                seed: Some(42),
+                data: "data".into()
             })
         );
     }
@@ -181,7 +754,8 @@ mod tests {
             Ok(Command::New {
                 path: "m.ofm".into(),
                 size: WorldSize::Standard,
-                seed: None
+                seed: None,
+                data: "data".into()
             })
         );
     }
@@ -194,6 +768,156 @@ mod tests {
                 path: "m.ofm".into()
             })
         );
+    }
+
+    fn rules() -> RuleSet {
+        RuleSet::load_dir(Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../data"
+        )))
+        .expect("repository rules load")
+    }
+
+    #[test]
+    fn parses_new_commands() {
+        assert_eq!(
+            parse(&args("simuler m.ofm --saisons 2")),
+            Ok(Command::Simulate {
+                path: "m.ofm".into(),
+                span: Span::Seasons(2)
+            })
+        );
+        assert_eq!(
+            parse(&args("simuler m.ofm")),
+            Ok(Command::Simulate {
+                path: "m.ofm".into(),
+                span: Span::Days(1)
+            })
+        );
+        assert_eq!(
+            parse(&args("simuler m.ofm --jusqu-au 2027-05-01")),
+            Ok(Command::Simulate {
+                path: "m.ofm".into(),
+                span: Span::Until(Date::from_ymd(2027, 5, 1).unwrap())
+            })
+        );
+        assert_eq!(
+            parse(&args("calendrier m.ofm --club Orsk")),
+            Ok(Command::Fixtures {
+                path: "m.ofm".into(),
+                club: "Orsk".into()
+            })
+        );
+        assert_eq!(
+            parse(&args("classement m.ofm")),
+            Ok(Command::Table {
+                path: "m.ofm".into(),
+                competition: None
+            })
+        );
+        assert_eq!(
+            parse(&args("palmares m.ofm --nation Orsk")),
+            Ok(Command::Honours {
+                path: "m.ofm".into(),
+                nation: Some("Orsk".into())
+            })
+        );
+        assert_eq!(
+            parse(&args("nouveau m.ofm --donnees mods"))
+                .map(|c| matches!(c, Command::New { data, .. } if data == Path::new("mods"))),
+            Ok(true)
+        );
+    }
+
+    #[test]
+    fn rejects_bad_new_commands() {
+        for bad in [
+            "simuler",
+            "simuler m.ofm --jours 2 --saisons 1",
+            "simuler m.ofm --jusqu-au 2027-02-30",
+            "simuler m.ofm --saisons 0",
+            "simuler m.ofm --jours x",
+            "calendrier m.ofm",
+            "classement",
+            "palmares m.ofm --nation",
+        ] {
+            assert!(parse(&args(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn find_by_name_cases() {
+        let items = || {
+            [
+                (1, "Orsk FC".to_string()),
+                (2, "Orsk Rovers".to_string()),
+                (3, "Étoile Varn".to_string()),
+            ]
+            .into_iter()
+        };
+        assert_eq!(find_by_name(items(), "orsk fc"), Ok(1));
+        assert_eq!(find_by_name(items(), "étoile"), Ok(3));
+        let ambiguous = find_by_name(items(), "Orsk").unwrap_err();
+        assert_eq!(ambiguous, "« Orsk » est ambigu : Orsk FC, Orsk Rovers");
+        assert_eq!(
+            find_by_name(items(), "Zzz").unwrap_err(),
+            "aucun résultat pour « Zzz »"
+        );
+        let many = (0..30).map(|i| (i, format!("Club {i:02}")));
+        assert_eq!(
+            find_by_name(many, "club").unwrap_err().matches(',').count(),
+            10
+        );
+    }
+
+    #[test]
+    fn formatting_on_a_demo_season() {
+        let mut sim = ofm_sim::new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
+        sim.advance_seasons(1);
+        let w = sim.world();
+        let season = w.seasons_of(NationId(0))[1]; // [0] is the invented season
+        let top = w.editions_of_season(season)[0]; // open_season creates the top division first
+        let lines = table_lines(w, top);
+        assert!(lines[0].starts_with("Pos"));
+        assert!(lines.len() > w.entries_of(top).len());
+        let honours = honours_lines(w, NationId(0));
+        assert!(honours.iter().any(|l| l.contains("saison inventée")));
+        assert!(honours.iter().any(|l| l.contains("Montées")));
+        let team = w.teams_in_edition(top).next().unwrap();
+        assert!(
+            fixture_lines(w, team)
+                .iter()
+                .any(|l| l.contains("sam.") || l.contains("dim."))
+        );
+    }
+
+    #[test]
+    fn simulate_until_plays_the_given_day_and_refuses_the_past() {
+        let path = std::env::temp_dir().join(format!("ofm-cli-test-{}.ofm", std::process::id()));
+        let sim = ofm_sim::new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
+        let today = sim.world().meta.today;
+        save(sim.world(), &path).unwrap();
+        assert!(simulate(&path, Span::Until(today.add_days(-1))).is_err());
+        assert_eq!(load(&path).unwrap().meta.today, today); // nothing saved
+        simulate(&path, Span::Until(today.add_days(2))).unwrap();
+        assert_eq!(load(&path).unwrap().meta.today, today.add_days(3));
+        std::fs::remove_file(&path).unwrap();
+    }
+    #[test]
+    fn season_labels() {
+        let d = |y, m, day| Date::from_ymd(y, m, day).unwrap();
+        let mut season = Season {
+            nation: NationId(0),
+            start: d(2026, 8, 1),
+            end: d(2027, 5, 30),
+            closed: false,
+            synthetic: false,
+        };
+        assert_eq!(season_label(&season), "2026-27");
+        season.end = d(2026, 12, 20);
+        assert_eq!(season_label(&season), "2026");
+        (season.start, season.end) = (d(2099, 8, 1), d(2100, 5, 30));
+        assert_eq!(season_label(&season), "2099-00");
     }
 
     #[test]

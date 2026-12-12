@@ -12,3 +12,4 @@ path = "src/main.rs"
 ofm-core.workspace = true
 ofm-world.workspace = true
 ofm-rules.workspace = true
+ofm-sim.workspace = true
