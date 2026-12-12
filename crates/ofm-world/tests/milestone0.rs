@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 const MB: usize = 1024 * 1024;
 // Empreinte du monde Demo, graine 42. Elle doit être identique sous Linux et Windows.
 // Si un changement voulu du générateur ou du format la modifie, la mettre à jour dans le même commit.
-const DEMO_FINGERPRINT: u32 = 573_001_784;
+const DEMO_FINGERPRINT: u32 = 190_270_336;
 
 fn temp_path(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("ofm-m0-{}-{name}.ofm", std::process::id()))

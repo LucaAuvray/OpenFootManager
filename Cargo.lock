@@ -153,6 +153,7 @@ dependencies = [
 name = "ofm-sim"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "ofm-core",
  "ofm-rules",
  "ofm-world",

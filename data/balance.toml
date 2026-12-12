@@ -1,8 +1,10 @@
-# Valeurs initiales du modèle de score grossier, calibrées par la Task 16.
-base_chances = 9
+# Modèle de score grossier, calibré par simulation de masse (test calibration_targets_hold,
+# monde standard, graine 42, deux saisons) : buts par match, victoires à domicile, nuls, champion.
+# Un niveau de force d'écart vaut une occasion sur une base de 14 (environ 7 %).
+base_chances = 14
 chances_per_level = 1
-home_chances = 2
-conversion_permille = 130
+home_chances = 3
+conversion_permille = 84
 extra_time_percent = 33
 penalty_permille = 750
 renewal_years = 2
