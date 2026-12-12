@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 0 terminé** (modèle de données, générateur, sauvegarde). Prochain : jalon 1 (SPEC §22).
+**État : jalon 1a terminé** (saison nationale réaliste). Prochain : jalon 1b (coupes continentales).
 
 ## Documents de référence (source de vérité)
 
@@ -66,6 +66,10 @@ crates/
                supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
                montées, descentes et saison suivante planifiée (reste : marché, finances, IA)
   ofm-match/   à venir : moteur de match headless → trace d'événements
+data/          règles livrées, lues par `ofm nouveau` puis copiées dans la partie : defaults.toml
+               (points, repos minimum, pauses internationales), calendars/ (modèles de
+               calendrier), nations/ (profils de nation : pyramide, barrages, départages, coupe,
+               supercoupe), balance.toml (modèle de score, calibré par calibration_targets_hold)
 ```
 
 Flux unique : l'interface (ou la CLI, ou un client multijoueur) envoie une **intention** →

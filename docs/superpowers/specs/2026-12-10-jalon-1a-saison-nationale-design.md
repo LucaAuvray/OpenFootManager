@@ -40,8 +40,8 @@ Le critère de sortie du jalon 1 se vérifie dès 1a. 1b s'appuie sur les fondat
    - **coupe nationale** ouverte à toutes les divisions, entrée échelonnée par division, tirage
      au sort à chaque tour, match unique le week-end ou en semaine selon le tour, finale à date
      fixe sur terrain neutre ;
-   - **supercoupe** : champion contre vainqueur de la coupe désignée, en ouverture de saison ou en
-     cours de saison, à deux ou à quatre clubs selon le profil.
+   - **supercoupe** : champion contre vainqueur de la coupe nationale, en ouverture de saison ou
+     en cours de saison, à deux ou à quatre clubs selon le profil.
 4. Un **calendrier généré par des règles**, jamais écrit à la main : journée de championnat
    répartie sur son week-end, trêves, pauses internationales bloquées, repos minimum entre deux
    matchs d'une équipe, coupe et championnat qui ne se chevauchent pas.
@@ -309,9 +309,11 @@ il est marqué `shortcut:` dans le code et remplacé par les négociations du ja
 - les nations sur l'année civile sont **en pleine saison** : `nouveau` crée leur saison 2026 à sa
   vraie date de début (au printemps) et simule avec le même moteur les journées jouées jusqu'au
   1er juillet. La partie démarre avec un classement déjà en cours, de façon déterministe ;
-- le générateur invente le **palmarès de la saison précédente** de chaque nation (champion,
-  dauphin, vainqueur et finaliste de la coupe, tirés au sort parmi les clubs de l'élite en
-  favorisant la réputation), pour que la première supercoupe ait ses participants.
+- le générateur invente le **palmarès de la saison précédente** de chaque nation : les quatre
+  premiers de l'élite (champion, dauphin, troisième, quatrième), tirés au sort parmi ses clubs,
+  puis le vainqueur et le finaliste de la coupe, tirés parmi les clubs des deux premières
+  divisions ; chaque tirage favorise la réputation. La première supercoupe a ainsi ses
+  participants.
 
 ### 5.9 Explicabilité
 

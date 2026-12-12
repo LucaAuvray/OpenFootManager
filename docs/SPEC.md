@@ -89,10 +89,20 @@ regroupement se font sur les identifiants et les index, jamais sur les chaînes.
 - Chaque entité peut porter une échéance (fin de contrat, retour de blessure, fin de suspension,
   date d'ouverture du marché). Les échéances sont stockées dans un agenda trié, pas parcourues
   par balayage complet.
-- Les saisons sont des intervalles nommés, avec une date de début, une date de fin et des
-  phases (préparation, marché, compétition, intersaison).
-- Le calendrier d'une compétition est **généré** par des règles (jour habituel, contraintes de
-  repos, coupures internationales) puis ajusté, jamais écrit à la main.
+- Chaque nation a **ses propres saisons**, sur le rythme de son modèle de calendrier (août-mai
+  avec trêve d'hiver, août-mai avec des journées pendant les fêtes, année civile) : des
+  intervalles nommés (« 2026-27 », « 2027 »), avec une date de début, une date de fin et des
+  phases (préparation, marché, compétition, intersaison). Au 1er juillet de la première saison,
+  une nation sur l'année civile est déjà en pleine saison.
+- Les **pauses internationales** sont communes au monde, sur le modèle du calendrier
+  international réel : quatre fenêtres par an (mars, juin, fin septembre-début octobre,
+  novembre). Aucune rencontre de club ne s'y joue.
+- Le calendrier d'une saison est **généré** à partir de son modèle, décrit en données (dates de
+  la saison et du championnat, trêve, jours du week-end sur lesquels se répartit une journée,
+  soir de semaine, journées de fête, dates de coupe, de supercoupe, de match d'appui et de
+  barrages), sous contraintes (repos minimum de 3 jours entre deux matchs d'une équipe, périodes
+  bloquées), jamais écrit à la main. Un modèle impossible à tenir est refusé à la création de la
+  partie, pas en cours de saison.
 
 ---
 
@@ -235,11 +245,31 @@ cliquable jusqu'à son détail.
 Le moteur doit gérer, par paramétrage : championnat aller-retour, format à plusieurs phases,
 poules, élimination directe avec ou sans match retour, barrages, phases finales, tournois courts.
 
+Formats de base en place depuis le jalon 1a, assemblés par les profils de nation en données
+(une nouvelle ligue qui les réutilise ne demande pas de recompiler) :
+
+- **championnat** à N rencontres contre chaque adversaire (2 par défaut) ;
+- **élimination directe** : tirage au sort ou appariement par le classement, match unique ou
+  aller-retour, égalité réglée au choix par tour (prolongation puis tirs au but, tirs au but
+  directs, ou qualification du mieux classé) ; la coupe nationale fait entrer chaque division à
+  son tour ;
+- **barrage** en **duel** entre deux divisions ou en **échelle** sur plusieurs tours, chaque tour
+  déclarant les places du classement qui y entrent ;
+- **supercoupe** à deux clubs (champion, vainqueur de la coupe) ou à quatre (avec le dauphin et
+  le finaliste de la coupe), en ouverture ou en cours de saison.
+
 ### 10.2 Règles
 
 Une compétition porte un ensemble de règles : nombre de remplaçants, critères de départage,
 quotas de joueurs formés localement, restrictions d'âge, primes, sanctions disciplinaires.
 Les règles composent entre elles (une coupe hérite des règles de base de sa nation).
+
+**Départage expliqué** : après les points, chaque profil ordonne ses critères (différence de
+buts, buts marqués, confrontations directes, victoires, victoires et buts à l'extérieur). Pour
+deux équipes consécutives à égalité de points, le classement dit quel critère les a séparées et
+les valeurs comparées. **Dernier recours**, au choix du profil : le tirage au sort, ou un match
+d'appui sur terrain neutre quand la place est décisive (titre, montée, descente, barrage) et le
+tirage au sort sinon.
 
 ### 10.3 Montées, descentes et qualifications
 
@@ -424,7 +454,8 @@ le moteur, les clients n'envoient que des intentions.
 | Jalon | Contenu | Critère de sortie |
 |---|---|---|
 | 0 | Modèle de données + générateur de monde fictif | un monde de 500 clubs se charge et se sauvegarde |
-| 1 | Calendrier, compétitions, résultats simulés grossièrement | une saison se déroule sans intervention |
+| 1a | Saison nationale réaliste : calendrier par nation, championnats, coupe, supercoupe, barrages, résultats simulés grossièrement | une saison se déroule sans intervention |
+| 1b | Coupes continentales | fixé par sa conception (le critère du jalon 1 est atteint dès 1a) |
 | 2 | Moteur de match complet + statistiques | un match est reproductible et expliqué |
 | 3 | Transferts, contrats, finances | un marché complet se déroule sans incohérence |
 | 4 | Entraînement, blessures, progression | un joueur évolue de façon crédible sur 10 saisons |
