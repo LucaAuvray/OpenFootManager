@@ -23,15 +23,11 @@ pub(crate) fn specials(world: &World, season: SeasonId, tier: usize) -> Vec<Date
         .iter()
         .map(|&e| world.entries_of(e).len() as u32)
         .collect();
-    let supercup = editions(world, season, CompetitionKind::Supercup)
-        .first()
-        .map_or(0, |&e| world.entries_of(e).len());
     reserved(
         &world.rules,
         usize::from(nation.profile),
         &dates,
         &sizes,
-        supercup,
         tier,
     )
 }
@@ -39,14 +35,14 @@ pub(crate) fn specials(world: &World, season: SeasonId, tier: usize) -> Vec<Date
 /// Spec §5.5: the cup rounds from the division's entry round (only the divisions playing a
 /// round lose its weekend), the supercup (and, three days later, the final of a supercup of
 /// four), the decider when the profile has one, and the first play-off dates, as many as the
-/// longest play-off of the nation has legs. `supercup` is its number of participants
-/// (the feasibility check passes the most its format allows).
+/// longest play-off of the nation has legs. The supercup dates follow its format, not its
+/// participants (a supercup of four may end up with two): a season reserves exactly what the
+/// feasibility check reserved.
 fn reserved(
     rules: &RuleSet,
     profile: usize,
     dates: &SeasonDates,
     sizes: &[u32],
-    supercup: usize,
     tier: usize,
 ) -> Vec<Date> {
     let p = &rules.profiles[profile];
@@ -60,10 +56,9 @@ fn reserved(
         SupercupTiming::Opening => dates.supercup_opening,
         SupercupTiming::Midseason => dates.supercup_midseason,
     };
-    match supercup {
-        0 => {}
-        4 => days.extend([kickoff, kickoff.add_days(3)]),
-        _ => days.push(kickoff),
+    days.push(kickoff);
+    if p.supercup.format == SupercupFormat::Four {
+        days.push(kickoff.add_days(3));
     }
     if p.last_resort == LastResort::Decider {
         days.push(dates.decider);
@@ -157,9 +152,10 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
     }
 }
 
-/// Seasons checked when a game is created: the weekdays and leap years of a season's two years
-/// repeat every 28 years (1901-2099) and division sizes never change, so every later season
-/// plans like one of these.
+/// Seasons checked when a game is created. A season's dates depend only on the weekday of its
+/// first 1 January and on which of its two years are leap years: 21 combinations, all met within
+/// 28 consecutive years with no skipped leap year (from 2026: 2026-2053). Division sizes never
+/// change, so every later season, after 2100 too, plans like one of these.
 pub(crate) const FEASIBILITY_SEASONS: u32 = 28;
 
 /// Refuses a nation of `clubs` clubs whose rules cannot hold `seasons` seasons from
@@ -180,12 +176,6 @@ pub fn check_feasibility(
     check_nation(&sizes, rules, profile)?;
     let cup_rounds = usize::from(cup_shape(&sizes, &p.cup.entry_rounds).rounds);
     let playoffs = playoff_legs(rules, profile, sizes.len());
-    // A supercup of four may end up with two (too few distinct clubs, which can change from one
-    // season to the next): its four-team dates are a superset, so checking them covers both.
-    let supercup = match p.supercup.format {
-        SupercupFormat::Four => 4,
-        SupercupFormat::Two => 2,
-    };
     for year in first_year..first_year + seasons as i32 {
         let dates = season_dates(model, year);
         let fail = |problem: String| Err(format!("saison {} : {problem}", label(&dates)));
@@ -262,7 +252,7 @@ pub fn check_feasibility(
             ));
         }
         for (tier, &teams) in sizes.iter().enumerate().filter(|&(_, &n)| n >= 2) {
-            let days = reserved(rules, profile, &dates, &sizes, supercup, tier);
+            let days = reserved(rules, profile, &dates, &sizes, tier);
             let rounds = league_rounds(teams as usize, p.legs());
             if let Err(e) = plan_league(model, &rules.defaults, year, rounds, &days) {
                 return fail(format!("division {}, {e}", tier + 1));
@@ -422,10 +412,17 @@ mod tests {
         let mut r = rules();
         for p in &mut r.profiles {
             p.last_resort = LastResort::Decider;
+            p.supercup.format = SupercupFormat::Two;
+        }
+        let mut w = generate(&GenParams::preset(WorldSize::Demo), &r, 7);
+        // A supercup of four drawn with two clubs keeps its final's date: the format decides,
+        // as in the feasibility check.
+        for p in &mut w.rules.profiles {
             p.supercup.format = SupercupFormat::Four;
         }
-        let w = generate(&GenParams::preset(WorldSize::Demo), &r, 7);
         let season = *w.seasons_of(NationId(0)).last().unwrap();
+        let sc = edition_of_kind(&w, season, CompetitionKind::Supercup);
+        assert_eq!(w.entries_of(sc).len(), 2);
         let cup = knockout::cup_round_dates(&w, edition_of_kind(&w, season, CompetitionKind::Cup));
         let nation = &w.nations[0];
         let model = &w.rules.calendars[nation.calendar as usize];
@@ -480,12 +477,20 @@ mod tests {
         for c in &mut r.calendars {
             c.league_end = c.league_start;
         }
+        let w = generate(&GenParams::preset(WorldSize::Demo), &r, 7);
         let e = new_game(&GenParams::preset(WorldSize::Demo), r, 7)
             .err()
             .unwrap();
         assert!(matches!(e, NewGameError::Nation { .. }), "{e}");
-        // the faulty season and division are named
-        assert!(e.to_string().contains(" : saison 2026"), "{e}");
+        // the rule files, the nation, the faulty season and division are named
+        let n = &w.nations[0];
+        let named = format!(
+            "nations/{}.toml et calendars/{}.toml, nation {} : saison 2026",
+            w.rules.profiles[usize::from(n.profile)].name,
+            w.rules.calendars[usize::from(n.calendar)].name,
+            w.names.get(n.name)
+        );
+        assert!(e.to_string().starts_with(&named), "{e}");
         assert!(e.to_string().contains("division 1, il manque"), "{e}");
         let mut close = rules();
         for c in &mut close.calendars {

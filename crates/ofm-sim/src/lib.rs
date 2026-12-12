@@ -24,8 +24,10 @@ pub use result::team_strength;
 #[derive(Debug)]
 pub enum NewGameError {
     Rules(RulesError),
-    /// A nation whose rules cannot hold its seasons.
+    /// A nation whose rules cannot hold its seasons: its profile, calendar model and name.
     Nation {
+        profile: String,
+        calendar: String,
         nation: String,
         problem: String,
     },
@@ -35,7 +37,15 @@ impl fmt::Display for NewGameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             NewGameError::Rules(e) => write!(f, "règles invalides : {e}"),
-            NewGameError::Nation { nation, problem } => write!(f, "{nation} : {problem}"),
+            NewGameError::Nation {
+                profile,
+                calendar,
+                nation,
+                problem,
+            } => write!(
+                f,
+                "nations/{profile}.toml et calendars/{calendar}.toml, nation {nation} : {problem}"
+            ),
         }
     }
 }
@@ -56,15 +66,18 @@ pub fn new_game(params: &GenParams, rules: RuleSet, seed: u64) -> Result<Simulat
     for &s in &first_seasons {
         let season = &world.seasons[s.index()];
         let nation = &world.nations[season.nation.index()];
+        let (profile, calendar) = (usize::from(nation.profile), usize::from(nation.calendar));
         check_feasibility(
             &rules,
-            usize::from(nation.profile),
-            usize::from(nation.calendar),
+            profile,
+            calendar,
             clubs[season.nation.index()],
             season.start.ymd().0,
             plan::FEASIBILITY_SEASONS,
         )
         .map_err(|problem| NewGameError::Nation {
+            profile: rules.profiles[profile].name.clone(),
+            calendar: rules.calendars[calendar].name.clone(),
             nation: world.names.get(nation.name).to_owned(),
             problem,
         })?;

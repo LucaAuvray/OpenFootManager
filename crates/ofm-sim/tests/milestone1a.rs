@@ -485,9 +485,11 @@ fn calibration_targets_hold() {
         "victoires à domicile"
     );
     assert!((220..=300).contains(&permille(draws)), "nuls");
-    // shortcut: team_strength is an integer mean, so most elite clubs share the max and both
-    // targets reduce to "the champion has the max strength"; lift it once strength gets a finer
-    // granularity (match engine, milestone 2)
+    // shortcut: the generator gives the clubs of a division near-identical strength (its base
+    // level depends on the division only, and the noise averages out over the attributes), so
+    // most elite clubs share the max and both targets reduce to "the champion has the max
+    // strength"; a finer strength scale does not help. Lift it once the generator gives clubs
+    // distinct quality levels.
     assert!(
         top_four * 10 >= elites * 7,
         "champion parmi les quatre plus forts"

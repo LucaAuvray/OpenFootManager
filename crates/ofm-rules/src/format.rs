@@ -108,8 +108,8 @@ pub fn seat_position(rank: i8, size: u32) -> u32 {
 }
 
 /// Refuses a nation whose boundaries do not fit its divisions: a division of fewer than two
-/// clubs among several, a seat past the end of its division, a seat already decided by a direct
-/// move, or zones that overlap.
+/// clubs among several, a seat counted from the wrong end of its division, a seat past the end of
+/// its division, a seat already decided by a direct move, or zones that overlap.
 pub fn check_nation(sizes: &[u32], rules: &RuleSet, profile: usize) -> Result<(), String> {
     // A club alone in a division never plays: its league never closes nor moves anyone.
     if sizes.len() > 1
@@ -129,15 +129,28 @@ pub fn check_nation(sizes: &[u32], rules: &RuleSet, profile: usize) -> Result<()
         high[b + 1] = u32::from(bd.up);
         low[b] = u32::from(bd.down);
         for seat in bd.playoff.iter().flat_map(|r| &r.seats) {
-            let (div, direct) = match seat.side {
-                Side::Upper => (b, bd.down),
-                Side::Lower => (b + 1, bd.up),
+            let (div, direct, from_top) = match seat.side {
+                Side::Upper => (b, bd.down, false),
+                Side::Lower => (b + 1, bd.up, true),
             };
             let r = u32::from(seat.rank.unsigned_abs());
             if r == 0 {
                 return Err(format!(
                     "division {}, {at} : un siège de barrage a le rang 0, qui n'existe pas",
                     div + 1
+                ));
+            }
+            // The upper division sends its bottom, the lower one its top: the zones below rely on it.
+            if (seat.rank > 0) != from_top {
+                let (is, must) = if from_top {
+                    ("le bas", "le haut (rang positif)")
+                } else {
+                    ("le haut", "le bas (rang négatif)")
+                };
+                return Err(format!(
+                    "division {}, {at} : le siège de barrage {} compte depuis {is}, il doit compter depuis {must}",
+                    div + 1,
+                    seat.rank
                 ));
             }
             if r > sizes[div] {
@@ -148,11 +161,7 @@ pub fn check_nation(sizes: &[u32], rules: &RuleSet, profile: usize) -> Result<()
                     sizes[div]
                 ));
             }
-            let direct_seat = match seat.side {
-                Side::Upper => seat.rank < 0,
-                Side::Lower => seat.rank > 0,
-            };
-            if direct_seat && r <= u32::from(direct) {
+            if r <= u32::from(direct) {
                 return Err(format!(
                     "division {}, {at} : le siège de barrage {} est déjà pris par les {direct} déplacement(s) directs",
                     div + 1,
@@ -334,5 +343,26 @@ mod tests {
         taken.profiles[compact].boundaries[0].playoff[0].seats[1].rank = 2;
         let e = check_nation(&[18, 16], &taken, compact).unwrap_err();
         assert!(e.contains("déjà pris"), "{e}");
+    }
+
+    #[test]
+    fn seats_counted_from_the_wrong_end_are_refused() {
+        let r = RuleSet::load_dir(&crate::rules::data_dir()).unwrap();
+        let compact = r.profiles.iter().position(|p| p.name == "compact").unwrap();
+        // The last of division 2, already relegated: its division would shrink at season end.
+        let mut lower = r.clone();
+        lower.profiles[compact].boundaries[0].playoff[0].seats[1].rank = -1;
+        let e = check_nation(&pyramid_sizes(63, &COMPACT), &lower, compact).unwrap_err();
+        assert!(
+            e.contains("division 2, frontière entre les divisions 1 et 2 : le siège de barrage -1 compte depuis le bas"),
+            "{e}"
+        );
+        let mut upper = r.clone();
+        upper.profiles[compact].boundaries[0].playoff[0].seats[0].rank = 3;
+        let e = check_nation(&[18, 16], &upper, compact).unwrap_err();
+        assert!(
+            e.contains("division 1, frontière entre les divisions 1 et 2 : le siège de barrage 3 compte depuis le haut"),
+            "{e}"
+        );
     }
 }

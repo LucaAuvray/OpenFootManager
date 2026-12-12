@@ -129,6 +129,7 @@ pub enum Side {
 }
 
 /// A league position entering a play-off: `rank > 0` counts from the top, `< 0` from the bottom.
+/// An upper seat counts from the bottom, a lower one from the top (`check_nation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Seat {
