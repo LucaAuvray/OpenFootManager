@@ -107,9 +107,19 @@ pub fn seat_position(rank: i8, size: u32) -> u32 {
     }
 }
 
-/// Refuses a nation whose boundaries do not fit its divisions: a seat past the end of its
-/// division, a seat already decided by a direct move, or zones that overlap.
+/// Refuses a nation whose boundaries do not fit its divisions: a division of fewer than two
+/// clubs among several, a seat past the end of its division, a seat already decided by a direct
+/// move, or zones that overlap.
 pub fn check_nation(sizes: &[u32], rules: &RuleSet, profile: usize) -> Result<(), String> {
+    // A club alone in a division never plays: its league never closes nor moves anyone.
+    if sizes.len() > 1
+        && let Some((d, size)) = sizes.iter().enumerate().find(|&(_, &n)| n < 2)
+    {
+        return Err(format!(
+            "division {} : {size} club(s), il en faut au moins 2 dans une nation à plusieurs divisions",
+            d + 1
+        ));
+    }
     // Per division: clubs reserved at the top (up, lower seats) and at the bottom (down, upper seats).
     let mut high = vec![0u32; sizes.len()];
     let mut low = vec![0u32; sizes.len()];
@@ -282,6 +292,32 @@ mod tests {
         assert!(check_nation(&[18, 4, 14], &r, compact).is_err());
         // siège de barrage « 3e » absent d'une division de 2 clubs
         assert!(check_nation(&[18, 2], &r, compact).is_err());
+    }
+
+    #[test]
+    fn a_division_of_one_club_is_refused_below_another() {
+        let mut r = RuleSet::load_dir(&crate::rules::data_dir()).unwrap();
+        let compact = r.profiles.iter().position(|p| p.name == "compact").unwrap();
+        // one up, one down, no play-off: the zones fit, but a club alone never plays
+        r.profiles[compact].boundaries[0] = crate::Boundary {
+            down: 1,
+            up: 1,
+            playoff: Vec::new(),
+        };
+        assert_eq!(
+            pyramid_sizes(
+                5,
+                &Pyramid {
+                    top: 4,
+                    lower: 4,
+                    min: 2
+                }
+            ),
+            [4, 1]
+        );
+        let e = check_nation(&[4, 1], &r, compact).unwrap_err();
+        assert!(e.contains("division 2 : 1 club"), "{e}");
+        assert_eq!(check_nation(&[1], &r, compact), Ok(())); // a nation of one club
     }
 
     #[test]

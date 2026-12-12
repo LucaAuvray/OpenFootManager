@@ -304,6 +304,8 @@ fn decider_of(world: &World, season: SeasonId) -> (CompetitionId, Option<Edition
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
     use crate::league;
     use crate::test_support::*;
@@ -397,6 +399,36 @@ mod tests {
             .filter(|o| matches!(w.outcomes[o.index()].reason, Reason::Won { .. }))
             .count();
         assert_eq!(won, 1);
+        // the play-off seats are exactly the play-off entries, seeded by league position
+        let leagues = leagues_of(w, season);
+        let spots: BTreeSet<TeamId> = (leagues.iter())
+            .flat_map(|&e| w.outcomes_of(e))
+            .map(|o| &w.outcomes[o.index()])
+            .filter(|o| o.reason == Reason::PlayoffSpot)
+            .map(|o| o.team)
+            .collect();
+        let playoffs = editions(w, season, CompetitionKind::Playoff);
+        let entered: BTreeSet<TeamId> = (playoffs.iter())
+            .flat_map(|&e| w.teams_in_edition(e))
+            .collect();
+        assert!(!spots.is_empty());
+        assert_eq!(spots, entered);
+        for &p in &playoffs {
+            let upper = usize::from(w.competitions[w.editions[p.index()].competition.index()].tier);
+            let upper_size = w.entries_of(leagues[upper - 1]).len() as u16;
+            for entry in w.entries_of(p).iter().map(|e| &w.entries[e.index()]) {
+                let position_in = |league: EditionId| {
+                    (w.outcomes_of(league).iter())
+                        .map(|o| &w.outcomes[o.index()])
+                        .find(|o| o.team == entry.team)
+                        .map(|o| o.position)
+                };
+                let seed = position_in(leagues[upper - 1])
+                    .or_else(|| position_in(leagues[upper]).map(|pos| upper_size + pos))
+                    .unwrap();
+                assert_eq!(entry.seed, seed, "{:?}", entry.team);
+            }
+        }
     }
 
     #[test]
@@ -456,8 +488,17 @@ mod tests {
             .map(|f| &w.fixtures[f.index()])
             .filter(|f| f.leg == 1 && f.round == 1)
             .collect();
+        let seed = |t: TeamId| {
+            (w.entries_of(playoff).iter())
+                .map(|e| &w.entries[e.index()])
+                .find(|e| e.team == t)
+                .unwrap()
+                .seed
+        };
+        assert!(!first_legs.is_empty());
         for leg in first_legs {
             // the first leg at the worse ranked, the return at the better ranked, later
+            assert!(seed(leg.home) > seed(leg.away));
             let ret = fixtures
                 .iter()
                 .map(|f| &w.fixtures[f.index()])
