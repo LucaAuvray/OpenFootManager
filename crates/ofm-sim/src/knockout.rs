@@ -430,7 +430,6 @@ mod tests {
     use crate::Simulation;
     use crate::knockout;
     use crate::test_support::*;
-    use ofm_core::Date;
     use ofm_rules::{SupercupFormat, Tie};
     use ofm_world::{
         CompetitionKind, Fixture, GenParams, NationId, Outcome, Reason, Score, TeamId, WorldSize,
@@ -594,7 +593,10 @@ mod tests {
         let season = current_season(&sim);
         let sc = edition_of_kind(sim.world(), season, CompetitionKind::Supercup);
         knockout::schedule_supercup(&mut sim, sc);
-        sim.advance_until(Date::from_ymd(2028, 1, 1).unwrap());
+        // the day after the final, three days after the semi-finals: the leagues are not planned,
+        // so the season must not reach its end
+        let semis = sim.world().fixtures[sim.world().fixtures_of(sc)[0].index()].date;
+        sim.advance_until(semis.add_days(4));
         let w = sim.world();
         assert_eq!(w.fixtures_of(sc).len(), 3);
         assert_eq!(w.outcomes_of(sc).len(), 4);

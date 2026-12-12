@@ -5,6 +5,7 @@ mod knockout;
 mod league;
 mod plan;
 mod result;
+mod season;
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -83,6 +84,8 @@ pub(crate) enum Due {
     Draw(EditionId, u8),
     Fixture(FixtureId),
     ContractEnd(ContractId),
+    /// The last day of a season: the next one is opened.
+    SeasonEnd(SeasonId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +115,11 @@ impl Simulation {
         for (i, c) in world.contracts.iter().enumerate() {
             if c.end >= world.meta.today {
                 agenda.push(c.end, Due::ContractEnd(ContractId::from_index(i)));
+            }
+        }
+        for (i, s) in world.seasons.iter().enumerate() {
+            if !s.closed {
+                agenda.push(s.end, Due::SeasonEnd(SeasonId::from_index(i)));
             }
         }
         Simulation { world, agenda }
@@ -147,6 +155,10 @@ impl Simulation {
                     report.fixtures += 1;
                 }
                 Due::ContractEnd(c) => self.renew(c),
+                Due::SeasonEnd(s) => {
+                    season::close_season(self, s);
+                    report.seasons_closed.push(s);
+                }
             }
         }
         if !progressed {
@@ -161,6 +173,20 @@ impl Simulation {
         let mut days = 0;
         while self.world.meta.today < date {
             self.advance_day();
+            days += 1;
+        }
+        days
+    }
+
+    /// Simulates days until each nation has closed `n` more seasons; returns how many.
+    pub fn advance_seasons(&mut self, n: u32) -> u32 {
+        let mut left = vec![n; self.world.nations.len()];
+        let mut days = 0;
+        while left.iter().any(|&l| l > 0) {
+            for s in self.advance_day().seasons_closed {
+                let l = &mut left[self.world.seasons[s.index()].nation.index()];
+                *l = l.saturating_sub(1);
+            }
             days += 1;
         }
         days

@@ -62,8 +62,9 @@ crates/
   ofm-cli/     binaire `ofm` : nouveau, info (simuler : jalon 1)
   ofm-rules/   règles en TOML (calendriers, formats, classement, équilibrage), algorithmes purs
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
-               simulé par agenda dérivé, résultats grossiers, prolongation des contrats, coupe
-               et supercoupe (reste : clôture des championnats, barrages, marché, finances, IA)
+               simulé par agenda dérivé, résultats grossiers, prolongation des contrats, coupe,
+               supercoupe, clôture des championnats, match d'appui, barrages, fin de saison
+               (montées, descentes, saison suivante planifiée) (reste : marché, finances, IA)
   ofm-match/   à venir : moteur de match headless → trace d'événements
 ```
 
