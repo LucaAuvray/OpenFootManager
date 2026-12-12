@@ -189,6 +189,27 @@ pub fn check_feasibility(
     for year in first_year..first_year + seasons as i32 {
         let dates = season_dates(model, year);
         let fail = |problem: String| Err(format!("saison {} : {problem}", label(&dates)));
+        // A fixture outside its season, or a season closed after the next one opened, makes a
+        // world that `World::validate` refuses. The other dates are bounded as `specials`.
+        if dates.league_start < dates.start {
+            return fail(format!(
+                "le championnat commence le {}, avant le début de la saison ({})",
+                dates.league_start, dates.start
+            ));
+        }
+        if dates.league_end > dates.end {
+            return fail(format!(
+                "le championnat finit le {}, après la fin de la saison ({})",
+                dates.league_end, dates.end
+            ));
+        }
+        let next = model.season_start.resolve(year + 1);
+        if next <= dates.end {
+            return fail(format!(
+                "la saison suivante commence le {next}, avant la fin de celle-ci ({})",
+                dates.end
+            ));
+        }
         if cup_rounds > dates.cup.len() {
             return fail(format!(
                 "{cup_rounds} tours de coupe pour {} dates de coupe",
@@ -505,6 +526,44 @@ mod tests {
         let e = check_feasibility(&playoff, profile("compact"), cal, 63, 2026, 1).unwrap_err();
         assert!(
             e.contains("saison 2026-27 : la manche de barrage 1 le 2027-04-20"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn league_and_seasons_must_fit_their_season() {
+        let r = rules();
+        let cal = (r.calendars.iter())
+            .position(|c| c.name == "autumn-spring-break")
+            .unwrap();
+        let compact = r.profiles.iter().position(|p| p.name == "compact").unwrap();
+        let rule = |year, month, day| DateRule {
+            year,
+            month,
+            day,
+            ..DateRule::default()
+        };
+        // One division of 15 clubs: no play-off nor decider orders the league end.
+        let check = |r: &RuleSet| check_feasibility(r, compact, cal, 15, 2026, 1).unwrap_err();
+        let mut late = r.clone();
+        late.calendars[cal].league_end = rule(1, 7, 10);
+        let e = check(&late);
+        assert!(
+            e.contains("saison 2026-27 : le championnat finit le 2027-07-10, après la fin de la saison (2027-06-30)"),
+            "{e}"
+        );
+        let mut early = r.clone();
+        early.calendars[cal].league_start = rule(0, 6, 20);
+        let e = check(&early);
+        assert!(
+            e.contains("saison 2026-27 : le championnat commence le 2026-06-20, avant le début de la saison (2026-07-01)"),
+            "{e}"
+        );
+        let mut overlap = r.clone();
+        overlap.calendars[cal].season_end = rule(1, 7, 15);
+        let e = check(&overlap);
+        assert!(
+            e.contains("saison 2026-27 : la saison suivante commence le 2027-07-01, avant la fin de celle-ci (2027-07-15)"),
             "{e}"
         );
     }

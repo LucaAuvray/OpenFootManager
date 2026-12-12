@@ -46,6 +46,7 @@ pub enum SaveError {
     Decode { section: [u8; 4] },
     MissingSection { section: [u8; 4] },
     Integrity(IntegrityError),
+    Refused(IntegrityError), // the world to save fails `World::validate`: nothing is written
 }
 
 impl fmt::Display for SaveError {
@@ -72,6 +73,10 @@ impl fmt::Display for SaveError {
             SaveError::Decode { section } => write!(f, "section {} illisible", tag(section)),
             SaveError::MissingSection { section } => write!(f, "section {} absente", tag(section)),
             SaveError::Integrity(e) => write!(f, "sauvegarde incohérente : {e}"),
+            SaveError::Refused(e) => write!(
+                f,
+                "monde incohérent, rien n'est écrit (le fichier existant est conservé) : {e}"
+            ),
         }
     }
 }
@@ -80,7 +85,7 @@ impl std::error::Error for SaveError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             SaveError::Io(e) => Some(e),
-            SaveError::Integrity(e) => Some(e),
+            SaveError::Integrity(e) | SaveError::Refused(e) => Some(e),
             _ => None,
         }
     }
@@ -259,8 +264,10 @@ pub fn from_bytes(bytes: &[u8]) -> Result<World, SaveError> {
     Ok(w)
 }
 
-/// Writes `<path>.tmp`, syncs it, then renames it over `path`: a failed save keeps the previous file.
+/// Refuses a world that `load` would refuse, then writes `<path>.tmp`, syncs it and renames it
+/// over `path`: a refused or failed save keeps the previous file.
 pub fn save(world: &World, path: &Path) -> Result<(), SaveError> {
+    world.validate().map_err(SaveError::Refused)?;
     let bytes = to_bytes(world);
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
@@ -511,6 +518,28 @@ mod tests {
         save(&a, &path).unwrap();
         save(&b, &path).unwrap();
         assert_eq!(load(&path).unwrap(), b);
+        assert!(!path.with_extension("ofm.tmp").exists());
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn an_invalid_world_is_never_written() {
+        let path = temp_path("invalid");
+        save(&crate::world::tiny_world(), &path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let mut w = crate::world::tiny_world();
+        w.contracts[0].team = TeamId(999);
+        let e = save(&w, &path).unwrap_err();
+        assert!(
+            matches!(&e, SaveError::Refused(i) if i.table == "contracts"),
+            "{e}"
+        );
+        assert!(
+            e.to_string()
+                .starts_with("monde incohérent, rien n'est écrit"),
+            "{e}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
         assert!(!path.with_extension("ofm.tmp").exists());
         std::fs::remove_file(&path).unwrap();
     }

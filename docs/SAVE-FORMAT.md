@@ -91,9 +91,10 @@ sans casser la lecture par cette version.
 
 ## Écriture
 
-`save` écrit dans `<fichier>.tmp` (même dossier), force l'écriture sur disque (`sync_all`), puis
-renomme ce fichier sur la cible. Si une étape échoue, le `.tmp` est supprimé et l'ancienne
-sauvegarde reste intacte.
+`save` passe d'abord le monde à `World::validate()`, comme le chargement : un monde que la lecture
+refuserait n'est jamais écrit (`Refused`), et le fichier existant reste intact. Puis il écrit dans
+`<fichier>.tmp` (même dossier), force l'écriture sur disque (`sync_all`), puis renomme ce fichier
+sur la cible. Si une étape échoue, le `.tmp` est supprimé et l'ancienne sauvegarde reste intacte.
 
 Pour un même monde, les octets écrits sont identiques d'une exécution à l'autre et d'une plateforme
 à l'autre.
