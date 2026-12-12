@@ -203,8 +203,8 @@ pub fn check_feasibility(
         {
             return fail(format!(
                 "tours de coupe du {} et du {} : {} jour(s) d'écart, il en faut au moins {} (tirage {DRAW_LEAD_DAYS} jours avant)",
-                show(w[0]),
-                show(w[1]),
+                w[0],
+                w[1],
                 w[1].days() - w[0].days(),
                 DRAW_LEAD_DAYS + 1
             ));
@@ -214,8 +214,8 @@ pub fn check_feasibility(
         {
             return fail(format!(
                 "tirage du premier tour de coupe le {}, avant le début de la saison ({})",
-                show(first.add_days(-DRAW_LEAD_DAYS)),
-                show(dates.start)
+                first.add_days(-DRAW_LEAD_DAYS),
+                dates.start
             ));
         }
         if playoffs > dates.playoffs.len() {
@@ -237,10 +237,7 @@ pub fn check_feasibility(
         if let Some(w) = chain.windows(2).find(|w| w[1].1 <= w[0].1) {
             return fail(format!(
                 "{} le {} ne suit pas {} le {}",
-                w[1].0,
-                show(w[1].1),
-                w[0].0,
-                show(w[0].1)
+                w[1].0, w[1].1, w[0].0, w[0].1
             ));
         }
         for (tier, &teams) in sizes.iter().enumerate().filter(|&(_, &n)| n >= 2) {
@@ -262,11 +259,6 @@ fn label(dates: &SeasonDates) -> String {
     } else {
         format!("{first}-{:02}", last.rem_euclid(100))
     }
-}
-
-fn show(day: Date) -> String {
-    let (y, m, d) = day.ymd();
-    format!("{y:04}-{m:02}-{d:02}")
 }
 
 /// Editions of `kind` in the season, in edition order.

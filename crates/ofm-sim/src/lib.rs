@@ -13,7 +13,7 @@ use std::fmt;
 use ofm_core::{Agenda, Date};
 use ofm_rules::{RuleSet, RulesError};
 use ofm_world::generate::clubs_per_nation;
-use ofm_world::{ContractId, EditionId, FixtureId, GenParams, SeasonId, World, generate};
+use ofm_world::{ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId, World, generate};
 
 pub use league::league_ranking;
 pub use plan::check_feasibility;
@@ -180,6 +180,23 @@ impl Simulation {
 
     /// Simulates days until each nation has closed `n` more seasons; returns how many.
     pub fn advance_seasons(&mut self, n: u32) -> u32 {
+        // an unreachable close would loop forever: every nation needs an open season still to end
+        for (i, nation) in self.world.nations.iter().enumerate() {
+            let open = self
+                .world
+                .seasons_of(NationId::from_index(i))
+                .iter()
+                .any(|s| {
+                    let s = &self.world.seasons[s.index()];
+                    !s.closed && s.end >= self.world.meta.today
+                });
+            assert!(
+                open,
+                "{} : aucune saison en cours à clore (saison close ou terminée avant {})",
+                self.world.names.get(nation.name),
+                self.world.meta.today
+            );
+        }
         let mut left = vec![n; self.world.nations.len()];
         let mut days = 0;
         while left.iter().any(|&l| l > 0) {
@@ -337,6 +354,24 @@ mod tests {
         assert!(sim.world().fixtures[late.index()].score.is_none());
         let rebuilt = Simulation::new(sim.world().clone());
         assert_eq!(rebuilt.agenda, sim.agenda);
+    }
+
+    #[test]
+    #[should_panic(expected = "aucune saison en cours")]
+    fn advancing_seasons_refuses_a_nation_without_an_open_season() {
+        let mut w = demo();
+        for s in &mut w.seasons {
+            s.closed = true;
+        }
+        Simulation::new(w).advance_seasons(1);
+    }
+
+    #[test]
+    #[should_panic(expected = "aucune saison en cours")]
+    fn advancing_seasons_refuses_a_season_already_over() {
+        let mut w = demo();
+        w.meta.today = w.seasons.iter().map(|s| s.end).max().unwrap().add_days(1);
+        Simulation::new(w).advance_seasons(1);
     }
 
     #[test]

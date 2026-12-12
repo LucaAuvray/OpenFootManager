@@ -63,8 +63,8 @@ crates/
   ofm-rules/   règles en TOML (calendriers, formats, classement, équilibrage), algorithmes purs
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
                simulé par agenda dérivé, résultats grossiers, prolongation des contrats, coupe,
-               supercoupe, clôture des championnats, match d'appui, barrages, fin de saison
-               (montées, descentes, saison suivante planifiée) (reste : marché, finances, IA)
+               supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
+               montées, descentes et saison suivante planifiée (reste : marché, finances, IA)
   ofm-match/   à venir : moteur de match headless → trace d'événements
 ```
 

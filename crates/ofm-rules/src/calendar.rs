@@ -85,11 +85,6 @@ impl fmt::Display for PlanError {
 
 impl std::error::Error for PlanError {}
 
-fn show(day: Date) -> String {
-    let (y, m, d) = day.ymd();
-    format!("{y:04}-{m:02}-{d:02}")
-}
-
 /// The first `weekday` on or after `day`.
 fn next(day: Date, weekday: Weekday) -> Date {
     day.add_days(i32::from((weekday.index() + 7 - day.weekday().index()) % 7))
@@ -135,13 +130,13 @@ pub fn plan_league(
         } else {
             continue;
         };
-        return Err(PlanError::Specials(format!("{} {problem}", show(s))));
+        return Err(PlanError::Specials(format!("{} {problem}", s)));
     }
     if let Some(w) = specials.windows(2).find(|w| near(w[0], w[1])) {
         return Err(PlanError::Specials(format!(
             "{} et {} : {} jour(s) d'écart, pour un repos minimum de {rest}",
-            show(w[0]),
-            show(w[1]),
+            w[0],
+            w[1],
             w[1].days() - w[0].days()
         )));
     }

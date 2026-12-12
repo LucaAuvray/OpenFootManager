@@ -83,8 +83,10 @@ mod tests {
     use std::collections::BTreeSet;
 
     use ofm_world::generate::PERSONS_PER_CLUB;
-    use ofm_world::{GenParams, NationId, Reason, TeamId, TeamKind, WorldSize};
+    use ofm_world::{CompetitionKind, GenParams, NationId, Reason, TeamId, TeamKind, WorldSize};
 
+    use crate::knockout::competition;
+    use crate::plan::editions;
     use crate::test_support::*;
     use crate::{Simulation, new_game};
 
@@ -122,6 +124,23 @@ mod tests {
         {
             if matches!(o.reason, Reason::Relegated { .. }) {
                 assert!(!after_top.contains(&o.team));
+            }
+        }
+        // swapping a play-off winner and loser keeps the division sizes: only this catches it
+        for playoff in editions(w, first, CompetitionKind::Playoff) {
+            let tier = usize::from(competition(w, playoff).tier); // 1-based, the upper division
+            let upper: BTreeSet<TeamId> = w.teams_in_edition(tiers_after[tier - 1]).collect();
+            let lower: BTreeSet<TeamId> = w.teams_in_edition(tiers_after[tier]).collect();
+            for o in w
+                .outcomes_of(playoff)
+                .iter()
+                .map(|o| &w.outcomes[o.index()])
+            {
+                let (won, home) = match o.reason {
+                    Reason::Won { .. } => (true, &upper),
+                    _ => (false, &lower),
+                };
+                assert!(home.contains(&o.team), "play-off {tier}, won = {won}");
             }
         }
         assert!(!w.fixtures_of(tiers_after[0]).is_empty());
