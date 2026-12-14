@@ -110,17 +110,20 @@ avec la première version publique.
 - **Version 2** (jalon 1a) : ajout des sections `RULE`, `SEAS`, `EDIT`, `ENTR`, `FIXT`, `OUTC` après
   `CONT`, et des champs `profile` et `calendar` dans `Nation`. `RULE` n'est pas une table : elle est
   bornée par sa taille décompressée (`MAX_RULE_BYTES`, 1 Mio) ; les cinq autres suivent le même
-  contrôle de budget que les autres tables.
+  contrôle de budget que les autres tables. Le champ `league` de `Team` est retiré : le championnat
+  d'une équipe se lit dans ses participations datées (`ENTR`). `CompetitionKind` gagne `Cup`,
+  `Supercup`, `Playoff` et `Decider` après `League`.
 - **Version 1** (jalon 0) : les dix premières sections.
 
 ## Invariants de la version 2
 
 Contrôlés par `World::validate()` avant la reconstruction des index (donc sans les lire) :
 
-- une rencontre ne porte un score que si sa date est antérieure à `meta.today` (prochain jour à
-  simuler) : `score.is_some() == (date < meta.today)` ;
+- une rencontre porte un score si et seulement si sa date est antérieure à `meta.today` (prochain
+  jour à simuler) : `score.is_some() == (date < meta.today)` ;
 - une rencontre a lieu pendant la saison de son édition, entre deux équipes inscrites à cette édition ;
 - une édition relie une compétition et une saison de la même nation.
 
-L'agenda des échéances n'est pas sauvegardé : il se reconstruit au chargement à partir de `today` et
-des rencontres non jouées, comme les index.
+L'agenda des échéances n'est pas sauvegardé : il se reconstruit au chargement, comme les index, à
+partir des tables et de `today` : rencontres non jouées, tirages de coupe en attente, fins de
+contrat à venir et fins des saisons non closes.

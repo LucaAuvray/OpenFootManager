@@ -244,12 +244,13 @@ création de la partie, pas en cours de saison.
 - **Dernier recours** (choisi par le profil) : un **match d'appui** sur terrain neutre quand la
   place est décisive (titre, montée, descente, barrage), sinon un tirage au sort ; ou le tirage au
   sort dans tous les cas. Le match d'appui est une édition à élimination directe d'un seul match,
-  créée à la volée et datée avant la fin de saison.
+  créée à la volée et datée avant la fin de saison. Il oppose deux équipes : une égalité parfaite
+  entre trois équipes ou plus se règle par tirage au sort, même sur une ligne décisive.
 - **Élimination directe** : appariement par tirage au sort ou par classement (barrages) ; match
-  unique ou aller-retour, au choix par tour ; résolution d'une égalité, au choix par tour :
-  prolongation puis tirs au but, tirs au but directs, ou qualification du mieux classé ; option
-  « l'équipe de division inférieure reçoit » ; option « le mieux classé reçoit » (barrages) ;
-  exempt tiré au sort si le nombre d'équipes d'un tour est impair.
+  unique ou aller-retour, au choix par tour ; résolution d'une égalité, au choix par compétition,
+  et par tour de barrage : prolongation puis tirs au but, tirs au but directs, ou qualification du
+  mieux classé ; option « l'équipe de division inférieure reçoit » ; option « le mieux classé
+  reçoit » (barrages) ; exempt tiré au sort si le nombre d'équipes d'un tour est impair.
 - **Coupe nationale** : chaque tour déclare les divisions qui y entrent et s'il se joue le week-end
   ou en semaine ; finale chaque année sur le même stade, le plus grand de la nation.
 - **Supercoupe** : le champion et le vainqueur de la coupe (celle du profil, §2) de la saison précédente ; si

@@ -1,5 +1,5 @@
 # Modèle de score grossier, calibré par simulation de masse (test calibration_targets_hold,
-# monde standard, graine 42, deux saisons) : buts par match, victoires à domicile, nuls, champion.
+# monde standard, graine 42, quatre saisons) : buts par match, victoires à domicile, nuls, champion.
 # Un niveau de force d'écart vaut une occasion sur une base de 14 (environ 7 %).
 base_chances = 14
 chances_per_level = 1

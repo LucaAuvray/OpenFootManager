@@ -251,8 +251,8 @@ Formats de base en place depuis le jalon 1a, assemblés par les profils de natio
 - **championnat** à N rencontres contre chaque adversaire (2 par défaut) ;
 - **élimination directe** : tirage au sort ou appariement par le classement, match unique ou
   aller-retour, égalité réglée au choix par compétition, et par tour de barrage (prolongation
-  puis tirs au but, tirs au but directs, ou qualification du mieux classé) ; la coupe nationale fait entrer chaque division à
-  son tour ;
+  puis tirs au but, tirs au but directs, ou qualification du mieux classé) ; la coupe nationale
+  fait entrer chaque division à son tour ;
 - **barrage** en **duel** entre deux divisions ou en **échelle** sur plusieurs tours, chaque tour
   déclarant les places du classement qui y entrent ;
 - **supercoupe** à deux clubs (champion, vainqueur de la coupe) ou à quatre (avec le dauphin et
@@ -269,7 +269,8 @@ buts, buts marqués, confrontations directes, victoires, victoires et buts à l'
 deux équipes consécutives à égalité de points, le classement dit quel critère les a séparées et
 les valeurs comparées. **Dernier recours**, au choix du profil : le tirage au sort, ou un match
 d'appui sur terrain neutre quand la place est décisive (titre, montée, descente, barrage) et le
-tirage au sort sinon.
+tirage au sort sinon. Le match d'appui oppose deux équipes : une égalité parfaite entre trois
+équipes ou plus se règle par tirage au sort, même sur une ligne décisive.
 
 ### 10.3 Montées, descentes et qualifications
 
