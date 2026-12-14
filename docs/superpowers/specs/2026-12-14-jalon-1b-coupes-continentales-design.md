@@ -240,16 +240,20 @@ la réalité.
 Les compétitions se planifient à l'ouverture, dans l'ordre C1, C2, C3 : le nombre de repêchés que
 C1 envoie à chaque tour de C2 et de C3 découle du plan de C1.
 
-Chaque voie (champions, ligue ou principale) doit envoyer en phase de ligue son quota de la liste
-d'accès (en C1 : 5 par la voie des champions, 2 par celle de la ligue). Le plan se calcule du
-dernier tour vers le premier, et se rééquilibre **comme l'instance réelle** quand les comptes ne
-tombent pas juste :
+Le plan compte, pour chaque tour et chaque voie (champions, ligue ou principale), combien de
+clubs jouent et combien montent sans jouer. Il part du bas : à chaque tour, tous les clubs
+présents jouent, et un nombre impair laisse le mieux classé monter sans jouer. Quand les comptes
+ne tombent pas juste, il se rééquilibre **comme l'instance réelle** :
 
-- un tour qui manque de clubs reçoit en **exemption** les mieux classés au coefficient du tour
-  inférieur (« le meilleur club monte ») ;
-- un tour qui en a trop renvoie les moins bien classés au tour inférieur, avec un tour préliminaire
-  avant Q1 si besoin ;
-- une voie qui ne peut pas fournir son quota cède ses places à l'autre voie.
+- s'il manque des clubs en phase de ligue (rangs vides, place de tenant libérée), des matchs du
+  tour le plus haut deviennent des **exemptions** : ses mieux classés au coefficient montent sans
+  jouer (« le meilleur club monte »), en commençant par la voie des champions, puis le tour
+  au-dessous si cela ne suffit pas ;
+- s'il y a trop de clubs (seulement dans un petit monde, quand la phase de ligue rétrécit), les
+  entrants directs les moins bien classés descendent au dernier tour de la voie principale.
+
+Avec au plus 55 nations, la liste d'accès réelle ne crée jamais de surplus quand la phase de ligue
+garde ses 36 places : un monde plus petit n'a que des manques.
 
 **Taille d'une compétition** : 36 clubs en phase de ligue quand le monde les fournit. Sinon, la
 phase de ligue réunit le plus grand multiple du nombre de chapeaux que les qualifiés atteignent,
@@ -423,7 +427,7 @@ Tests attendus, en plus du critère :
 
 - unitaires : attribution des places (vainqueur de coupe déjà qualifié, tenant qualifié par son
   championnat, place de performance, cascade de places) ; plan des tours avec rangs vides
-  (exemptions, tour préliminaire, cession de quota) ; tirage de la phase de ligue (contraintes
+  (exemptions, nombre impair, descente des entrants directs dans un petit monde) ; tirage de la phase de ligue (contraintes
   vérifiées sur de nombreuses graines, aboutit toujours) ; journées (une fois par journée, pas
   trois matchs de suite au même endroit, villes) ; critères de classement ; tableau final (paires,
   moitiés, retour chez le mieux placé) ; barèmes de coefficient sur des cas calculés à la main ;
@@ -509,7 +513,7 @@ désigne les perdants d'un tour d'une compétition supérieure.
 
 | Tour | Voie des champions | Voie de la ligue |
 |---|---|---|
-| Q1 (32) | 32 champions des rangs 23 à 55 | — |
+| Q1 (32) | champions des rangs 23 à 54 | — |
 | Q2 (24 + 6) | 8 champions des rangs 15 à 22, 16 vainqueurs de Q1 | 6 deuxièmes des rangs 10 à 15 |
 | Q3 (12 + 8) | 12 vainqueurs de Q2 | 3 deuxièmes des rangs 7 à 9, le 3e du rang 6, le 4e du rang 5, 3 vainqueurs de Q2 |
 | Barrage (10 + 4) | 4 champions des rangs 11 à 14, 6 vainqueurs de Q3 | 4 vainqueurs de Q3 |
@@ -530,7 +534,7 @@ désigne les perdants d'un tour d'une compétition supérieure.
 
 | Tour | Entrants |
 |---|---|
-| Q1 (58) | vainqueurs de coupe des rangs 39 à 55, deuxièmes des rangs 34 à 55, troisièmes des rangs 30 à 50 |
+| Q1 (58) | vainqueurs de coupe des rangs 39 à 55, deuxièmes des rangs 34 à 54, troisièmes des rangs 30 à 49 |
 | Q2 champions (16) | 16 repêchés de Q1 de C1 |
 | Q2 principale (88) | vainqueurs de coupe des rangs 34 à 38, deuxièmes des rangs 16 à 33, troisièmes des rangs 13 à 29, quatrièmes des rangs 7 à 15, le 5e du rang 6, 29 vainqueurs de Q1, 9 repêchés de Q1 de C2 |
 | Q3 champions (8) | 8 vainqueurs de Q2 champions |
@@ -539,5 +543,10 @@ désigne les perdants d'un tour d'une compétition supérieure.
 | Barrage principale (38) | sixièmes des rangs 1 à 5, 26 vainqueurs de Q3 principale, 7 repêchés de Q3 de C2 (principale) |
 | Phase de ligue (36) | 5 vainqueurs du barrage champions, 19 de la principale, 12 repêchés du barrage de C2 |
 
-Les nombres réels comptent des exceptions propres à l'Europe (une nation sans championnat, une
-nation suspendue) ; notre monde n'en a pas, et le rééquilibrage du §5.7 absorbe l'écart.
+Les nombres réels comptent une exception propre à l'Europe : une nation sans championnat, qui n'a
+que sa place de coupe. Notre monde n'a que des nations avec championnat ; pour garder les totaux
+réels exacts (32 champions en Q1 de C1, 58 clubs en Q1 de C3, tous les tours pairs), **le rang 55
+joue ce rôle** : seule sa coupe le qualifie, et les troisièmes de C3 s'arrêtent au rang 49 (choix
+du constructeur). Avec ces totaux, un monde de 55 nations remplit exactement les trois phases de
+ligue, et un monde plus petit ne peut qu'en manquer (chaque tour est croissant en son nombre
+d'engagés) : le rééquilibrage du §5.7 ne fait alors que des exemptions.
