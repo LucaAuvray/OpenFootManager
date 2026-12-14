@@ -104,9 +104,6 @@ pub struct CalendarModel {
     /// League rounds on fixed dates, whatever the weekday.
     #[serde(default)]
     pub holiday_rounds: Vec<DateRule>,
-    /// Midweeks reserved for continental competitions.
-    #[serde(default)]
-    pub continental_weeks: Vec<Interval>,
     pub cup_dates: Vec<DateRule>,
     pub supercup: SupercupDates,
     pub decider_date: DateRule,
@@ -435,7 +432,6 @@ impl CalendarModel {
         check_rules("cup_dates", &self.cup_dates)?;
         check_rules("playoff_dates", &self.playoff_dates)?;
         check_intervals("breaks", &self.breaks)?;
-        check_intervals("continental_weeks", &self.continental_weeks)?;
         ensure(
             self.season_start.year == 0,
             "season_start",

@@ -532,10 +532,13 @@ fn all_legs(conf: &Confederation, year: i32) -> Vec<LegDays> {
     out
 }
 
-/// Weeks the continental season starting in `year` reserves, sorted and merged.
+/// Weeks the continental season starting in `year` reserves in national calendars, sorted and
+/// merged. Finals and the supercup, single matches between two clubs, reserve nothing: a national
+/// match of a finalist moves instead.
 pub fn continental_weeks(conf: &Confederation, year: i32) -> Vec<(Date, Date)> {
     let mut ranges: Vec<(Date, Date)> = all_legs(conf, year)
         .iter()
+        .filter(|(_, stage, _)| stage.is_some_and(|s| s != Stage::Final))
         .map(|(_, _, days)| week_range(days))
         .collect();
     ranges.sort();
@@ -779,7 +782,11 @@ mod tests {
         let weeks = continental_weeks(&conf, 2026);
         assert!(weeks.contains(&(d(2026, 9, 8), d(2026, 9, 10))));
         assert!(weeks.contains(&(d(2026, 10, 13), d(2026, 10, 15))));
-        assert!(weeks.contains(&(d(2027, 6, 5), d(2027, 6, 5))));
+        assert!(
+            weeks
+                .iter()
+                .all(|&(a, b)| b < d(2027, 5, 25) || a > d(2027, 6, 5))
+        );
     }
 
     #[test]

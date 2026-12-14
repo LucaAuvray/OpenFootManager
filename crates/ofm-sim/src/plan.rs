@@ -4,12 +4,24 @@
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{
     LastResort, RuleSet, SeasonDates, SupercupFormat, SupercupTiming, assign_days, check_nation,
-    cup_shape, plan_league, pyramid_sizes, round_robin, season_dates,
+    continental_weeks, cup_shape, plan_league, pyramid_sizes, round_robin, season_dates,
 };
 use ofm_world::{CompetitionKind, EditionId, Fixture, Outcome, Reason, SeasonId, TeamId, World};
 
 use crate::knockout::{self, DRAW_LEAD_DAYS};
 use crate::{Due, Simulation};
+
+/// The continental weeks (`continental_weeks`) that meet a national season from `start` to
+/// `end`; none without continental rules.
+pub fn national_continental_weeks(rules: &RuleSet, start: Date, end: Date) -> Vec<(Date, Date)> {
+    let Some(conf) = &rules.continental else {
+        return Vec::new();
+    };
+    (start.ymd().0 - 1..=end.ymd().0)
+        .flat_map(|year| continental_weeks(conf, year))
+        .filter(|&(a, b)| b >= start && a <= end)
+        .collect()
+}
 
 /// The dates division `tier` (0 = top) of a season keeps free of league rounds.
 pub(crate) fn specials(world: &World, season: SeasonId, tier: usize) -> Vec<Date> {
@@ -98,6 +110,7 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
     let (profile, calendar) = (usize::from(nation.profile), usize::from(nation.calendar));
     let year = s.start.ymd().0;
     let legs = w.rules.profiles[profile].legs();
+    let weeks = national_continental_weeks(&w.rules, s.start, s.end);
     for (tier, edition) in leagues(w, season).into_iter().enumerate() {
         let w = &sim.world;
         let mut teams: Vec<TeamId> = w.teams_in_edition(edition).collect();
@@ -120,6 +133,7 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
             year,
             league_rounds(teams.len(), legs),
             &specials(w, season, tier),
+            &weeks,
         )
         .expect("league dates: feasibility is checked when the game is created");
         let key = (u64::from(season.0) << 8) | tier as u64;
@@ -254,7 +268,8 @@ pub fn check_feasibility(
         for (tier, &teams) in sizes.iter().enumerate().filter(|&(_, &n)| n >= 2) {
             let days = reserved(rules, profile, &dates, &sizes, tier);
             let rounds = league_rounds(teams as usize, p.legs());
-            if let Err(e) = plan_league(model, &rules.defaults, year, rounds, &days) {
+            let weeks = national_continental_weeks(rules, dates.start, dates.end);
+            if let Err(e) = plan_league(model, &rules.defaults, year, rounds, &days, &weeks) {
                 return fail(format!("division {}, {e}", tier + 1));
             }
         }

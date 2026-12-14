@@ -6,27 +6,20 @@ league_end = { year = 1, month = 5, day = 12, weekday = "sat", align = "nearest"
 weekend = [{ day = "sat", weight = 7 }, { day = "sun", weight = 3 }]
 midweek = "wed"
 holiday_rounds = [{ month = 12, day = 26 }, { month = 12, day = 29 }, { year = 1, month = 1, day = 1 }]
-continental_weeks = [
-  { start = { month = 9, day = 8, weekday = "tue" }, days = 3 },
-  { start = { month = 10, day = 20, weekday = "tue" }, days = 3 },
-  { start = { month = 11, day = 24, weekday = "tue" }, days = 3 },
-  { start = { year = 1, month = 2, day = 16, weekday = "tue" }, days = 3 },
-  { start = { year = 1, month = 3, day = 9, weekday = "tue" }, days = 3 },
-  { start = { year = 1, month = 4, day = 13, weekday = "tue" }, days = 3 },
-]
-# Ancres espacées d'au moins 14 jours : deux tours consécutifs restent à 8 jours ou plus chaque année.
-# Aucune ancre ne peut tomber dans une fenêtre internationale ni dans une semaine continentale, quelle que soit l'année.
+# Deux tours consécutifs restent à 8 jours ou plus chaque année. Les mercredis tombent dans les semaines que
+# les compétitions continentales (data/continental/) laissent libres chaque année : celle d'avant leur phase
+# de ligue, celles qui suivent une pause internationale, celle entre deux journées. Août n'en a pas : samedi.
 cup_dates = [
-  { month = 8, day = 19, weekday = "wed" },
-  { month = 9, day = 2, weekday = "wed" },
-  { month = 10, day = 7, weekday = "wed" },
-  { month = 10, day = 28, weekday = "wed" },
-  { month = 11, day = 18, weekday = "wed" },
+  { month = 8, day = 15, weekday = "sat" },
+  { month = 8, day = 27, weekday = "wed" },
+  { month = 10, day = 1, weekday = "wed" },
+  { month = 10, day = 22, weekday = "wed" },
+  { month = 11, day = 12, weekday = "wed" },
   { month = 12, day = 12, weekday = "sat" },
   { year = 1, month = 1, day = 16, weekday = "sat" },
   { year = 1, month = 2, day = 3, weekday = "wed" },
-  { year = 1, month = 3, day = 3, weekday = "wed" },
-  { year = 1, month = 4, day = 7, weekday = "wed" },
+  { year = 1, month = 2, day = 25, weekday = "wed" },
+  { year = 1, month = 3, day = 25, weekday = "wed" },
   { year = 1, month = 5, day = 5, weekday = "sat", align = "nearest" },
 ]
 supercup = { opening = { month = 8, day = 1, weekday = "sat" }, midseason = { year = 1, month = 1, day = 6, weekday = "wed" } }

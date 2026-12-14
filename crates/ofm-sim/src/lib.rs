@@ -16,7 +16,7 @@ use ofm_world::generate::clubs_per_nation;
 use ofm_world::{ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId, World, generate};
 
 pub use league::league_ranking;
-pub use plan::check_feasibility;
+pub use plan::{check_feasibility, national_continental_weeks};
 use result::play_fixture;
 pub use result::team_strength;
 

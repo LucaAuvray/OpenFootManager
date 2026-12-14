@@ -98,13 +98,15 @@ fn spread<T: Clone>(items: &[T], n: usize) -> Vec<T> {
 }
 
 /// The league rounds of a season, sorted by first day. `specials` are the dates already taken
-/// by the cup, the supercup, the decider and the play-offs.
+/// by the cup, the supercup, the decider and the play-offs. `continental` are the weeks the continental
+/// competitions reserve: no midweek round and no special date inside.
 pub fn plan_league(
     model: &CalendarModel,
     defaults: &Defaults,
     year: i32,
     rounds: usize,
     specials: &[Date],
+    continental: &[(Date, Date)],
 ) -> Result<Vec<RoundSlot>, PlanError> {
     let dates = season_dates(model, year);
     let rest = i32::from(defaults.min_rest_days);
@@ -112,11 +114,6 @@ pub fn plan_league(
     let inside =
         |ranges: &[(Date, Date)], day: Date| ranges.iter().any(|&(a, b)| a <= day && day <= b);
     let blocked = blocked_ranges(model, defaults, year);
-    let continental: Vec<(Date, Date)> = model
-        .continental_weeks
-        .iter()
-        .map(|w| w.resolve(year))
-        .collect();
 
     let mut specials = specials.to_vec();
     specials.sort_unstable();
@@ -125,7 +122,7 @@ pub fn plan_league(
             "hors de la saison"
         } else if inside(&blocked, s) {
             "dans une période bloquée"
-        } else if inside(&continental, s) {
+        } else if inside(continental, s) {
             "dans une semaine continentale"
         } else {
             continue;
@@ -193,7 +190,7 @@ pub fn plan_league(
         while e <= dates.league_end {
             // Refused when it would leave a weekend round without a day.
             if open(e)
-                && !inside(&continental, e)
+                && !inside(continental, e)
                 && blocks
                     .iter()
                     .all(|b| b.iter().any(|&(day, _)| !near(day, e)))
@@ -271,12 +268,12 @@ mod tests {
         assert_eq!((s.start, s.end), (d(2026, 7, 1), d(2027, 6, 30)));
         assert_eq!(
             (s.league_start, s.league_end),
-            (d(2026, 8, 8), d(2027, 5, 8))
+            (d(2026, 8, 1), d(2027, 5, 8))
         );
         assert_eq!(*s.cup.last().unwrap(), d(2027, 5, 1));
         assert_eq!(
             (s.supercup_opening, s.decider),
-            (d(2026, 8, 1), d(2027, 5, 15))
+            (d(2026, 7, 25), d(2027, 5, 15))
         );
         assert_eq!(
             s.playoffs,
@@ -316,7 +313,7 @@ mod tests {
                 .collect();
             let blocked = blocked_ranges(m, &rules.defaults, 2026);
             for rounds in [22, 30, 34, 38] {
-                let slots = plan_league(m, &rules.defaults, 2026, rounds, &specials).unwrap();
+                let slots = plan_league(m, &rules.defaults, 2026, rounds, &specials, &[]).unwrap();
                 assert_eq!(slots.len(), rounds, "{} {rounds}", m.name);
                 for w in slots.windows(2) {
                     let gap = w[1].days[0].0.days() - w[0].days.last().unwrap().0.days();
@@ -342,6 +339,7 @@ mod tests {
             2026,
             22,
             &[],
+            &[],
         )
         .unwrap();
         let weekend = [Weekday::Fri, Weekday::Sat, Weekday::Sun];
@@ -361,6 +359,7 @@ mod tests {
             2026,
             38,
             &[],
+            &[],
         )
         .unwrap();
         let days: Vec<Date> = slots
@@ -377,19 +376,65 @@ mod tests {
     fn impossible_requests_are_errors() {
         let m = model("calendar-year");
         assert!(matches!(
-            plan_league(&m, &shipped().defaults, 2026, 120, &[]),
+            plan_league(&m, &shipped().defaults, 2026, 120, &[], &[]),
             Err(PlanError::NotEnoughDates { needed: 120, .. })
         ));
         let too_close = [d(2026, 5, 6), d(2026, 5, 7)];
         assert!(matches!(
-            plan_league(&m, &shipped().defaults, 2026, 10, &too_close),
+            plan_league(&m, &shipped().defaults, 2026, 10, &too_close, &[]),
             Err(PlanError::Specials(_))
         ));
         let continental = [d(2026, 7, 8)]; // mercredi d'une semaine continentale
         assert!(matches!(
-            plan_league(&m, &shipped().defaults, 2026, 10, &continental),
+            plan_league(
+                &m,
+                &shipped().defaults,
+                2026,
+                10,
+                &continental,
+                &[(d(2026, 7, 7), d(2026, 7, 9))]
+            ),
             Err(PlanError::Specials(_))
         ));
+    }
+
+    #[test]
+    fn midweek_rounds_avoid_continental_weeks() {
+        let (rules, m) = (shipped(), model("autumn-spring-break"));
+        let free = plan_league(&m, &rules.defaults, 2026, 38, &[], &[]).unwrap();
+        let evening = free
+            .iter()
+            .flat_map(|s| &s.days)
+            .map(|&(day, _)| day)
+            .find(|day| day.weekday() == m.midweek)
+            .expect("38 rounds need an evening");
+        let week = (evening.add_days(-1), evening.add_days(1));
+        let slots = plan_league(&m, &rules.defaults, 2026, 38, &[], &[week]).unwrap();
+        assert!(
+            slots
+                .iter()
+                .flat_map(|s| &s.days)
+                .all(|&(day, _)| day < week.0 || day > week.1)
+        );
+    }
+
+    #[test]
+    fn special_date_in_a_continental_week_is_refused() {
+        let week = (d(2026, 9, 15), d(2026, 9, 17));
+        let m = model("autumn-spring-break");
+        let err = plan_league(
+            &m,
+            &shipped().defaults,
+            2026,
+            38,
+            &[d(2026, 9, 16)],
+            &[week],
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err, PlanError::Specials(p) if p.contains("semaine continentale")),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -397,22 +442,22 @@ mod tests {
         let rules = shipped();
         let m = model("autumn-spring-break");
         // The league opens on a Saturday: its weekend keeps Saturday and Sunday.
-        let slots = plan_league(&m, &rules.defaults, 2026, 22, &[]).unwrap();
-        assert_eq!(slots[0].days, [(d(2026, 8, 8), 5), (d(2026, 8, 9), 4)]);
+        let slots = plan_league(&m, &rules.defaults, 2026, 22, &[], &[]).unwrap();
+        assert_eq!(slots[0].days, [(d(2026, 8, 1), 5), (d(2026, 8, 2), 4)]);
         // A Monday special leaves its weekend only Friday: the Wednesday before stays unused,
         // even when every usable evening is taken.
         let special = [d(2026, 10, 19)];
         let Err(PlanError::NotEnoughDates { available, .. }) =
-            plan_league(&m, &rules.defaults, 2026, 200, &special)
+            plan_league(&m, &rules.defaults, 2026, 200, &special, &[])
         else {
             panic!("200 journées ne tiennent pas");
         };
-        let slots = plan_league(&m, &rules.defaults, 2026, available, &special).unwrap();
+        let slots = plan_league(&m, &rules.defaults, 2026, available, &special, &[]).unwrap();
         let days: Vec<Date> = slots.iter().flat_map(|s| &s.days).map(|s| s.0).collect();
         assert!(days.contains(&d(2026, 10, 16)) && !days.contains(&d(2026, 10, 14)));
         let festive = model("autumn-spring-festive");
         assert_eq!(
-            plan_league(&festive, &rules.defaults, 2026, 2, &[])
+            plan_league(&festive, &rules.defaults, 2026, 2, &[], &[])
                 .unwrap()
                 .len(),
             2
