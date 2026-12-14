@@ -352,8 +352,14 @@ d'un même club restent à 3 jours ou plus.
 **Calendriers nationaux** : le champ `continental_weeks` des modèles disparaît. Chaque calendrier
 national bloque pour ses matchs en semaine (soirées de championnat, tours de coupe en semaine) les
 semaines continentales, du mardi au jeudi, de toutes les saisons continentales qui recouvrent sa
-saison. Les dates de coupe nationale du 1a sont réancrées hors de ces semaines. Le contrôle de
-faisabilité à la création de la partie couvre ces nouvelles contraintes.
+saison. Les finales et la supercoupe continentale, matchs uniques entre deux clubs, ne réservent
+pas leur semaine : le match national d'un finaliste est décalé (voir **Repos**). Les dates de
+coupe nationale du 1a sont réancrées dans les semaines que la confédération laisse libres chaque
+année (celle qui précède les phases de ligue, celles qui suivent une pause internationale, celle
+qui sépare deux journées) ; juillet et août n'en ont aucune, d'où des tours le samedi. Pour loger
+38 journées, le championnat sur l'année civile va de fin février à fin novembre, et celui avec
+trêve d'hiver commence le 1er août. Le contrôle de faisabilité à la création de la partie couvre
+ces nouvelles contraintes.
 
 **Repos** : à chaque création d'une rencontre (tirage continental ou national, journée de
 championnat), si un club se retrouve à moins de 3 jours d'un autre de ses matchs, la rencontre
