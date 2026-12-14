@@ -113,6 +113,8 @@ avec la première version publique.
   contrôle de budget que les autres tables. Le champ `league` de `Team` est retiré : le championnat
   d'une équipe se lit dans ses participations datées (`ENTR`). `CompetitionKind` gagne `Cup`,
   `Supercup`, `Playoff` et `Decider` après `League`.
+- **Version 3** : le modèle de score (`Balance`, dans `RULE`) gagne `lead_chances_cap` après
+  `chances_per_level`.
 - **Version 1** (jalon 0) : les dix premières sections.
 
 ## Invariants de la version 2

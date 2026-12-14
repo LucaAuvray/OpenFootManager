@@ -223,8 +223,11 @@ pub struct NationProfile {
 pub struct Balance {
     /// Chances of each team in regulation time.
     pub base_chances: u16,
-    /// Extra chances per level of strength over the opponent, prorated by tenths of a level.
+    /// Extra chances per level of strength over the opponent, prorated by tenths of a level, for
+    /// a small lead; the gain flattens as the lead grows.
     pub chances_per_level: u16,
+    /// Ceiling the extra chances of the stronger team approach, however large its lead.
+    pub lead_chances_cap: u16,
     /// Extra chances of the home team, off neutral ground.
     pub home_chances: u16,
     /// Odds, per thousand, that a chance becomes a goal.

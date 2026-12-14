@@ -15,7 +15,7 @@ use crate::names::Names;
 use crate::world::{IntegrityError, World};
 
 pub const MAGIC: [u8; 8] = *b"OFMSAVE\0";
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 /// Largest uncompressed section accepted on load: a forged size never triggers a huge allocation.
 pub const MAX_SECTION_BYTES: usize = 1 << 30;
 /// Largest uncompressed `RULE` section: a rule set is a tree of `Vec` and `String`, whose memory
@@ -339,13 +339,11 @@ mod tests {
     #[test]
     fn rejects_newer_version() {
         let mut b = to_bytes(&demo());
-        b[8..12].copy_from_slice(&3u32.to_le_bytes());
+        let newer = FORMAT_VERSION + 1;
+        b[8..12].copy_from_slice(&newer.to_le_bytes());
         assert!(matches!(
             from_bytes(&b),
-            Err(SaveError::UnsupportedVersion {
-                found: 3,
-                supported: 2
-            })
+            Err(SaveError::UnsupportedVersion { found, supported: FORMAT_VERSION }) if found == newer
         ));
     }
 

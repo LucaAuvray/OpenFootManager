@@ -28,13 +28,24 @@ pub fn team_strength(world: &World, team: TeamId, on: Date) -> u8 {
     ((keeper + outfield.iter().sum::<u32>()) * 10 / 11) as u8
 }
 
+/// Extra chances for a lead of `lead_tenths`: `chances_per_level` per level for a small lead,
+/// flattening towards `lead_chances_cap` so that an underdog from far below keeps a real chance.
+fn lead_chances(lead_tenths: u8, b: &Balance) -> u32 {
+    let (per_level, cap) = (
+        u64::from(b.chances_per_level),
+        u64::from(b.lead_chances_cap),
+    );
+    let slope = per_level * u64::from(lead_tenths);
+    // at most `cap`, so the conversion cannot truncate
+    (cap * slope).checked_div(slope + 10 * cap).unwrap_or(0) as u32
+}
+
 /// Goals of both sides, strengths in tenths of a level, when each team gets `percent`% of its
 /// chances.
 fn play(home: u8, away: u8, neutral: bool, percent: u32, b: &Balance, rng: &mut Rng) -> (u8, u8) {
     let chances = |own: u8, other: u8, bonus: u16| {
-        let lead_tenths = u32::from(own.saturating_sub(other));
         let n = u32::from(b.base_chances)
-            + u32::from(b.chances_per_level) * lead_tenths / 10
+            + lead_chances(own.saturating_sub(other), b)
             + u32::from(bonus);
         n * percent / 100
     };
@@ -156,7 +167,7 @@ mod tests {
     #[test]
     fn a_gap_under_one_level_counts_on_neutral_ground() {
         let mut b = rules().balance;
-        b.chances_per_level = 10; // 0.9 level is worth 9 chances, none if the gap were floored
+        b.chances_per_level = 10; // 0.9 level is worth 7 chances, none if the gap were floored
         let (mut strong, mut weak) = (0u32, 0u32);
         for s in 0..10_000 {
             let (h, a) = regulation(109, 100, true, &b, &mut Rng::from_seed(s));
@@ -164,6 +175,57 @@ mod tests {
             weak += u32::from(a);
         }
         assert!(strong > weak * 6 / 5, "{strong} / {weak}");
+    }
+
+    #[test]
+    fn the_lead_bonus_flattens_under_its_cap() {
+        let mut b = rules().balance;
+        let gain = [0, 20, 40, 60, 190].map(|lead| lead_chances(lead, &b));
+        assert_eq!(gain[0], 0);
+        assert!(gain[1] > gain[2] - gain[1] && gain[2] - gain[1] > gain[3] - gain[2]);
+        assert!(gain[4] < u32::from(b.lead_chances_cap), "{gain:?}");
+        b.lead_chances_cap = 0;
+        assert_eq!(lead_chances(190, &b), 0);
+        b.chances_per_level = 0;
+        assert_eq!(lead_chances(0, &b), 0);
+    }
+
+    /// Share, in thousandths, of one-leg ties the weaker side wins (extra time, then penalties),
+    /// at home one time in two.
+    fn underdog_permille(strong: u8, weak: u8, b: &Balance) -> u32 {
+        let mut through = 0;
+        for s in 0..10_000u64 {
+            let rng = &mut Rng::from_seed(s);
+            let weak_home = s % 2 == 0;
+            let (home, away) = if weak_home {
+                (weak, strong)
+            } else {
+                (strong, weak)
+            };
+            let (mut h, mut a) = regulation(home, away, false, b, rng);
+            if h == a {
+                let (x, y) = extra_time(home, away, false, b, rng);
+                (h, a) = (h + x, a + y);
+            }
+            if h == a {
+                (h, a) = penalties(b, rng);
+            }
+            through += u32::from((h > a) == weak_home);
+        }
+        through / 10
+    }
+
+    #[test]
+    fn underdogs_go_through_cup_ties_as_often_as_targeted() {
+        // standard world: division averages sit about two levels apart (bases 14, 12, 10, 8)
+        let b = rules().balance;
+        let one = underdog_permille(140, 120, &b);
+        let three = underdog_permille(140, 80, &b);
+        assert!((180..=300).contains(&one), "one division below: {one} ‰");
+        assert!(
+            (70..=150).contains(&three),
+            "three divisions below: {three} ‰"
+        );
     }
 
     #[test]

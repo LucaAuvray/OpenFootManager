@@ -82,12 +82,12 @@ const U19_GAP: i32 = 5;
 
 /// The club's level in tenths: its division's base, moved by its reputation rank.
 fn club_level_tenths(ctx: &ClubContext) -> i32 {
-    let base = 14 - (ctx.tier * 8 / ctx.tiers) as i32;
+    // in tenths, so that a deep pyramid still drops at every division
+    let base = 140 - (ctx.tier * 80 / ctx.tiers) as i32;
     let (rank, last) = (ctx.rank as i32, ctx.clubs as i32 - 1);
-    base * 10
-        + (CLUB_SPREAD_TENTHS * (last - 2 * rank))
-            .checked_div(last)
-            .unwrap_or(0)
+    base + (CLUB_SPREAD_TENTHS * (last - 2 * rank))
+        .checked_div(last)
+        .unwrap_or(0)
 }
 
 /// Senior squad, under-19 squad and staff of one club, each with a contract.
@@ -305,6 +305,10 @@ mod tests {
         assert_eq!(level(0, 4, 0, 20), 140 + SPREAD);
         assert_eq!(level(0, 4, 19, 20), 140 - SPREAD);
         assert_eq!(level(1, 4, 0, 1), 120, "un club seul reste à la base");
+        for tiers in [9, 10] {
+            let bases: Vec<i32> = (0..tiers).map(|tier| level(tier, tiers, 0, 1)).collect();
+            assert!(bases.windows(2).all(|p| p[0] > p[1]), "{bases:?}");
+        }
         let levels: Vec<i32> = (0..18).map(|rank| level(2, 4, rank, 18)).collect();
         assert!(levels.windows(2).all(|p| p[0] >= p[1]), "{levels:?}");
         for (rank, l) in levels.iter().enumerate() {

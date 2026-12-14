@@ -277,8 +277,8 @@ création de la partie, pas en cours de saison.
 - **Force d'une équipe** : moyenne du niveau (`Person::level`) du meilleur onze de l'effectif sous
   contrat à la date du match (le meilleur gardien et les dix meilleurs joueurs de champ, un poste
   vide compté au niveau 1), en **dixièmes de niveau** : un entier en virgule fixe ×10, de 10 à 200.
-- **Niveau des clubs générés** : chaque division a un niveau de base, 14 − rang × 8 / nombre de
-  divisions (division entière, rang 0 pour l'élite). Chaque club s'en écarte selon son rang de
+- **Niveau des clubs générés** : chaque division a un niveau de base, compté en dixièmes,
+  140 − rang × 80 / nombre de divisions (division entière, rang 0 pour l'élite). Chaque club s'en écarte selon son rang de
   réputation dans sa division : 1,2 niveau au-dessus pour le plus réputé, autant en dessous pour
   le moins réputé, les autres régulièrement répartis entre les deux. Chaque joueur reçoit une
   qualité personnelle, appliquée à tous ses attributs, tirée jusqu'à 1,5 niveau de part et
@@ -289,11 +289,13 @@ création de la partie, pas en cours de saison.
     voisines se chevauchent un peu, les meilleurs effectifs d'une division valent les derniers de
     celle du dessus.
   - Ailleurs, l'écart suit la pyramide : le monde démo (deux divisions, bases 14 et 10) ne se
-    chevauche pas ; le monde complet (9 ou 10 divisions) a une base plate en haut (la division 2
-    a la base de l'élite, 14), puis perd environ un niveau par division.
+    chevauche pas ; le monde complet (9 ou 10 divisions) perd 0,8 à 0,9 niveau à chaque division
+    (bases 14 ; 13,2 ; 12,4… pour dix divisions).
 - **Score** : chaque équipe reçoit un nombre d'occasions de base, plus l'avantage du terrain pour
-  l'équipe qui reçoit ; la plus forte reçoit en plus un nombre d'occasions par niveau d'écart,
-  compté au dixième (écart en dixièmes × occasions par niveau / 10, division entière). Chaque
+  l'équipe qui reçoit ; la plus forte reçoit en plus des occasions selon l'écart, compté au
+  dixième : un nombre d'occasions par niveau pour un petit écart, puis un gain qui s'aplatit vers
+  un plafond, pour qu'un club de bien plus bas garde une vraie chance en coupe (avec p = écart en
+  dixièmes × occasions par niveau : plafond × p / (p + 10 × plafond), division entière). Chaque
   occasion devient un but avec une probabilité exprimée en millièmes. Calcul en entiers, flux RNG
   dédié aux résultats, graine dérivée de la rencontre.
 - **Prolongation** : une fraction des occasions. **Tirs au but** : séries alternées, puis mort
@@ -301,7 +303,10 @@ création de la partie, pas en cours de saison.
 - Toutes les valeurs du score dans le fichier d'équilibrage. Cibles de calibrage (les nôtres,
   vérifiées par simulation de masse) : 2,3 à 3,0 buts par match en moyenne ; victoires à domicile
   entre 40 et 50 % ; nuls entre 22 et 30 % ; le champion de l'élite figure parmi les quatre
-  effectifs les plus forts dans au moins 70 % des saisons, sans que ce soit systématique.
+  effectifs les plus forts dans au moins 70 % des saisons, sans que ce soit systématique. En
+  coupe, sur un match sec avec prolongation et tirs au but, une équipe de niveau moyen passe
+  contre la moyenne d'une division au-dessus (2 niveaux d'écart) dans 18 à 30 % des cas, contre
+  celle de trois divisions au-dessus (6 niveaux) dans 7 à 15 %.
 
 ### 5.8 Fin de saison et enchaînement
 
