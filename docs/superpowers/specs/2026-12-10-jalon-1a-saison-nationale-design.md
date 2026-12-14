@@ -277,15 +277,20 @@ création de la partie, pas en cours de saison.
 - **Force d'une équipe** : moyenne du niveau (`Person::level`) du meilleur onze de l'effectif sous
   contrat à la date du match (le meilleur gardien et les dix meilleurs joueurs de champ, un poste
   vide compté au niveau 1), en **dixièmes de niveau** : un entier en virgule fixe ×10, de 10 à 200.
-- **Niveau des clubs générés** : chaque division a un niveau de base, qui baisse de l'élite vers
-  le bas de la pyramide. Chaque club s'en écarte selon son rang de réputation dans sa division :
-  1,2 niveau au-dessus pour le plus réputé, autant en dessous pour le moins réputé, les autres
-  régulièrement répartis entre les deux. Chaque joueur reçoit une qualité personnelle, appliquée à
-  tous ses attributs, tirée jusqu'à 1,5 niveau de part et d'autre du niveau de son club, puis
-  chaque attribut garde un petit bruit propre. Les moins de 19 ans suivent leur club, cinq niveaux
-  plus bas. Deux divisions voisines se chevauchent un peu : les meilleurs effectifs d'une division
-  valent les derniers de celle du dessus. Salaires et réputation des joueurs suivent leur niveau.
-  Ces valeurs du générateur restent des constantes nommées dans son code.
+- **Niveau des clubs générés** : chaque division a un niveau de base, 14 − rang × 8 / nombre de
+  divisions (division entière, rang 0 pour l'élite). Chaque club s'en écarte selon son rang de
+  réputation dans sa division : 1,2 niveau au-dessus pour le plus réputé, autant en dessous pour
+  le moins réputé, les autres régulièrement répartis entre les deux. Chaque joueur reçoit une
+  qualité personnelle, appliquée à tous ses attributs, tirée jusqu'à 1,5 niveau de part et
+  d'autre du niveau de son club, puis chaque attribut garde un petit bruit propre. Les moins de
+  19 ans suivent leur club, cinq niveaux plus bas. Salaires et réputation des joueurs suivent leur
+  niveau. Ces valeurs du générateur restent des constantes nommées dans son code.
+  - Pyramide à quatre divisions (le monde standard) : bases 14, 12, 10 et 8 ; deux divisions
+    voisines se chevauchent un peu, les meilleurs effectifs d'une division valent les derniers de
+    celle du dessus.
+  - Ailleurs, l'écart suit la pyramide : le monde démo (deux divisions, bases 14 et 10) ne se
+    chevauche pas ; le monde complet (9 ou 10 divisions) a une base plate en haut (la division 2
+    a la base de l'élite, 14), puis perd environ un niveau par division.
 - **Score** : chaque équipe reçoit un nombre d'occasions de base, plus l'avantage du terrain pour
   l'équipe qui reçoit ; la plus forte reçoit en plus un nombre d'occasions par niveau d'écart,
   compté au dixième (écart en dixièmes × occasions par niveau / 10, division entière). Chaque
@@ -293,10 +298,10 @@ création de la partie, pas en cours de saison.
   dédié aux résultats, graine dérivée de la rencontre.
 - **Prolongation** : une fraction des occasions. **Tirs au but** : séries alternées, puis mort
   subite.
-- Toutes les valeurs du score dans le fichier d'équilibrage. Cibles de calibrage (les nôtres, vérifiées par
-  simulation de masse) : 2,3 à 3,0 buts par match en moyenne ; victoires à domicile entre 40 et
-  50 % ; nuls entre 22 et 30 % ; le champion de l'élite figure parmi les quatre effectifs les plus
-  forts dans au moins 70 % des saisons, sans que ce soit systématique.
+- Toutes les valeurs du score dans le fichier d'équilibrage. Cibles de calibrage (les nôtres,
+  vérifiées par simulation de masse) : 2,3 à 3,0 buts par match en moyenne ; victoires à domicile
+  entre 40 et 50 % ; nuls entre 22 et 30 % ; le champion de l'élite figure parmi les quatre
+  effectifs les plus forts dans au moins 70 % des saisons, sans que ce soit systématique.
 
 ### 5.8 Fin de saison et enchaînement
 

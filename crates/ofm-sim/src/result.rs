@@ -154,6 +154,19 @@ mod tests {
     }
 
     #[test]
+    fn a_gap_under_one_level_counts_on_neutral_ground() {
+        let mut b = rules().balance;
+        b.chances_per_level = 10; // 0.9 level is worth 9 chances, none if the gap were floored
+        let (mut strong, mut weak) = (0u32, 0u32);
+        for s in 0..10_000 {
+            let (h, a) = regulation(109, 100, true, &b, &mut Rng::from_seed(s));
+            strong += u32::from(h);
+            weak += u32::from(a);
+        }
+        assert!(strong > weak * 6 / 5, "{strong} / {weak}");
+    }
+
+    #[test]
     fn penalties_never_end_level_and_extra_time_is_shorter() {
         let b = rules().balance;
         let mut rng = Rng::from_seed(1);
@@ -239,7 +252,8 @@ mod tests {
             for (d, e) in leagues_of(&w, season).into_iter().enumerate() {
                 let reputation = |t: &TeamId| w.clubs[w.teams[t.index()].club.index()].reputation;
                 let mut teams: Vec<TeamId> = w.teams_in_edition(e).collect();
-                teams.sort_by_key(|t| (std::cmp::Reverse(reputation(t)), *t));
+                // ties as the generator ranks them: the larger id first
+                teams.sort_by_key(|t| std::cmp::Reverse((reputation(t), *t)));
                 let strength: Vec<u32> = teams
                     .iter()
                     .map(|&t| u32::from(team_strength(&w, t, on)))

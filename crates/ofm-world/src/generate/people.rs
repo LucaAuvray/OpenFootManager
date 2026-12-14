@@ -55,7 +55,8 @@ pub(crate) struct ClubContext<'a> {
     /// 0 for the first tier.
     pub tier: usize,
     pub tiers: usize,
-    /// 0 for the most reputed club of its division, which holds `clubs` clubs.
+    /// 0 for the most reputed club of its division, which holds `clubs` clubs; between equal
+    /// reputations, the larger club id ranks first.
     pub rank: usize,
     pub clubs: usize,
     /// Ages are reckoned on this date.
@@ -68,6 +69,8 @@ pub(crate) struct ClubContext<'a> {
     pub pools: &'a [NamePool],
 }
 
+// shortcut: these balance levers stay in code, like the division base, until the generator gets
+// its own data file or becomes moddable.
 /// The most reputed club of a division sits this many tenths of a level above the division's
 /// base, the least reputed as many below, the others evenly between by reputation rank.
 const CLUB_SPREAD_TENTHS: i32 = 12;
@@ -214,7 +217,8 @@ fn birth_for_age(rng: &mut Rng, start: Date, age: i32) -> Date {
     earliest.add_days(rng.below((latest.days() - earliest.days() + 1) as u32) as i32)
 }
 
-/// Fills the player data around `base`, the expected level (1 to 20).
+/// Fills the player data around `base`, the expected level: at most 20, down to 0 or -1 for the
+/// under-19s of the weakest clubs; every attribute is clamped to 1..=20.
 fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, base: i32) {
     let keeper = position == Position::Goalkeeper;
     for a in Attr::ALL {
@@ -278,6 +282,35 @@ fn sign(
 mod tests {
     use crate::generate::{first_divisions, small_params as small, *};
     use crate::world::test_rules;
+
+    #[test]
+    fn club_level_spreads_evenly_by_reputation_rank() {
+        use super::{CLUB_SPREAD_TENTHS as SPREAD, ClubContext, club_level_tenths};
+        let level = |tier, tiers, rank, clubs| {
+            let start = Date::from_ymd(2026, 7, 1).unwrap();
+            club_level_tenths(&ClubContext {
+                club: ClubId(0),
+                nation: NationId(0),
+                tier,
+                tiers,
+                rank,
+                clubs,
+                start,
+                season_start: start,
+                season_end: ofm_rules::DateRule::default(),
+                first_year: 2026,
+                pools: &[],
+            })
+        };
+        assert_eq!(level(0, 4, 0, 20), 140 + SPREAD);
+        assert_eq!(level(0, 4, 19, 20), 140 - SPREAD);
+        assert_eq!(level(1, 4, 0, 1), 120, "un club seul reste à la base");
+        let levels: Vec<i32> = (0..18).map(|rank| level(2, 4, rank, 18)).collect();
+        assert!(levels.windows(2).all(|p| p[0] >= p[1]), "{levels:?}");
+        for (rank, l) in levels.iter().enumerate() {
+            assert_eq!(l - 100, 100 - levels[17 - rank], "symétrie, rang {rank}");
+        }
+    }
 
     #[test]
     fn standard_world_has_exact_volumetry() {
