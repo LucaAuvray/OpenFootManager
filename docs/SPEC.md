@@ -258,6 +258,17 @@ Formats de base en place depuis le jalon 1a, assemblés par les profils de natio
 - **supercoupe** à deux clubs (champion, vainqueur de la coupe) ou à quatre (avec le dauphin et
   le finaliste de la coupe), en ouverture ou en cours de saison.
 
+Formats continentaux du jalon 1b, sur le modèle du système européen réel actuel (conception
+`docs/superpowers/specs/2026-12-14-jalon-1b-coupes-continentales-design.md`) :
+
+- **tours préliminaires** aller-retour par **voies** (champions, ligue), têtes de série au
+  coefficient, repêchage des perdants vers la compétition inférieure, rééquilibrage quand une
+  place se libère ;
+- **phase de ligue** (format suisse) : un classement unique, adversaires tirés par chapeaux sous
+  contraintes de nation ;
+- **phase finale** à tableau fixe : barrages des places intermédiaires, puis élimination directe
+  jusqu'à une finale sur terrain neutre fixé d'avance.
+
 ### 10.2 Règles
 
 Une compétition porte un ensemble de règles : nombre de remplaçants, critères de départage,
@@ -277,6 +288,10 @@ tirage au sort sinon. Le match d'appui oppose deux équipes : une égalité parf
 Chaque compétition définit ses places qualificatives vers d'autres compétitions, avec des
 critères (classement, vainqueur de coupe, fair-play, coefficient). Un club doit pouvoir savoir
 « pourquoi je suis qualifié » et « pourquoi je ne le suis pas ».
+
+Les places continentales suivent une **liste d'accès par rang de nation** au coefficient (5
+saisons ; le classement de la saison n fixe la saison n+2) ; une place inutilisée passe au suivant
+du championnat ou se rééquilibre dans la compétition.
 
 ### 10.4 Calendrier et enjeux
 
@@ -456,7 +471,7 @@ le moteur, les clients n'envoient que des intentions.
 |---|---|---|
 | 0 | Modèle de données + générateur de monde fictif | un monde de 500 clubs se charge et se sauvegarde |
 | 1a | Saison nationale réaliste : calendrier par nation, championnats, coupe, supercoupe, barrages, résultats simulés grossièrement | une saison se déroule sans intervention |
-| 1b | Coupes continentales | fixé par sa conception (le critère du jalon 1 est atteint dès 1a) |
+| 1b | Coupes continentales | sur un monde de 40 nations, trois saisons continentales se déroulent sans intervention : phases de ligue de 36 clubs, chaque engagé a sa raison de qualification, jamais deux matchs d'un club à moins de 3 jours, reproductible |
 | 2 | Moteur de match complet + statistiques | un match est reproductible et expliqué |
 | 3 | Transferts, contrats, finances | un marché complet se déroule sans incohérence |
 | 4 | Entraînement, blessures, progression | un joueur évolue de façon crédible sur 10 saisons |
