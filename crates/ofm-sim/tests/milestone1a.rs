@@ -18,7 +18,7 @@ use ofm_world::{
 // Windows. Si un changement voulu du générateur, de la simulation, du format ou des données (les
 // règles de `data/`, dont balance.toml, sont sauvegardées dans le monde) la modifie, la mettre à
 // jour dans le même commit, comme `DEMO_FINGERPRINT` (ofm-world/tests/milestone0.rs).
-const DEMO_SEASON_FINGERPRINT: u32 = 3_499_217_877;
+const DEMO_SEASON_FINGERPRINT: u32 = 3_690_446_556;
 
 const MB: u64 = 1024 * 1024;
 
@@ -485,11 +485,6 @@ fn calibration_targets_hold() {
         "victoires à domicile"
     );
     assert!((220..=300).contains(&permille(draws)), "nuls");
-    // shortcut: the generator gives the clubs of a division near-identical strength (its base
-    // level depends on the division only, and the noise averages out over the attributes), so
-    // most elite clubs share the max and both targets reduce to "the champion has the max
-    // strength"; a finer strength scale does not help. Lift it once the generator gives clubs
-    // distinct quality levels.
     assert!(
         top_four * 10 >= elites * 7,
         "champion parmi les quatre plus forts"

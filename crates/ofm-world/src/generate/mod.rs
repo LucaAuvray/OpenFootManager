@@ -142,7 +142,8 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
         let mut local = 0;
         let mut tiers = Vec::new();
         for (t, &size) in sizes.iter().enumerate() {
-            let mut teams = Vec::new();
+            // The whole division first: a club's squad depends on its reputation rank in it.
+            let mut clubs = Vec::new();
             for _ in 0..size {
                 // Each city gets one club first, the biggest clubs in the biggest cities;
                 // the surplus goes to the biggest cities again (derbies).
@@ -158,13 +159,27 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
                     tiers: sizes.len(),
                     style: *style,
                 };
-                let club = add_club(&mut w, &mut rng, &new, &mut club_names);
+                clubs.push((add_club(&mut w, &mut rng, &new, &mut club_names), rng));
+                local += 1;
+                club_index += 1;
+            }
+            let reputation = |c: &ClubId| w.clubs[c.index()].reputation;
+            let ranks: Vec<usize> = (clubs.iter())
+                .map(|(c, _)| {
+                    let above = |(o, _): &&(ClubId, Rng)| (reputation(o), *o) > (reputation(c), *c);
+                    clubs.iter().filter(above).count()
+                })
+                .collect();
+            let mut teams = Vec::new();
+            for ((club, mut rng), rank) in clubs.into_iter().zip(ranks) {
                 teams.push(TeamId::from_index(2 * club.index()));
                 let ctx = people::ClubContext {
                     club,
                     nation: *nation,
                     tier: t,
                     tiers: sizes.len(),
+                    rank,
+                    clubs: size as usize,
                     start: params.start,
                     season_start: model.season_start.resolve(*first_year),
                     season_end: model.season_end,
@@ -172,8 +187,6 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
                     pools: &pools,
                 };
                 people::add_club_people(&mut w, &mut rng, &ctx);
-                local += 1;
-                club_index += 1;
             }
             tiers.push(teams);
         }

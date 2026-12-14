@@ -6,8 +6,8 @@ use ofm_world::{FixtureId, Position, Role, Score, TeamId, World};
 
 use crate::knockout;
 
-/// Mean level of the best goalkeeper and the ten best outfield players under contract on `on`;
-/// a missing slot counts 1.
+/// Mean level, in tenths of a level (at most 200), of the best goalkeeper and the ten best
+/// outfield players under contract on `on`; a missing slot counts level 1.
 pub fn team_strength(world: &World, team: TeamId, on: Date) -> u8 {
     let mut keeper = 1u32;
     let mut outfield = Vec::new();
@@ -25,15 +25,17 @@ pub fn team_strength(world: &World, team: TeamId, on: Date) -> u8 {
     }
     outfield.sort_unstable_by(|a, b| b.cmp(a));
     outfield.resize(10, 1);
-    ((keeper + outfield.iter().sum::<u32>()) / 11) as u8
+    ((keeper + outfield.iter().sum::<u32>()) * 10 / 11) as u8
 }
 
-/// Goals of both sides when each team gets `percent`% of its chances.
+/// Goals of both sides, strengths in tenths of a level, when each team gets `percent`% of its
+/// chances.
 fn play(home: u8, away: u8, neutral: bool, percent: u32, b: &Balance, rng: &mut Rng) -> (u8, u8) {
     let chances = |own: u8, other: u8, bonus: u16| {
-        let lead = u32::from(own.saturating_sub(other));
-        let n =
-            u32::from(b.base_chances) + u32::from(b.chances_per_level) * lead + u32::from(bonus);
+        let lead_tenths = u32::from(own.saturating_sub(other));
+        let n = u32::from(b.base_chances)
+            + u32::from(b.chances_per_level) * lead_tenths / 10
+            + u32::from(bonus);
         n * percent / 100
     };
     let mut goals = |n: u32| {
@@ -134,13 +136,13 @@ pub(crate) fn play_fixture(world: &mut World, f: FixtureId) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{demo, rules};
+    use crate::test_support::{demo, leagues_of, rules};
     use ofm_world::{CompetitionKind, EditionId, GenParams, NationId, Role, WorldSize};
 
     #[test]
     fn scores_are_deterministic_and_stronger_teams_score_more() {
         let b = rules().balance;
-        let run = |seed| regulation(15, 8, false, &b, &mut Rng::from_seed(seed));
+        let run = |seed| regulation(150, 80, false, &b, &mut Rng::from_seed(seed));
         assert_eq!(run(3), run(3));
         let (mut home, mut away) = (0u32, 0u32);
         for s in 0..10_000 {
@@ -159,9 +161,9 @@ mod tests {
         for _ in 0..5_000 {
             let (h, a) = penalties(&b, &mut rng);
             assert_ne!(h, a);
-            let (x, y) = extra_time(10, 10, false, &b, &mut rng);
+            let (x, y) = extra_time(100, 100, false, &b, &mut rng);
             et += u32::from(x + y);
-            let (x, y) = regulation(10, 10, false, &b, &mut rng);
+            let (x, y) = regulation(100, 100, false, &b, &mut rng);
             reg += u32::from(x + y);
         }
         assert!(et * 2 < reg);
@@ -191,13 +193,13 @@ mod tests {
         let mut w = demo();
         let on = GenParams::preset(WorldSize::Demo).start;
         let squad: Vec<_> = w.squad_at(TeamId(0), on).collect();
-        assert!(team_strength(&w, TeamId(0), on) > 1 && !squad.is_empty());
+        assert!(team_strength(&w, TeamId(0), on) > 10 && !squad.is_empty());
         for p in squad {
             let person = &mut w.persons[p.index()];
             person.role = Role::Staff;
             person.attrs = [20; ofm_world::Attr::COUNT];
         }
-        assert_eq!(team_strength(&w, TeamId(0), on), 1);
+        assert_eq!(team_strength(&w, TeamId(0), on), 10);
     }
 
     #[test]
@@ -224,7 +226,36 @@ mod tests {
         assert!(avg(tiers[0]) > avg(*tiers.last().unwrap()));
         assert_eq!(
             team_strength(&w, TeamId(0), Date::from_ymd(1990, 1, 1).unwrap()),
-            1
+            10
         );
+    }
+
+    #[test]
+    fn generated_strength_follows_club_reputation() {
+        let w = ofm_world::generate(&GenParams::preset(WorldSize::Standard), &rules(), 42);
+        for n in 0..w.nations.len() {
+            let season = w.seasons_of(NationId::from_index(n))[1];
+            let on = w.seasons[season.index()].start;
+            for (d, e) in leagues_of(&w, season).into_iter().enumerate() {
+                let reputation = |t: &TeamId| w.clubs[w.teams[t.index()].club.index()].reputation;
+                let mut teams: Vec<TeamId> = w.teams_in_edition(e).collect();
+                teams.sort_by_key(|t| (std::cmp::Reverse(reputation(t)), *t));
+                let strength: Vec<u32> = teams
+                    .iter()
+                    .map(|&t| u32::from(team_strength(&w, t, on)))
+                    .collect();
+                let third = strength.len() / 3;
+                let (top, bottom) = (
+                    strength[..third].iter().sum::<u32>(),
+                    strength[strength.len() - third..].iter().sum::<u32>(),
+                );
+                let distinct: std::collections::BTreeSet<u32> = strength.iter().copied().collect();
+                assert!(
+                    top > bottom && distinct.len() > 2,
+                    "nation {n}, division {} : {strength:?}",
+                    d + 1
+                );
+            }
+        }
     }
 }

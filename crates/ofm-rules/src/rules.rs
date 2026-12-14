@@ -223,7 +223,7 @@ pub struct NationProfile {
 pub struct Balance {
     /// Chances of each team in regulation time.
     pub base_chances: u16,
-    /// Extra chances per level of strength over the opponent.
+    /// Extra chances per level of strength over the opponent, prorated by tenths of a level.
     pub chances_per_level: u16,
     /// Extra chances of the home team, off neutral ground.
     pub home_chances: u16,

@@ -55,6 +55,9 @@ pub(crate) struct ClubContext<'a> {
     /// 0 for the first tier.
     pub tier: usize,
     pub tiers: usize,
+    /// 0 for the most reputed club of its division, which holds `clubs` clubs.
+    pub rank: usize,
+    pub clubs: usize,
     /// Ages are reckoned on this date.
     pub start: Date,
     /// Contracts start with the nation's first season, which starts in `first_year`, and end
@@ -65,21 +68,41 @@ pub(crate) struct ClubContext<'a> {
     pub pools: &'a [NamePool],
 }
 
+/// The most reputed club of a division sits this many tenths of a level above the division's
+/// base, the least reputed as many below, the others evenly between by reputation rank.
+const CLUB_SPREAD_TENTHS: i32 = 12;
+/// A player's own quality, applied to all his attributes, lies up to this many tenths of a
+/// level either side of his club's.
+const PLAYER_SPREAD_TENTHS: i32 = 15;
+/// Under-19 squads sit this many levels below their senior club.
+const U19_GAP: i32 = 5;
+
+/// The club's level in tenths: its division's base, moved by its reputation rank.
+fn club_level_tenths(ctx: &ClubContext) -> i32 {
+    let base = 14 - (ctx.tier * 8 / ctx.tiers) as i32;
+    let (rank, last) = (ctx.rank as i32, ctx.clubs as i32 - 1);
+    base * 10
+        + (CLUB_SPREAD_TENTHS * (last - 2 * rank))
+            .checked_div(last)
+            .unwrap_or(0)
+}
+
 /// Senior squad, under-19 squad and staff of one club, each with a contract.
 pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
     let senior = TeamId::from_index(2 * ctx.club.index());
     let u19 = TeamId::from_index(2 * ctx.club.index() + 1);
-    let base = 14 - (ctx.tier * 8 / ctx.tiers) as i32;
+    let club_level = club_level_tenths(ctx);
     let squads = [
-        (senior, SENIOR_SHAPE, base, (17, 35), 5),
-        (u19, U19_SHAPE, base - 5, (15, 18), 3),
+        (senior, SENIOR_SHAPE, club_level, (17, 35), 5),
+        (u19, U19_SHAPE, club_level - U19_GAP * 10, (15, 18), 3),
     ];
-    for (team, shape, base, ages, max_years) in squads {
+    for (team, shape, squad_level, ages, max_years) in squads {
         for (&position, &count) in Position::ALL.iter().zip(&shape) {
             for _ in 0..count {
                 let nation = club_nationality(rng, ctx);
                 let mut p = person(rng, ctx.pools, nation, Role::Player, ages, ctx.start);
-                fill_player(&mut p, rng, position, base);
+                let own = squad_level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
+                fill_player(&mut p, rng, position, (own + 5).div_euclid(10));
                 let level = u32::from(p.level());
                 let mut wage = level * level * 40 * tier_share(ctx) / 100 + rng.below(100);
                 if team == u19 {

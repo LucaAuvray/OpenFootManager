@@ -1,9 +1,11 @@
 # Modèle de score grossier, calibré par simulation de masse (test calibration_targets_hold,
 # monde standard, graine 42, quatre saisons) : buts par match, victoires à domicile, nuls, champion.
-# Un niveau de force d'écart vaut une occasion sur une base de 14 (environ 7 %).
-base_chances = 14
-chances_per_level = 1
-home_chances = 3
+# La force d'une équipe se compte en dixièmes de niveau ; chaque niveau d'écart donne au plus fort
+# chances_per_level occasions de plus (au prorata des dixièmes), en plus de base_chances. Les
+# effectifs d'une élite générée s'étalent sur environ trois niveaux.
+base_chances = 10
+chances_per_level = 8
+home_chances = 4
 conversion_permille = 84
 extra_time_percent = 33
 penalty_permille = 750
