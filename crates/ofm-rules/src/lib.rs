@@ -1,4 +1,6 @@
+mod bracket;
 mod calendar;
+mod coefficient;
 mod continental;
 mod date_rule;
 mod format;
@@ -6,8 +8,13 @@ mod ranking;
 mod rules;
 mod schedule;
 
+pub use bracket::bracket_size;
 pub use calendar::{
     PlanError, RoundSlot, SeasonDates, assign_days, blocked_ranges, plan_league, season_dates,
+};
+pub use coefficient::{
+    club_coefficient, club_match_points, knockout_bonus, league_phase_bonus, nation_match_points,
+    season_value,
 };
 pub use continental::{
     AccessLine, Bonus, Confederation, ContinentalCompetition, ContinentalSupercup, History,
