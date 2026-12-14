@@ -333,13 +333,14 @@ il est marqué `shortcut:` dans le code et remplacé par les négociations du ja
   enregistre (écriture atomique existante). `--saisons n` avance jusqu'à ce que chaque nation ait
   clos n saisons de plus.
 - `ofm classement <fichier> [--competition <nom>]` : classement courant, avec les départages.
-- `ofm calendrier <fichier> --club <nom>` : rencontres et résultats de la saison courante du club.
+- `ofm calendrier <fichier> --club <nom> [--nation <nom>]` : rencontres et résultats de la saison
+  courante du club ; `--nation` restreint la recherche aux clubs de cette nation.
 - `ofm palmares <fichier> [--nation <nom>]` : champions, vainqueurs de coupe et de supercoupe,
   montées et descentes, saison par saison.
 - `ofm info` affiche aussi la date du jour et les saisons en cours.
 
 Un nom saisi en ligne de commande est résolu en identifiant (les chaînes ne sont jamais des clés
-internes) ; un nom ambigu affiche les candidats.
+internes) ; un nom ambigu affiche les candidats, chaque club suivi de sa nation.
 
 ### 5.11 Sauvegarde
 

@@ -149,7 +149,7 @@ cargo fmt --all
 cargo run --release -p ofm-cli -- nouveau monde.ofm --taille standard --graine 42 [--donnees data]
 cargo run --release -p ofm-cli -- simuler monde.ofm --saisons 1     # ou --jours <n>, --jusqu-au AAAA-MM-JJ
 cargo run --release -p ofm-cli -- classement monde.ofm [--competition <nom>]
-cargo run --release -p ofm-cli -- calendrier monde.ofm --club <nom>
+cargo run --release -p ofm-cli -- calendrier monde.ofm --club <nom> [--nation <nom>]  # nation : homonymes
 cargo run --release -p ofm-cli -- palmares monde.ofm [--nation <nom>]
 cargo run --release -p ofm-cli -- info monde.ofm
 ```

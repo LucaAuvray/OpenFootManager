@@ -10,15 +10,15 @@ use ofm_core::{Date, Weekday};
 use ofm_rules::{Criterion, RuleSet, Separator};
 use ofm_sim::{Simulation, league_ranking};
 use ofm_world::{
-    CompetitionId, CompetitionKind, EditionId, GenParams, NationId, Outcome, Reason, Season,
-    SeasonId, TeamId, TeamKind, World, WorldSize, load, save,
+    ClubId, CompetitionId, CompetitionKind, EditionId, GenParams, NationId, Outcome, Reason,
+    Season, SeasonId, TeamId, TeamKind, World, WorldSize, load, save,
 };
 
 const USAGE: &str = "usage :
   ofm nouveau <fichier> [--taille demo|standard|complet] [--graine <entier>] [--donnees <dossier>]
   ofm simuler <fichier> [--jours <n> | --jusqu-au <AAAA-MM-JJ> | --saisons <n>]
   ofm classement <fichier> [--competition <nom>]
-  ofm calendrier <fichier> --club <nom>
+  ofm calendrier <fichier> --club <nom> [--nation <nom>]
   ofm palmares <fichier> [--nation <nom>]
   ofm info <fichier>";
 
@@ -51,6 +51,8 @@ enum Command {
     Fixtures {
         path: PathBuf,
         club: String,
+        /// Tells apart clubs of the same name in different nations.
+        nation: Option<String>,
     },
     Honours {
         path: PathBuf,
@@ -165,13 +167,17 @@ fn parse(args: &[String]) -> Result<Command, String> {
         }
         "calendrier" => {
             let (path, options) = file_and_options("calendrier", rest)?;
-            match options[..] {
-                [("--club", name)] => Ok(Command::Fixtures {
-                    path,
-                    club: name.to_owned(),
-                }),
-                _ => Err("calendrier : --club <nom> attendu".into()),
-            }
+            let (club, nation) = match options[..] {
+                [("--club", club)] => (club, None),
+                [("--club", club), ("--nation", nation)]
+                | [("--nation", nation), ("--club", club)] => (club, Some(nation.to_owned())),
+                _ => return Err("calendrier : --club <nom> attendu, --nation <nom> permise".into()),
+            };
+            Ok(Command::Fixtures {
+                path,
+                club: club.to_owned(),
+                nation,
+            })
         }
         "palmares" => {
             let (path, options) = file_and_options("palmares", rest)?;
@@ -209,7 +215,7 @@ fn main() -> ExitCode {
         } => new_world(&path, size, seed, &data),
         Command::Simulate { path, span } => simulate(&path, span),
         Command::Table { path, competition } => table(&path, competition.as_deref()),
-        Command::Fixtures { path, club } => fixtures(&path, &club),
+        Command::Fixtures { path, club, nation } => fixtures(&path, &club, nation.as_deref()),
         Command::Honours { path, nation } => honours(&path, nation.as_deref()),
         Command::Info { path } => info(&path),
     };
@@ -228,14 +234,22 @@ fn find_by_name<T: Copy>(
     items: impl Iterator<Item = (T, String)>,
     query: &str,
 ) -> Result<T, String> {
+    find_labelled(items.map(|(item, name)| (item, name.clone(), name)), query)
+}
+
+/// `find_by_name` over `(item, name, label)`: an ambiguity lists the labels.
+fn find_labelled<T: Copy>(
+    items: impl Iterator<Item = (T, String, String)>,
+    query: &str,
+) -> Result<T, String> {
     let wanted = query.to_lowercase();
     let (mut exact, mut partial) = (Vec::new(), Vec::new());
-    for (item, name) in items {
+    for (item, name, label) in items {
         let lower = name.to_lowercase();
         if lower == wanted {
-            exact.push((item, name));
+            exact.push((item, label));
         } else if lower.contains(&wanted) {
-            partial.push((item, name));
+            partial.push((item, label));
         }
     }
     let candidates = if exact.is_empty() { partial } else { exact };
@@ -639,17 +653,33 @@ fn table(path: &Path, competition: Option<&str>) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn fixtures(path: &Path, club: &str) -> Result<(), Box<dyn Error>> {
+fn find_nation(w: &World, query: &str) -> Result<NationId, String> {
+    find_by_name(
+        (w.nations.iter().enumerate())
+            .map(|(i, n)| (NationId::from_index(i), name_of(w, n.name).to_owned())),
+        query,
+    )
+}
+
+/// The club named `query`, among those of `nation` when given; an ambiguity names each nation.
+fn find_club(w: &World, query: &str, nation: Option<&str>) -> Result<ClubId, String> {
+    let nation = nation.map(|n| find_nation(w, n)).transpose()?;
+    let of = |c: &ofm_world::Club| w.cities[c.city.index()].nation;
+    find_labelled(
+        (w.clubs.iter().enumerate())
+            .filter(|(_, c)| nation.is_none_or(|n| of(c) == n))
+            .map(|(i, c)| {
+                let name = name_of(w, c.name);
+                let label = format!("{name} ({})", name_of(w, w.nations[of(c).index()].name));
+                (ClubId::from_index(i), name.to_owned(), label)
+            }),
+        query,
+    )
+}
+
+fn fixtures(path: &Path, club: &str, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
     let w = load(path)?;
-    let club = find_by_name(
-        w.clubs.iter().enumerate().map(|(i, c)| {
-            (
-                ofm_world::ClubId::from_index(i),
-                name_of(&w, c.name).to_owned(),
-            )
-        }),
-        club,
-    )?;
+    let club = find_club(&w, club, nation)?;
     let team = *w
         .teams_of_club(club)
         .iter()
@@ -670,13 +700,7 @@ fn fixtures(path: &Path, club: &str) -> Result<(), Box<dyn Error>> {
 fn honours(path: &Path, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
     let w = load(path)?;
     let nations: Vec<NationId> = match nation {
-        Some(query) => vec![find_by_name(
-            w.nations
-                .iter()
-                .enumerate()
-                .map(|(i, n)| (NationId::from_index(i), name_of(&w, n.name).to_owned())),
-            query,
-        )?],
+        Some(query) => vec![find_nation(&w, query)?],
         None => (0..w.nations.len()).map(NationId::from_index).collect(),
     };
     for (i, n) in nations.into_iter().enumerate() {
@@ -806,9 +830,24 @@ mod tests {
             parse(&args("calendrier m.ofm --club Orsk")),
             Ok(Command::Fixtures {
                 path: "m.ofm".into(),
-                club: "Orsk".into()
+                club: "Orsk".into(),
+                nation: None
             })
         );
+        for line in [
+            "calendrier m.ofm --club Orsk --nation Vellaria",
+            "calendrier m.ofm --nation Vellaria --club Orsk",
+        ] {
+            assert_eq!(
+                parse(&args(line)),
+                Ok(Command::Fixtures {
+                    path: "m.ofm".into(),
+                    club: "Orsk".into(),
+                    nation: Some("Vellaria".into())
+                }),
+                "{line}"
+            );
+        }
         assert_eq!(
             parse(&args("classement m.ofm")),
             Ok(Command::Table {
@@ -839,6 +878,8 @@ mod tests {
             "simuler m.ofm --saisons 0",
             "simuler m.ofm --jours x",
             "calendrier m.ofm",
+            "calendrier m.ofm --nation Vellaria",
+            "calendrier m.ofm --club Orsk --saison 2",
             "classement",
             "palmares m.ofm --nation",
         ] {
@@ -882,6 +923,39 @@ mod tests {
         // an exact match still beats longer names that merely contain it
         let nested = [(1, "Orsk".to_string()), (2, "Orsk Rovers".to_string())].into_iter();
         assert_eq!(find_by_name(nested, "orsk"), Ok(1));
+    }
+
+    #[test]
+    fn homonymous_clubs_show_their_nation_and_are_told_apart() {
+        let params = GenParams {
+            nations: 2,
+            ..GenParams::preset(WorldSize::Demo)
+        };
+        let mut w = ofm_world::generate(&params, &rules(), 7);
+        let nation_of = |w: &World, c: usize| w.cities[w.clubs[c].city.index()].nation;
+        let other = (1..w.clubs.len())
+            .find(|&c| nation_of(&w, c) != nation_of(&w, 0))
+            .unwrap();
+        w.clubs[other].name = w.clubs[0].name;
+        let club = name_of(&w, w.clubs[0].name).to_owned();
+        let nation = |c| name_of(&w, w.nations[nation_of(&w, c).index()].name).to_owned();
+        let mut listed = [
+            format!("{club} ({})", nation(0)),
+            format!("{club} ({})", nation(other)),
+        ];
+        listed.sort_unstable();
+        assert_eq!(
+            find_club(&w, &club, None),
+            Err(format!("« {club} » est ambigu : {}", listed.join(", ")))
+        );
+        assert_eq!(
+            find_club(&w, &club, Some(&nation(other))),
+            Ok(ofm_world::ClubId::from_index(other))
+        );
+        assert_eq!(
+            find_club(&w, &club, Some("Zzz")),
+            Err("aucun résultat pour « Zzz »".to_owned())
+        );
     }
 
     #[test]
