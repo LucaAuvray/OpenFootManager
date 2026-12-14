@@ -1,7 +1,10 @@
 //! The rule set read from `data/`: types, inheritance (defaults → nation → competition → phase)
 //! and validation.
 
+use crate::continental::{Confederation, from_continental_texts};
 use crate::{DateRule, Interval};
+
+const CONFEDERATION: &str = "continental/confederation.toml";
 use ofm_core::Weekday;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -247,6 +250,9 @@ pub struct RuleSet {
     pub balance: Balance,
     pub calendars: Vec<CalendarModel>,
     pub profiles: Vec<NationProfile>,
+    /// Continental competitions; `None` when `data/continental/` is absent.
+    #[serde(default)]
+    pub continental: Option<Confederation>,
 }
 
 const RESOLVED: &str = "résolu au chargement";
@@ -316,7 +322,7 @@ impl fmt::Display for RulesError {
 impl std::error::Error for RulesError {}
 
 /// An error whose file is filled in by the caller (`in_file`).
-fn ensure(ok: bool, key: &str, problem: impl Into<String>) -> Result<(), RulesError> {
+pub(crate) fn ensure(ok: bool, key: &str, problem: impl Into<String>) -> Result<(), RulesError> {
     if ok {
         Ok(())
     } else {
@@ -328,7 +334,7 @@ fn ensure(ok: bool, key: &str, problem: impl Into<String>) -> Result<(), RulesEr
     }
 }
 
-fn in_file(file: &str) -> impl FnOnce(RulesError) -> RulesError + '_ {
+pub(crate) fn in_file(file: &str) -> impl FnOnce(RulesError) -> RulesError + '_ {
     move |e| RulesError {
         file: file.into(),
         ..e
@@ -609,12 +615,34 @@ impl RuleSet {
         }
         let calendars = read_folder(dir, "calendars")?;
         let nations = read_folder(dir, "nations")?;
-        from_texts(
+        let mut rules = from_texts(
             &read_file(dir, "defaults.toml")?,
             &read_file(dir, "balance.toml")?,
             &pairs(&calendars),
             &pairs(&nations),
-        )
+        )?;
+        if dir.join("continental").is_dir() {
+            let files = read_folder(dir, "continental")?;
+            let conf = files
+                .iter()
+                .find(|(f, _)| f == CONFEDERATION)
+                .ok_or_else(|| RulesError {
+                    file: CONFEDERATION.into(),
+                    key: String::new(),
+                    problem: "fichier absent".into(),
+                })?;
+            let competitions: Vec<(&str, &str)> = files
+                .iter()
+                .filter(|(f, _)| f != CONFEDERATION)
+                .map(|(f, t)| (f.trim_start_matches("continental/"), t.as_str()))
+                .collect();
+            rules.continental = Some(from_continental_texts(
+                &conf.1,
+                &competitions,
+                &rules.defaults,
+            )?);
+        }
+        Ok(rules)
     }
 
     /// The boundary between tiers `upper_tier` and `upper_tier + 1` (0 = top tier); past the
@@ -666,11 +694,14 @@ impl RuleSet {
             .and_then(|()| profile.check())
             .map_err(in_file(file))?;
         }
-        Ok(())
+        match &self.continental {
+            Some(conf) => conf.check(&self.defaults),
+            None => Ok(()),
+        }
     }
 }
 
-fn parse<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, RulesError> {
+pub(crate) fn parse<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, RulesError> {
     toml::from_str(text).map_err(|e| RulesError {
         file: file.into(),
         key: String::new(),
@@ -700,6 +731,7 @@ pub(crate) fn from_texts(
             .map(|(file, text)| parse(file, text))
             .collect::<Result<_, _>>()?,
         defaults,
+        continental: None,
     };
     for profile in &mut rules.profiles {
         profile.inherit(&rules.defaults);

@@ -1,0 +1,86 @@
+# First continental competition. Dates are "weekday on or after": they give the real 2026-27
+# calendar and stay clear of the international windows of defaults.toml every year.
+name = "Coupe des Étoiles"
+tier = 1
+league_phase = { size = 36, pots = 4, per_pot = 2 }
+tie_breakers = ["goal_difference", "goals_for", "away_goals_for", "wins", "away_wins"]
+bonus = { participation = 6000, step_low = 250, step_high = 250, knockout_round = 1500 }
+
+[[stages]]
+stage = "q1"
+paths = ["champions"]
+legs = [
+  { start = { month = 7, day = 1, weekday = "tue" }, weights = [1, 1] },
+  { start = { month = 7, day = 8, weekday = "tue" }, weights = [1, 1] },
+]
+
+[[stages]]
+stage = "q2"
+paths = ["champions", "main"]
+legs = [
+  { start = { month = 7, day = 15, weekday = "tue" }, weights = [1, 1] },
+  { start = { month = 7, day = 22, weekday = "tue" }, weights = [1, 1] },
+]
+
+[[stages]]
+stage = "q3"
+paths = ["champions", "main"]
+legs = [
+  { start = { month = 7, day = 29, weekday = "tue" }, weights = [1, 1] },
+  { start = { month = 8, day = 5, weekday = "tue" }, weights = [1, 1] },
+]
+
+[[stages]]
+stage = "playoff"
+paths = ["champions", "main"]
+legs = [
+  { start = { month = 8, day = 12, weekday = "tue" }, weights = [1, 1] },
+  { start = { month = 8, day = 19, weekday = "tue" }, weights = [1, 1] },
+]
+
+[[stages]]
+stage = "league"
+legs = [
+  { start = { month = 9, day = 2, weekday = "tue" }, weights = [1, 1, 1] },
+  { start = { month = 10, day = 7, weekday = "tue" }, weights = [1, 1] },
+  { start = { month = 10, day = 14, weekday = "tue" }, weights = [1, 1] },
+  { start = { month = 10, day = 28, weekday = "tue" }, weights = [1, 1] },
+  { start = { month = 11, day = 18, weekday = "tue" }, weights = [1, 1] },
+  { start = { month = 12, day = 2, weekday = "tue" }, weights = [1, 1] },
+  { start = { year = 1, month = 1, day = 13, weekday = "tue" }, weights = [1, 1] },
+  { start = { year = 1, month = 1, day = 21, weekday = "wed" } },
+]
+
+[[stages]]
+stage = "knockout_playoff"
+legs = [
+  { start = { year = 1, month = 2, day = 10, weekday = "tue" }, weights = [1, 1] },
+  { start = { year = 1, month = 2, day = 17, weekday = "tue" }, weights = [1, 1] },
+]
+
+[[stages]]
+stage = "last16"
+legs = [
+  { start = { year = 1, month = 3, day = 3, weekday = "tue" }, weights = [1, 1] },
+  { start = { year = 1, month = 3, day = 10, weekday = "tue" }, weights = [1, 1] },
+]
+
+[[stages]]
+stage = "quarter"
+legs = [
+  { start = { year = 1, month = 3, day = 31, weekday = "tue" }, weights = [1, 1] },
+  { start = { year = 1, month = 4, day = 7, weekday = "tue" }, weights = [1, 1] },
+]
+
+[[stages]]
+stage = "semi"
+legs = [
+  { start = { year = 1, month = 4, day = 21, weekday = "tue" }, weights = [1, 1] },
+  { start = { year = 1, month = 4, day = 28, weekday = "tue" }, weights = [1, 1] },
+]
+
+[[stages]]
+stage = "final"
+legs = [
+  { start = { year = 1, month = 5, day = 30, weekday = "sat" } },
+]

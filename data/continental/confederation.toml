@@ -1,0 +1,262 @@
+# The continental confederation: opening of a season, coefficient scales, invented history,
+# supercup and access list. Values in thousandths of a point. Initial values: `history` is
+# calibrated by mass simulation (milestone 1b).
+name = "Confédération Continentale"
+ranks = 55
+open = { month = 6, day = 16 }
+min_size = 12
+win = 2000
+draw = 1000
+seasons = 5
+access_delay = 2
+club_share_permille = 200
+supercup = { name = "Supercoupe Continentale", date = { start = { month = 8, day = 6, weekday = "wed" } } }
+history = { best = 22000, decay_permille = 950, noise_percent = 15 }
+
+# ---------------------------------------------------------------------------------------------
+# Access list, by nation rank (the coefficient ranking two seasons earlier). Rank 55 only has
+# its cup place, as the real nation without a league: real totals stay exact (32 champions in
+# the first round of c1, 58 teams in the first round of c3) and every round is even.
+# ---------------------------------------------------------------------------------------------
+
+# c1, league phase
+[[access]]
+competition = "c1"
+stage = "league"
+ranks = [1, 10]
+place = 1
+[[access]]
+competition = "c1"
+stage = "league"
+ranks = [1, 6]
+place = 2
+[[access]]
+competition = "c1"
+stage = "league"
+ranks = [1, 5]
+place = 3
+[[access]]
+competition = "c1"
+stage = "league"
+ranks = [1, 4]
+place = 4
+[[access]]
+competition = "c1"
+stage = "league"
+titleholder = "c1"
+[[access]]
+competition = "c1"
+stage = "league"
+titleholder = "c2"
+[[access]]
+competition = "c1"
+stage = "league"
+performance = 2
+
+# c1, champions path
+[[access]]
+competition = "c1"
+stage = "q1"
+path = "champions"
+ranks = [23, 54]
+place = 1
+[[access]]
+competition = "c1"
+stage = "q2"
+path = "champions"
+ranks = [15, 22]
+place = 1
+[[access]]
+competition = "c1"
+stage = "playoff"
+path = "champions"
+ranks = [11, 14]
+place = 1
+
+# c1, league path
+[[access]]
+competition = "c1"
+stage = "q2"
+path = "main"
+ranks = [10, 15]
+place = 2
+[[access]]
+competition = "c1"
+stage = "q3"
+path = "main"
+ranks = [7, 9]
+place = 2
+[[access]]
+competition = "c1"
+stage = "q3"
+path = "main"
+ranks = [6, 6]
+place = 3
+[[access]]
+competition = "c1"
+stage = "q3"
+path = "main"
+ranks = [5, 5]
+place = 4
+
+# c2, league phase
+[[access]]
+competition = "c2"
+stage = "league"
+titleholder = "c3"
+[[access]]
+competition = "c2"
+stage = "league"
+ranks = [1, 7]
+cup = true
+[[access]]
+competition = "c2"
+stage = "league"
+ranks = [1, 5]
+place = 5
+[[access]]
+competition = "c2"
+stage = "league"
+losers = { competition = "c1", stage = "playoff", path = "champions" }
+[[access]]
+competition = "c2"
+stage = "league"
+losers = { competition = "c1", stage = "q3", path = "main" }
+[[access]]
+competition = "c2"
+stage = "league"
+losers = { competition = "c1", stage = "playoff", path = "main" }
+
+# c2, qualifying
+[[access]]
+competition = "c2"
+stage = "q1"
+path = "main"
+ranks = [16, 33]
+cup = true
+[[access]]
+competition = "c2"
+stage = "q2"
+path = "main"
+ranks = [7, 12]
+place = 3
+[[access]]
+competition = "c2"
+stage = "q2"
+path = "main"
+ranks = [6, 6]
+place = 4
+[[access]]
+competition = "c2"
+stage = "q3"
+path = "champions"
+losers = { competition = "c1", stage = "q2", path = "champions" }
+[[access]]
+competition = "c2"
+stage = "q3"
+path = "main"
+ranks = [13, 15]
+cup = true
+[[access]]
+competition = "c2"
+stage = "q3"
+path = "main"
+losers = { competition = "c1", stage = "q2", path = "main" }
+[[access]]
+competition = "c2"
+stage = "playoff"
+path = "main"
+ranks = [8, 12]
+cup = true
+[[access]]
+competition = "c2"
+stage = "playoff"
+path = "main"
+losers = { competition = "c1", stage = "q3", path = "champions" }
+
+# c3, qualifying
+[[access]]
+competition = "c3"
+stage = "q1"
+path = "main"
+ranks = [39, 55]
+cup = true
+[[access]]
+competition = "c3"
+stage = "q1"
+path = "main"
+ranks = [34, 54]
+place = 2
+[[access]]
+competition = "c3"
+stage = "q1"
+path = "main"
+ranks = [30, 49]
+place = 3
+[[access]]
+competition = "c3"
+stage = "q2"
+path = "champions"
+losers = { competition = "c1", stage = "q1", path = "champions" }
+[[access]]
+competition = "c3"
+stage = "q2"
+path = "main"
+ranks = [34, 38]
+cup = true
+[[access]]
+competition = "c3"
+stage = "q2"
+path = "main"
+ranks = [16, 33]
+place = 2
+[[access]]
+competition = "c3"
+stage = "q2"
+path = "main"
+ranks = [13, 29]
+place = 3
+[[access]]
+competition = "c3"
+stage = "q2"
+path = "main"
+ranks = [7, 15]
+place = 4
+[[access]]
+competition = "c3"
+stage = "q2"
+path = "main"
+ranks = [6, 6]
+place = 5
+[[access]]
+competition = "c3"
+stage = "q2"
+path = "main"
+losers = { competition = "c2", stage = "q1", path = "main" }
+[[access]]
+competition = "c3"
+stage = "q3"
+path = "main"
+losers = { competition = "c2", stage = "q2", path = "main" }
+[[access]]
+competition = "c3"
+stage = "playoff"
+path = "champions"
+losers = { competition = "c2", stage = "q3", path = "champions" }
+[[access]]
+competition = "c3"
+stage = "playoff"
+path = "main"
+ranks = [1, 5]
+place = 6
+[[access]]
+competition = "c3"
+stage = "playoff"
+path = "main"
+losers = { competition = "c2", stage = "q3", path = "main" }
+
+# c3, league phase
+[[access]]
+competition = "c3"
+stage = "league"
+losers = { competition = "c2", stage = "playoff", path = "main" }

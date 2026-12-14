@@ -1,0 +1,85 @@
+# Second continental competition, played on Thursdays.
+name = "Coupe Continentale"
+tier = 2
+league_phase = { size = 36, pots = 4, per_pot = 2 }
+tie_breakers = ["goal_difference", "goals_for", "away_goals_for", "wins", "away_wins"]
+bonus = { participation = 0, step_low = 250, step_high = 250, knockout_round = 1000, minimum = 3000 }
+
+[[stages]]
+stage = "q1"
+paths = ["main"]
+legs = [
+  { start = { month = 7, day = 3, weekday = "thu" } },
+  { start = { month = 7, day = 10, weekday = "thu" } },
+]
+
+[[stages]]
+stage = "q2"
+paths = ["main"]
+legs = [
+  { start = { month = 7, day = 17, weekday = "thu" } },
+  { start = { month = 7, day = 24, weekday = "thu" } },
+]
+
+[[stages]]
+stage = "q3"
+paths = ["champions", "main"]
+legs = [
+  { start = { month = 7, day = 31, weekday = "thu" } },
+  { start = { month = 8, day = 7, weekday = "thu" } },
+]
+
+[[stages]]
+stage = "playoff"
+paths = ["main"]
+legs = [
+  { start = { month = 8, day = 14, weekday = "thu" } },
+  { start = { month = 8, day = 21, weekday = "thu" } },
+]
+
+[[stages]]
+stage = "league"
+legs = [
+  { start = { month = 9, day = 10, weekday = "wed" }, weights = [1, 2] },
+  { start = { month = 10, day = 9, weekday = "thu" } },
+  { start = { month = 10, day = 16, weekday = "thu" } },
+  { start = { month = 10, day = 30, weekday = "thu" } },
+  { start = { month = 11, day = 20, weekday = "thu" } },
+  { start = { month = 12, day = 4, weekday = "thu" } },
+  { start = { year = 1, month = 1, day = 15, weekday = "thu" } },
+  { start = { year = 1, month = 1, day = 22, weekday = "thu" } },
+]
+
+[[stages]]
+stage = "knockout_playoff"
+legs = [
+  { start = { year = 1, month = 2, day = 12, weekday = "thu" } },
+  { start = { year = 1, month = 2, day = 19, weekday = "thu" } },
+]
+
+[[stages]]
+stage = "last16"
+legs = [
+  { start = { year = 1, month = 3, day = 5, weekday = "thu" } },
+  { start = { year = 1, month = 3, day = 12, weekday = "thu" } },
+]
+
+[[stages]]
+stage = "quarter"
+legs = [
+  { start = { year = 1, month = 4, day = 2, weekday = "thu" } },
+  { start = { year = 1, month = 4, day = 9, weekday = "thu" } },
+]
+
+[[stages]]
+stage = "semi"
+legs = [
+  { start = { year = 1, month = 4, day = 23, weekday = "thu" } },
+  { start = { year = 1, month = 4, day = 30, weekday = "thu" } },
+]
+
+[[stages]]
+stage = "final"
+legs = [
+  { start = { year = 1, month = 5, day = 20, weekday = "wed" } },
+]

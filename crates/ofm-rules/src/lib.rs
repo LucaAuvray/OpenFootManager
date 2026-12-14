@@ -1,4 +1,5 @@
 mod calendar;
+mod continental;
 mod date_rule;
 mod format;
 mod ranking;
@@ -7,6 +8,11 @@ mod schedule;
 
 pub use calendar::{
     PlanError, RoundSlot, SeasonDates, assign_days, blocked_ranges, plan_league, season_dates,
+};
+pub use continental::{
+    AccessLine, Bonus, Confederation, ContinentalCompetition, ContinentalSupercup, History,
+    LeaguePhase, Leg, LoserSource, Path, Stage, StageRules, check_continental, continental_weeks,
+    from_continental_texts, leg_days,
 };
 pub use date_rule::{Align, DateRule, Interval};
 pub use format::{
