@@ -591,8 +591,14 @@ pub fn continental_season(year: i32) -> (Date, Date) {
     )
 }
 
+/// Day of the supercup of the season starting in `year`.
+pub fn supercup_day(conf: &Confederation, year: i32) -> Date {
+    leg_dates(&conf.supercup.date, year)[0].0
+}
+
 /// Checks the dates of `seasons` continental seasons from `first_year`: inside the season, out
-/// of international windows, with rest between the legs a club can play in a row.
+/// of international windows, with rest between the legs a club can play in a row, and the next
+/// opening after the last final.
 pub fn check_continental(
     conf: &Confederation,
     defaults: &Defaults,
@@ -630,6 +636,17 @@ pub fn check_continental(
                     ));
                 }
             }
+        }
+        let finals = all_legs(conf, year).into_iter().flat_map(|(.., days)| days);
+        let last = finals
+            .map(|(day, _)| day)
+            .max()
+            .expect("a supercup at least");
+        let opening = conf.open.resolve(year + 1);
+        if opening <= last {
+            return Err(format!(
+                "saison {year} : l'ouverture de la suivante, le {opening}, ne suit pas le dernier match, le {last}"
+            ));
         }
         for c in &conf.competitions {
             let legs: Vec<(Stage, Vec<(Date, u8)>)> = c

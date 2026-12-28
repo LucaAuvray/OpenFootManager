@@ -379,6 +379,9 @@ mod tests {
         }
         for f in &w.fixtures {
             let season = w.editions[f.edition.index()].season;
+            if w.seasons[season.index()].nation.is_none() {
+                continue; // on the dates of the confederation
+            }
             let nation = &w.nations[w.season_nation(season).index()];
             let blocked = blocked_ranges(
                 &w.rules.calendars[nation.calendar as usize],

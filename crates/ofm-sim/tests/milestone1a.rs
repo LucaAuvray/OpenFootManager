@@ -18,7 +18,7 @@ use ofm_world::{
 // Windows. Si un changement voulu du générateur, de la simulation, du format ou des données (les
 // règles de `data/`, dont balance.toml, sont sauvegardées dans le monde) la modifie, la mettre à
 // jour dans le même commit, comme `DEMO_FINGERPRINT` (ofm-world/tests/milestone0.rs).
-const DEMO_SEASON_FINGERPRINT: u32 = 1_922_234_861;
+const DEMO_SEASON_FINGERPRINT: u32 = 788_448_531;
 
 const MB: u64 = 1024 * 1024;
 
@@ -161,7 +161,10 @@ fn calendar_rules_hold() {
     }
     for f in &w.fixtures {
         let season = &w.seasons[w.editions[f.edition.index()].season.index()];
-        let calendar = w.nations[season.nation.unwrap().index()].calendar;
+        let Some(nation) = season.nation else {
+            continue; // on the dates of the confederation, checked by milestone1b
+        };
+        let calendar = w.nations[nation.index()].calendar;
         let model = &w.rules.calendars[usize::from(calendar)];
         let year = season.start.ymd().0;
         let blocked = blocked_ranges(model, &w.rules.defaults, year);
@@ -171,12 +174,14 @@ fn calendar_rules_hold() {
             f.date
         );
         if kind(w, f.edition) == CompetitionKind::League && f.score.is_some() {
-            let day = f.date.weekday();
+            // the planned day: a match may move to rest a team
+            let planned = f.moved_from.unwrap_or(f.date);
+            let day = planned.weekday();
             let weekend = model.weekend.iter().any(|d| d.day == day);
             let holiday = model
                 .holiday_rounds
                 .iter()
-                .any(|h| h.resolve(year) == f.date);
+                .any(|h| h.resolve(year) == planned);
             assert!(
                 weekend || day == model.midweek || holiday,
                 "journée de championnat le {} ({day:?}), modèle {}",

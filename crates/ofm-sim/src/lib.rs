@@ -1,6 +1,7 @@
 //! The simulation: a world plus the agenda derived from its tables. A simulated day pops only
 //! that day's due items.
 
+mod continental;
 mod knockout;
 mod league;
 mod plan;
@@ -12,10 +13,11 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use ofm_core::{Agenda, Date};
-use ofm_rules::{RuleSet, RulesError};
+use ofm_rules::{RuleSet, RulesError, check_continental};
 use ofm_world::generate::clubs_per_nation;
 use ofm_world::{ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId, World, generate};
 
+pub use continental::{club_coefficient, nation_coefficient, nation_ranking, nation_season_value};
 pub use league::league_ranking;
 pub use plan::{check_feasibility, national_continental_weeks};
 use result::play_fixture;
@@ -58,6 +60,13 @@ impl std::error::Error for NewGameError {}
 /// plays up to `params.start`: nations on the calendar year start the game mid-season.
 pub fn new_game(params: &GenParams, rules: RuleSet, seed: u64) -> Result<Simulation, NewGameError> {
     rules.validate().map_err(NewGameError::Rules)?;
+    check_confederation(params, &rules).map_err(|problem| {
+        NewGameError::Rules(RulesError {
+            file: "continental/confederation.toml".to_owned(),
+            key: String::new(),
+            problem,
+        })
+    })?;
     let world = generate(params, &rules, seed);
     let clubs = clubs_per_nation(params.clubs, params.nations);
     let first_seasons: Vec<SeasonId> = (0..world.seasons.len())
@@ -92,9 +101,27 @@ pub fn new_game(params: &GenParams, rules: RuleSet, seed: u64) -> Result<Simulat
     Ok(sim)
 }
 
+/// Refuses a world with more nations than the access list has ranks, and continental dates that
+/// do not hold over `plan::FEASIBILITY_SEASONS`.
+fn check_confederation(params: &GenParams, rules: &RuleSet) -> Result<(), String> {
+    let Some(conf) = &rules.continental else {
+        return Ok(());
+    };
+    if params.nations > u32::from(conf.ranks) {
+        return Err(format!(
+            "la confédération décrit {0} rangs : au plus {0} nations",
+            conf.ranks
+        ));
+    }
+    let first = params.start.ymd().0;
+    check_continental(conf, &rules.defaults, first, plan::FEASIBILITY_SEASONS)
+}
+
 /// Something due on a day. Variant order is the processing order within a day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Due {
+    /// The opening of the continental season starting in this year.
+    ContinentalOpen(i32),
     /// The draw of a cup round.
     Draw(EditionId, u8),
     Fixture(FixtureId),
@@ -124,7 +151,9 @@ impl Simulation {
                 agenda.push(f.date, Due::Fixture(FixtureId::from_index(i)));
             }
         }
-        for (on, due) in knockout::pending_draws(&world) {
+        for (on, due) in
+            (knockout::pending_draws(&world).into_iter()).chain(continental::pending(&world))
+        {
             agenda.push(on, due);
         }
         for (i, c) in world.contracts.iter().enumerate() {
@@ -133,7 +162,8 @@ impl Simulation {
             }
         }
         for (i, s) in world.seasons.iter().enumerate() {
-            if !s.closed {
+            // a continental season is closed by the opening of the next one
+            if !s.closed && s.nation.is_some() {
                 agenda.push(s.end, Due::SeasonEnd(SeasonId::from_index(i)));
             }
         }
@@ -163,6 +193,7 @@ impl Simulation {
                 progressed = true;
             }
             match due {
+                Due::ContinentalOpen(year) => continental::open(self, year),
                 Due::Draw(e, round) => knockout::draw(self, e, round),
                 Due::Fixture(f) => {
                     play_fixture(&mut self.world, f);

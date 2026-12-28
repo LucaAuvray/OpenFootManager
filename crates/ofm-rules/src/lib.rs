@@ -27,7 +27,7 @@ pub use coefficient::{
 pub use continental::{
     AccessLine, Bonus, Confederation, ContinentalCompetition, ContinentalSupercup, History,
     LeaguePhase, Leg, LoserSource, Path, Rebalance, Stage, StageRules, check_continental,
-    continental_season, continental_weeks, from_continental_texts, leg_days,
+    continental_season, continental_weeks, from_continental_texts, leg_days, supercup_day,
 };
 pub use date_rule::{Align, DateRule, Interval};
 pub use format::{

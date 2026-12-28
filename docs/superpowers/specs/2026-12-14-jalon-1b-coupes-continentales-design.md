@@ -163,8 +163,10 @@ Le niveau des nations (§5.12) rejoint `balance.toml`. Une règle invalide fait 
 2. **Tirage** d'un tour continental : le lendemain du dernier match du tour qui le précède (ou de
    ceux d'une autre compétition dont il reçoit les repêchés).
 3. Rencontres du jour, puis progression (fin d'un tour, d'une phase, repêchages).
-4. **Clôture** de la saison continentale (30 juin) : coefficients de la saison écrits, classement
-   des nations, liste d'accès de la saison n+2 figée.
+
+La **clôture** d'une saison continentale (coefficients écrits, classement des nations, liste
+d'accès de la saison n+2 figée) se fait à l'ouverture de la suivante, qui a besoin de ses
+coefficients : toutes les finales sont jouées, et la validation le garantit.
 
 Comme au 1a, l'agenda se reconstruit depuis les tables au chargement.
 
@@ -210,8 +212,8 @@ rang r prend les lignes de rang r ; les rangs au-delà du nombre de nations du m
 Les **places d'une nation** pour la saison continentale qui s'ouvre se lisent sur sa dernière
 saison terminée : championnat d'élite fini, vainqueur de coupe connu. Pour une nation août-mai, à
 la mi-juin, c'est la saison qui vient de s'achever. Pour une nation sur l'année civile, c'est
-l'année précédente. La validation refuse un calendrier national qui finirait son championnat
-d'élite ou sa coupe après l'ouverture continentale.
+l'année précédente. Un calendrier national qui finirait son championnat d'élite ou sa coupe après
+l'ouverture continentale qualifie de même par sa saison d'avant.
 
 **Attribution**, dans l'ordre :
 
