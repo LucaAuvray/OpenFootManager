@@ -2,6 +2,8 @@
 //! and validation.
 
 use crate::continental::{Confederation, from_continental_texts};
+use crate::match_rules::MatchRules;
+use crate::tactics::Tactics;
 use crate::{DateRule, Interval};
 
 const CONFEDERATION: &str = "continental/confederation.toml";
@@ -65,6 +67,38 @@ pub enum LastResort {
     Decider,
 }
 
+/// Who may play in a match.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Squad {
+    /// Substitutes on the sheet.
+    pub bench: u8,
+    pub substitutions: u8,
+    /// Stoppages a team may use to make them, half-time aside.
+    pub windows: u8,
+    /// Changes, and stoppages, added by extra time.
+    pub extra_time_substitutions: u8,
+}
+
+/// Matches missed for cards, in the competition where they were shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Discipline {
+    /// Yellow cards that cost a match: at the first count, then every `step`.
+    pub first: u8,
+    pub step: u8,
+    pub second_yellow: u8,
+    /// Least and most matches for a straight red card.
+    pub red: [u8; 2],
+}
+
+impl Discipline {
+    /// Whether the count of yellow cards just reached costs a match.
+    pub fn suspends(&self, cautions: u8) -> bool {
+        cautions >= self.first && (cautions - self.first).is_multiple_of(self.step)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Defaults {
@@ -74,6 +108,10 @@ pub struct Defaults {
     pub legs: u8,
     pub tie: Tie,
     pub points: Points,
+    pub squad: Squad,
+    pub discipline: Discipline,
+    /// Days a match sheet is kept: as long, the match can be played again as it was.
+    pub match_sheet_days: u16,
     /// Resolved with the calendar year as base.
     pub international_windows: Vec<Interval>,
 }
@@ -221,6 +259,10 @@ pub struct NationProfile {
     pub legs: Option<u8>,
     #[serde(default)]
     pub tie: Option<Tie>,
+    #[serde(default)]
+    pub squad: Option<Squad>,
+    #[serde(default)]
+    pub discipline: Option<Discipline>,
     pub cup: CupRules,
     pub supercup: SupercupRules,
 }
@@ -274,11 +316,14 @@ impl NationLevel {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleSet {
     pub defaults: Defaults,
     pub balance: Balance,
+    /// Settings of the match engine.
+    pub matches: MatchRules,
+    pub tactics: Tactics,
     pub calendars: Vec<CalendarModel>,
     pub profiles: Vec<NationProfile>,
     /// Continental competitions; `None` when `data/continental/` is absent.
@@ -286,7 +331,7 @@ pub struct RuleSet {
     pub continental: Option<Confederation>,
 }
 
-const RESOLVED: &str = "résolu au chargement";
+pub(crate) const RESOLVED: &str = "résolu au chargement";
 
 impl NationProfile {
     pub fn points(&self) -> Points {
@@ -301,7 +346,17 @@ impl NationProfile {
         self.tie.expect(RESOLVED)
     }
 
+    pub fn squad(&self) -> Squad {
+        self.squad.expect(RESOLVED)
+    }
+
+    pub fn discipline(&self) -> Discipline {
+        self.discipline.expect(RESOLVED)
+    }
+
     fn inherit(&mut self, defaults: &Defaults) {
+        self.squad.get_or_insert(defaults.squad);
+        self.discipline.get_or_insert(defaults.discipline);
         self.points.get_or_insert(defaults.points);
         self.legs.get_or_insert(defaults.legs);
         let tie = *self.tie.get_or_insert(defaults.tie);
@@ -421,7 +476,44 @@ impl Defaults {
             "legs",
             format!("{} manche(s) : il en faut de 1 à 4", self.legs),
         )?;
+        self.squad.check("squad")?;
+        self.discipline.check("discipline")?;
+        ensure(
+            self.match_sheet_days >= 1,
+            "match_sheet_days",
+            "au moins 1 jour",
+        )?;
         check_intervals("international_windows", &self.international_windows)
+    }
+}
+
+impl Squad {
+    pub(crate) fn check(&self, key: &str) -> Result<(), RulesError> {
+        ensure(
+            (3..=15).contains(&self.bench),
+            &format!("{key}.bench"),
+            format!("{} : de 3 à 15 remplaçants (loi 3)", self.bench),
+        )?;
+        ensure(
+            self.substitutions <= 15 && self.windows <= 15 && self.extra_time_substitutions <= 15,
+            key,
+            "au plus 15 changements et 15 arrêts",
+        )
+    }
+}
+
+impl Discipline {
+    pub(crate) fn check(&self, key: &str) -> Result<(), RulesError> {
+        ensure(
+            self.first >= 1 && self.step >= 1,
+            key,
+            "first et step : au moins 1",
+        )?;
+        ensure(
+            self.red[0] <= self.red[1],
+            &format!("{key}.red"),
+            "le minimum dépasse le maximum",
+        )
     }
 }
 
@@ -545,6 +637,8 @@ impl CalendarModel {
 
 impl NationProfile {
     fn check(&self) -> Result<(), RulesError> {
+        self.squad().check("squad")?;
+        self.discipline().check("discipline")?;
         for (key, clubs) in [
             ("pyramid.top", self.pyramid.top),
             ("pyramid.lower", self.pyramid.lower),
@@ -653,6 +747,8 @@ impl RuleSet {
         let mut rules = from_texts(
             &read_file(dir, "defaults.toml")?,
             &read_file(dir, "balance.toml")?,
+            &read_file(dir, "match.toml")?,
+            &read_file(dir, "tactics.toml")?,
             &pairs(&calendars),
             &pairs(&nations),
         )?;
@@ -707,6 +803,8 @@ impl RuleSet {
     fn check(&self, calendar_files: &[String], nation_files: &[String]) -> Result<(), RulesError> {
         self.defaults.check().map_err(in_file("defaults.toml"))?;
         self.balance.check().map_err(in_file("balance.toml"))?;
+        self.matches.check().map_err(in_file("match.toml"))?;
+        self.tactics.check().map_err(in_file("tactics.toml"))?;
         ensure(!self.calendars.is_empty(), "", "aucun modèle de calendrier")
             .map_err(in_file("calendars/"))?;
         ensure(!self.profiles.is_empty(), "", "aucun profil de nation")
@@ -748,6 +846,8 @@ pub(crate) fn parse<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, Ru
 pub(crate) fn from_texts(
     defaults: &str,
     balance: &str,
+    matches: &str,
+    tactics: &str,
     calendars: &[(&str, &str)],
     nations: &[(&str, &str)],
 ) -> Result<RuleSet, RulesError> {
@@ -757,6 +857,8 @@ pub(crate) fn from_texts(
     let defaults: Defaults = parse("defaults.toml", defaults)?;
     let mut rules = RuleSet {
         balance: parse("balance.toml", balance)?,
+        matches: parse("match.toml", matches)?,
+        tactics: parse("tactics.toml", tactics)?,
         calendars: calendars
             .iter()
             .map(|(file, text)| parse(file, text))
@@ -864,6 +966,8 @@ mod tests {
         let r = from_texts(
             &read("defaults.toml"),
             &read("balance.toml"),
+            &read("match.toml"),
+            &read("tactics.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -879,6 +983,8 @@ mod tests {
         let e = from_texts(
             &read("defaults.toml"),
             &read("balance.toml"),
+            &read("match.toml"),
+            &read("tactics.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -916,6 +1022,8 @@ mod tests {
             let e = from_texts(
                 &read("defaults.toml"),
                 &read("balance.toml"),
+                &read("match.toml"),
+                &read("tactics.toml"),
                 &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
                 &[("nations/x.toml", &nation)],
             )
@@ -931,6 +1039,8 @@ mod tests {
         let e = from_texts(
             &read("defaults.toml"),
             &read("balance.toml"),
+            &read("match.toml"),
+            &read("tactics.toml"),
             &[("calendars/c.toml", &cal)],
             &[("nations/x.toml", &read("nations/compact.toml"))],
         )
@@ -982,6 +1092,8 @@ mod tests {
             let e = from_texts(
                 &read("defaults.toml"),
                 &read("balance.toml"),
+                &read("match.toml"),
+                &read("tactics.toml"),
                 &[("calendars/c.toml", &cal)],
                 &[("nations/x.toml", &nation)],
             )
@@ -991,6 +1103,8 @@ mod tests {
         let e = from_texts(
             &read("defaults.toml"),
             &read("balance.toml"),
+            &read("match.toml"),
+            &read("tactics.toml"),
             &[("calendars/a.toml", &cal()), ("calendars/b.toml", &cal())],
             &[("nations/x.toml", &nation())],
         )
@@ -998,6 +1112,115 @@ mod tests {
         assert_eq!(
             (e.file.as_str(), e.key.as_str()),
             ("calendars/b.toml", "name")
+        );
+    }
+
+    /// The shipped rules with one nation, one file changed by `edit`.
+    fn edited(file: &str, edit: impl Fn(String) -> String) -> Result<RuleSet, RulesError> {
+        let text = |rel: &str| {
+            let text = read(rel);
+            if rel == file { edit(text) } else { text }
+        };
+        from_texts(
+            &text("defaults.toml"),
+            &text("balance.toml"),
+            &text("match.toml"),
+            &text("tactics.toml"),
+            &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
+            &[("nations/x.toml", &text("nations/compact.toml"))],
+        )
+    }
+
+    #[test]
+    fn cards_and_squads_follow_the_competition() {
+        let r = edited("nations/compact.toml", |nation| {
+            format!(
+                "squad = {{ bench = 7, substitutions = 3, windows = 3, extra_time_substitutions = 1 }}\n\
+                 discipline = {{ first = 3, step = 3, second_yellow = 1, red = [1, 2] }}\n{nation}"
+            )
+        })
+        .unwrap();
+        assert_eq!(r.profiles[0].squad().bench, 7);
+        assert_eq!(r.profiles[0].discipline().first, 3);
+        let r = RuleSet::load_dir(&data_dir()).unwrap();
+        let costly = |d: Discipline| (0..=12).filter(|&n| d.suspends(n)).collect::<Vec<u8>>();
+        assert_eq!(costly(r.profiles[0].discipline()), [5, 10]);
+        let conf = r.continental.unwrap();
+        assert_eq!(costly(conf.discipline()), [4, 6, 8, 10, 12]);
+        assert_eq!((r.defaults.squad.bench, conf.squad().bench), (9, 12));
+    }
+
+    #[test]
+    fn absurd_match_rules_are_refused_with_their_key() {
+        let cases = [
+            (
+                "match.toml",
+                "penalty = 0.75",
+                "penalty = 1.5",
+                "shot.penalty",
+            ),
+            (
+                "match.toml",
+                "penalty = 0.75",
+                "penalty = nan",
+                "shot.penalty",
+            ),
+            (
+                "match.toml",
+                "stamina = { stamina = 1 }",
+                "stamina = {}",
+                "skills.stamina",
+            ),
+            ("match.toml", "far = 13.0", "far = 2.0", "cross.near"),
+            (
+                "match.toml",
+                "max_days = 3\n",
+                "max_days = 0\n",
+                "severities[0]",
+            ),
+            ("match.toml", "odds = [25,", "odds = [95,", "weather"),
+            ("match.toml", "striker = [", "winger2 = [", ""),
+            (
+                "tactics.toml",
+                "position = \"goalkeeper\"",
+                "position = \"striker\"",
+                "formations[0].slots[0]",
+            ),
+            (
+                "tactics.toml",
+                "side = 50 }",
+                "side = 150 }",
+                "formations[0].slots[0]",
+            ),
+            ("defaults.toml", "bench = 9", "bench = 2", "squad.bench"),
+            ("defaults.toml", "step = 5", "step = 0", "discipline"),
+            (
+                "defaults.toml",
+                "red = [1, 3]",
+                "red = [3, 1]",
+                "discipline.red",
+            ),
+            (
+                "defaults.toml",
+                "match_sheet_days = 30",
+                "match_sheet_days = 0",
+                "match_sheet_days",
+            ),
+        ];
+        for (file, from, to, key) in cases {
+            assert!(read(file).contains(from), "{file} : {from}");
+            let e = edited(file, |text| text.replacen(from, to, 1)).unwrap_err();
+            assert_eq!((e.file.as_str(), e.key.as_str()), (file, key), "{e}");
+        }
+        let e = edited("tactics.toml", |t| t.replacen("role = \"", "role = \"x", 1)).unwrap_err();
+        assert!(e.problem.contains("inconnu"), "{e}");
+        let e = edited("nations/compact.toml", |t| {
+            format!("discipline = {{ first = 0, step = 1, second_yellow = 1, red = [1, 2] }}\n{t}")
+        })
+        .unwrap_err();
+        assert_eq!(
+            (e.file.as_str(), e.key.as_str()),
+            ("nations/x.toml", "discipline")
         );
     }
 

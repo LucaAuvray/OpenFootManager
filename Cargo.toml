@@ -15,4 +15,12 @@ ofm-core = { path = "crates/ofm-core" }
 ofm-world = { path = "crates/ofm-world" }
 ofm-rules = { path = "crates/ofm-rules" }
 ofm-sim = { path = "crates/ofm-sim" }
+ofm-match = { path = "crates/ofm-match" }
 toml = "1"
+
+# The match engine and its generator run millions of ticks in the tests: optimized even in debug,
+# with overflow checks and debug assertions kept.
+[profile.dev.package.ofm-match]
+opt-level = 3
+[profile.dev.package.ofm-core]
+opt-level = 3

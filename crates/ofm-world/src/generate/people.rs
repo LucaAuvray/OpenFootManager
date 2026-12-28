@@ -1,7 +1,7 @@
 //! Players, staff, people outside clubs and their contracts.
 
 use ofm_core::{Date, Rng};
-use ofm_rules::DateRule;
+use ofm_rules::{Attr, DateRule, Position};
 
 use super::{KIND_FREE, naming, stream};
 use crate::ids::*;
@@ -285,6 +285,7 @@ fn sign(
 mod tests {
     use crate::generate::{first_divisions, small_params as small, *};
     use crate::world::test_rules;
+    use ofm_rules::{Attr, Position};
 
     #[test]
     fn club_level_spreads_evenly_by_reputation_rank() {

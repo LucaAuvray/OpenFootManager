@@ -1,7 +1,9 @@
 //! Continental competitions as data: the confederation (access list, coefficient scales,
 //! invented history), each competition (rounds, paths, dates, bonuses) and their dates.
 
-use crate::rules::{Criterion, Defaults, RulesError, ensure, in_file, parse};
+use crate::rules::{
+    Criterion, Defaults, Discipline, RESOLVED, RulesError, Squad, ensure, in_file, parse,
+};
 use crate::{DateRule, Interval, check_plans};
 use ofm_core::{Date, Weekday};
 use serde::{Deserialize, Serialize};
@@ -239,6 +241,11 @@ pub struct Confederation {
     pub access_delay: u8,
     /// A club's coefficient is at least this share of its nation's.
     pub club_share_permille: u16,
+    /// Inherited from the defaults when absent.
+    #[serde(default)]
+    pub squad: Option<Squad>,
+    #[serde(default)]
+    pub discipline: Option<Discipline>,
     pub supercup: ContinentalSupercup,
     pub history: History,
     pub access: Vec<AccessLine>,
@@ -247,6 +254,14 @@ pub struct Confederation {
 }
 
 impl Confederation {
+    pub fn squad(&self) -> Squad {
+        self.squad.expect(RESOLVED)
+    }
+
+    pub fn discipline(&self) -> Discipline {
+        self.discipline.expect(RESOLVED)
+    }
+
     pub fn competition_index(&self, key: &str) -> Option<usize> {
         self.competitions.iter().position(|c| c.key == key)
     }
@@ -254,6 +269,9 @@ impl Confederation {
     /// Checks the confederation and its competitions; errors name the file and the key.
     pub fn check(&self, defaults: &Defaults) -> Result<(), RulesError> {
         const CONF: &str = "continental/confederation.toml";
+        (self.squad().check("squad"))
+            .and_then(|()| self.discipline().check("discipline"))
+            .map_err(in_file(CONF))?;
         ensure(self.ranks > 0, "ranks", "au moins un rang").map_err(in_file(CONF))?;
         ensure(self.seasons > 0, "seasons", "au moins une saison").map_err(in_file(CONF))?;
         ensure(self.min_size >= 2, "min_size", "au moins 2 clubs").map_err(in_file(CONF))?;
@@ -708,6 +726,8 @@ pub fn from_continental_texts(
         c.key = file.trim_end_matches(".toml").to_string();
         conf.competitions.push(c);
     }
+    conf.squad.get_or_insert(defaults.squad);
+    conf.discipline.get_or_insert(defaults.discipline);
     conf.competitions.sort_by_key(|c| c.tier);
     conf.check(defaults)?;
     Ok(conf)

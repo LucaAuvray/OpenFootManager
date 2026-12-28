@@ -1,0 +1,260 @@
+# Réglages du moteur de match, calibrés par simulation de masse (ofm-match/tests/calibration.rs pour
+# le jeu lui-même, ofm-sim/tests/milestone1a.rs pour les résultats du monde).
+# Cotes entre 0 et 1, distances en mètres, durées en secondes sauf mention contraire. « Log-cote » :
+# 0 pour une chance sur deux, +1 pour 73 %, +2 pour 88 %, +3 pour 95 %.
+
+# De quels attributs est faite chaque qualité, avec leur poids.
+[skills]
+pass = { passing = 4, decisions = 1, composure = 1 }
+vision = { creativity = 3, anticipation = 1 }
+control = { first_touch = 4, composure = 1, balance = 1 }
+dribble = { dribbling = 4, agility = 1, acceleration = 1, balance = 1 }
+shield = { strength = 2, balance = 2, first_touch = 1 }
+tackle = { tackling = 4, anticipation = 1, strength = 1, balance = 1 }
+intercept = { anticipation = 3, positioning = 2, concentration = 1 }
+mark = { marking = 3, positioning = 2, concentration = 1 }
+aerial = { heading = 2, jumping = 2, strength = 1 }
+shot = { shooting = 4, composure = 1 }
+header = { heading = 4, composure = 1 }
+penalty = { shooting = 2, composure = 2, set_pieces = 1 }
+set_piece = { set_pieces = 4, passing = 1 }
+speed = { pace = 1 }
+burst = { acceleration = 1 }
+stamina = { stamina = 1 }
+aggression = { aggression = 1 }
+choose = { decisions = 3, teamwork = 1 }
+support = { teamwork = 2, anticipation = 1, positioning = 1 }
+grit = { determination = 3, leadership = 1, concentration = 1 }
+stop = { shot_stopping = 1 }
+hold = { handling = 1 }
+claim = { high_balls = 1 }
+rush = { sweeping = 1 }
+
+# Attributs comptés double pour juger un joueur à un poste.
+[positions]
+goalkeeper = ["shot_stopping"]
+centre_back = ["marking", "tackling", "heading", "positioning", "strength", "anticipation"]
+full_back = ["tackling", "pace", "stamina", "marking", "passing"]
+defensive_mid = ["tackling", "passing", "anticipation", "positioning", "stamina"]
+central_mid = ["passing", "first_touch", "decisions", "stamina", "teamwork"]
+wide_mid = ["passing", "dribbling", "stamina", "pace", "teamwork"]
+attacking_mid = ["passing", "first_touch", "creativity", "shooting", "decisions"]
+winger = ["dribbling", "pace", "acceleration", "passing", "shooting"]
+striker = ["shooting", "composure", "anticipation", "acceleration", "heading"]
+
+[duel]
+skill_weight = 0.09
+flatten = 0.12
+home_edge = 0.7
+fatigue_loss = 0.4
+unfamiliar_loss = 0.25
+
+[movement]
+speed_base = 6.2
+speed_per_point = 0.13
+burst_base = 2.4
+burst_per_point = 0.09
+cruise = 0.6
+with_ball = 0.75
+energy_per_km = 0.022
+sprint_cost = 0.6
+half_time_rest = 0.05
+
+[shape]
+attack_base = 0.0
+attack_follow = 0.55
+attack_length = 42.0
+attack_width = 0.85
+defend_base = 3.0
+defend_follow = 0.42
+defend_length = 20
+defend_width = 0.48
+slide_attack = 0.15
+slide_defend = 0.4
+height_step = 3.0
+width_step = 0.06
+forward_step = 3.0
+roam = 2.5
+roam_step = 1.5
+run_length = 9.0
+run_odds = 0.35
+offside_margin = 0.8
+offside_error = 5.0
+support_pull = 0.35
+mark_radius = 14
+tired_stretch = 4.0
+mark_pull = 0.8
+mark_danger = 0.9
+mark_step = 0.1
+press_radius = 16.0
+press_step = 5.0
+
+[choice]
+value_base = 0.006
+value_advance = 0.02
+value_goal = 0.17
+value_radius = 11
+noise = 0.25
+noise_step = 0.012
+caution = 2.0
+crowded = 0.7
+shot_bias = 0.9
+carry_bias = 0.95
+carry_odds = 0.3
+carry_space = 0.09
+cross_value = 0.024
+clear_cost = 0.02
+long_bias = 0.55
+direct_step = 0.1
+long_shot_step = 0.2
+shot_range = 24.0
+look_ticks = 3.8
+tempo_step = 0.12
+
+[pass]
+ease = 4.4
+ease_per_metre = 0.06
+ease_pressure = 0.9
+long_ease = 2.6
+long_ease_per_metre = 0.03
+speed_base = 12.0
+speed_per_metre = 0.2
+long_speed = 22.0
+reach = 0.8
+reach_speed = 4.5
+cut = 0.5
+error = 0.15
+out = 0.95
+control = 3.8
+control_pressure = 1.8
+through_lead = 9.0
+clearance = 32.0
+
+[challenge]
+range = 1.6
+rate = 0.05
+rate_step = 0.15
+hold_up = 2.2
+take_on = 2.0
+win = 0.6
+loose = 0.45
+out = 0.5
+beaten_ticks = 4.0
+aerial_defender = 0.55
+aerial_range = 3.0
+aerial_foul = 0.08
+aerial_kept = 0.45
+
+[shot]
+spread = 0.45
+header = 0.28
+pressure = 0.35
+block = 0.45
+on_target = 0.3
+woodwork = 0.03
+held = 0.6
+parried_out = 0.65
+blocked_out = 0.45
+free_kick = 0.06
+free_kick_range = 28.0
+free_kick_direct = 0.7
+penalty = 0.75
+
+[cross]
+delivery = 0.5
+corner_delivery = 0.6
+free_kick = 0.6
+claim = 0.12
+cleared_out = 0.25
+near = 5.0
+far = 13.0
+
+[referee]
+foul = 0.2
+foul_in_area = 0.4
+aggression = 0.04
+stakes = 0.05
+strictness = 0.3
+home_lean = 0.06
+yellow = 0.165
+red = 0.002
+booked_care = 0.5
+
+[clock]
+throw_in = 18
+goal_kick = 25.0
+corner = 32.0
+free_kick = 27.0
+penalty = 90.0
+goal = 55.0
+substitution = 18.0
+injury = 50.0
+card = 25.0
+added_base = 80
+added_share = 0.5
+
+[injury]
+challenge = 0.001
+foul = 0.008
+strain = 0.00018
+strain_tired = 4.0
+handicap = 0.12
+
+# Durée d'indisponibilité, en jours : à peu près la moitié des blessures dure plus d'une semaine.
+[[severities]]
+weight = 20
+min_days = 1
+max_days = 3
+plays_on = true
+[[severities]]
+weight = 25
+min_days = 4
+max_days = 7
+[[severities]]
+weight = 37
+min_days = 8
+max_days = 28
+[[severities]]
+weight = 14
+min_days = 29
+max_days = 90
+[[severities]]
+weight = 4
+min_days = 91
+max_days = 260
+
+[bench]
+first_minute = 58.0
+spacing = 11.0
+gain = -0.02
+chase_minute = 62.0
+
+# Ce que le temps laisse du contrôle et du jeu long, l'effort en plus, et sa fréquence par mois (%).
+[weather]
+rain = { control = 0.95, long_pass = 0.95, effort = 0.05, odds = [25, 22, 22, 22, 20, 14, 10, 10, 15, 22, 26, 26] }
+wind = { control = 0.98, long_pass = 0.85, effort = 0.03, odds = [12, 12, 14, 10, 6, 4, 3, 3, 6, 10, 12, 12] }
+heat = { control = 1.0, long_pass = 1.0, effort = 0.15, odds = [0, 0, 0, 2, 10, 24, 32, 30, 14, 2, 0, 0] }
+
+[rating]
+base = 6.2
+goal = 0.9
+assist = 0.5
+key_pass = 0.1
+shot_on_target = 0.08
+dribble = 0.05
+cross = 0.05
+tackle = 0.06
+interception = 0.04
+aerial = 0.03
+recovery = 0.015
+clearance = 0.03
+prevented = 0.7
+conceded = 0.12
+clean_sheet = 0.35
+foul = 0.05
+offside = 0.04
+yellow = 0.2
+red = 1.2
+pass = 0.04
+finishing = 0.3
+beaten = 0.04

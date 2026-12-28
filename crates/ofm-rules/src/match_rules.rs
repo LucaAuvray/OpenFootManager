@@ -1,0 +1,500 @@
+//! Settings of the match engine, read from `data/match.toml`. Every value carries its allowed
+//! range: a community file with an absurd value is refused with the key at fault.
+
+use std::collections::BTreeMap;
+
+use crate::rules::{RulesError, ensure};
+use crate::{Attr, Position};
+use serde::{Deserialize, Serialize};
+
+/// A table of settings with the allowed range of each.
+macro_rules! settings {
+    ($($(#[$doc:meta])* $table:ident { $($(#[$field_doc:meta])* $field:ident: $min:literal..=$max:literal,)* })*) => {$(
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub struct $table {
+            $($(#[$field_doc])* pub $field: f32,)*
+        }
+
+        impl $table {
+            fn check(&self, table: &str) -> Result<(), RulesError> {
+                $(ensure(
+                    ($min..=$max).contains(&self.$field), // refuses NaN too
+                    &format!("{table}.{}", stringify!($field)),
+                    format!("{} : entre {} et {}", self.$field, $min, $max),
+                )?;)*
+                Ok(())
+            }
+        }
+    )*};
+}
+
+/// The attributes a skill draws on, each with its weight.
+pub type Mix = BTreeMap<Attr, u8>;
+
+macro_rules! skills {
+    ($($(#[$doc:meta])* $skill:ident,)*) => {
+        /// What each skill is made of.
+        #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub struct SkillMixes {
+            $($(#[$doc])* pub $skill: Mix,)*
+        }
+
+        /// A player's skills, on the scale of the attributes.
+        #[derive(Clone, Copy, Debug, Default, PartialEq)]
+        pub struct Skills {
+            $($(#[$doc])* pub $skill: f32,)*
+        }
+
+        impl SkillMixes {
+            pub fn of(&self, attrs: &[u8; Attr::COUNT]) -> Skills {
+                Skills { $($skill: mean(&self.$skill, attrs),)* }
+            }
+
+            fn check(&self) -> Result<(), RulesError> {
+                $(ensure(
+                    self.$skill.values().any(|&w| w > 0),
+                    concat!("skills.", stringify!($skill)),
+                    "il faut au moins un attribut de poids non nul",
+                )?;)*
+                Ok(())
+            }
+        }
+    };
+}
+
+fn mean(mix: &Mix, attrs: &[u8; Attr::COUNT]) -> f32 {
+    let (mut sum, mut weights) = (0u32, 0u32);
+    for (&attr, &weight) in mix {
+        sum += u32::from(attrs[attr as usize]) * u32::from(weight);
+        weights += u32::from(weight);
+    }
+    sum as f32 / weights as f32
+}
+
+skills! {
+    pass,
+    /// Sees the difficult pass.
+    vision,
+    /// Tames a ball received.
+    control,
+    dribble,
+    /// Keeps the ball under a challenge.
+    shield,
+    tackle,
+    intercept,
+    /// Stays close to an opponent.
+    mark,
+    aerial,
+    shot,
+    header,
+    penalty,
+    set_piece,
+    speed,
+    burst,
+    stamina,
+    aggression,
+    /// Picks the best option.
+    choose,
+    /// Offers himself, times his runs.
+    support,
+    /// Resists fatigue at the end of a match.
+    grit,
+    /// Goalkeeper: stops a shot.
+    stop,
+    /// Goalkeeper: keeps hold of the ball.
+    hold,
+    /// Goalkeeper: comes for a cross.
+    claim,
+    /// Goalkeeper: comes out of his area.
+    rush,
+}
+
+settings! {
+    /// Distances in metres, speeds in metres per second.
+    MovementRules {
+        speed_base: 1.0..=9.0,
+        speed_per_point: 0.0..=0.3,
+        burst_base: 0.5..=6.0,
+        burst_per_point: 0.0..=0.3,
+        /// Share of his top speed a player uses to hold his place.
+        cruise: 0.2..=1.0,
+        /// Share of his top speed left with the ball at his feet.
+        with_ball: 0.3..=1.0,
+        /// Energy spent per kilometre by a player of stamina 10, out of 1.
+        energy_per_km: 0.0..=0.2,
+        /// Extra cost of a metre run at top speed.
+        sprint_cost: 0.0..=5.0,
+        /// Energy regained during half-time.
+        half_time_rest: 0.0..=0.5,
+    }
+    /// Where a team stands. "Follow" is the share of the ball's advance the last line takes.
+    ShapeRules {
+        attack_base: -20.0..=30.0,
+        attack_follow: 0.0..=1.0,
+        attack_length: 15.0..=70.0,
+        attack_width: 0.3..=1.0,
+        defend_base: -10.0..=30.0,
+        defend_follow: 0.0..=1.0,
+        defend_length: 10.0..=60.0,
+        defend_width: 0.2..=1.0,
+        /// Share of the ball's distance to the middle the block slides over.
+        slide_attack: 0.0..=1.0,
+        slide_defend: 0.0..=1.0,
+        /// Metres the last line moves per step of the "height" order.
+        height_step: 0.0..=8.0,
+        /// Share of width per step of the "width" order.
+        width_step: 0.0..=0.2,
+        /// Metres per step of the "forward" tendency.
+        forward_step: 0.0..=8.0,
+        /// Metres a player strays from his place, more with freedom.
+        roam: 0.0..=8.0,
+        roam_step: 0.0..=4.0,
+        /// Metres a run behind the defence covers, and its odds at each new look.
+        run_length: 0.0..=25.0,
+        run_odds: 0.0..=1.0,
+        /// Metres a forward keeps short of the offside line, and how far he misjudges it.
+        offside_margin: 0.0..=5.0,
+        offside_error: 0.0..=5.0,
+        support_pull: 0.0..=1.0,
+        mark_radius: 0.0..=25.0,
+        /// How much a tired block stretches.
+        tired_stretch: 0.0..=5.0,
+        mark_pull: 0.0..=1.0,
+        /// How much closer near the goal.
+        mark_danger: 0.0..=2.0,
+        mark_step: 0.0..=0.3,
+        press_radius: 1.0..=60.0,
+        press_step: 0.0..=15.0,
+    }
+    /// What a carrier weighs. Values are the odds of a goal from a place.
+    ChoiceRules {
+        value_base: 0.0..=0.2,
+        value_advance: 0.0..=0.5,
+        value_goal: 0.0..=1.0,
+        value_radius: 1.0..=50.0,
+        /// Misjudgement of an option by a player with 10 in decisions.
+        noise: 0.0..=1.0,
+        noise_step: 0.0..=0.05,
+        /// Weight of the danger of losing the ball.
+        caution: 0.0..=5.0,
+        /// Share of the value of a place lost with an opponent right there.
+        crowded: 0.0..=1.0,
+        shot_bias: 0.0..=5.0,
+        carry_bias: 0.0..=5.0,
+        /// Odds of beating a man with nobody near, and what each metre of space adds.
+        carry_odds: 0.0..=1.0,
+        carry_space: 0.0..=1.0,
+        /// Worth of a cross; a quarter more per team-mate in the area.
+        cross_value: 0.0..=0.5,
+        /// Worth lost by a clearance thirty metres from the goal; none on the goal line.
+        clear_cost: 0.0..=0.5,
+        long_bias: 0.0..=5.0,
+        /// Share per step of the "directness" order.
+        direct_step: 0.0..=0.5,
+        long_shot_step: 0.0..=0.5,
+        /// Farthest shot tried, in metres.
+        shot_range: 10.0..=50.0,
+        /// Ticks of half a second between two looks, with 0 in tempo.
+        look_ticks: 1.0..=12.0,
+        tempo_step: 0.0..=1.0,
+    }
+    PassRules {
+        /// Log-odds of an easy pass, lost per metre and lost under full pressure.
+        ease: 0.0..=8.0,
+        ease_per_metre: 0.0..=0.3,
+        ease_pressure: 0.0..=4.0,
+        long_ease: 0.0..=8.0,
+        long_ease_per_metre: 0.0..=0.3,
+        speed_base: 5.0..=30.0,
+        speed_per_metre: 0.0..=1.0,
+        long_speed: 10.0..=40.0,
+        /// Metres an opponent covers at once, then per second, to cut a pass.
+        reach: 0.0..=3.0,
+        reach_speed: 0.0..=10.0,
+        cut: 0.0..=1.0,
+        /// Metres of error of a missed pass, per metre of length.
+        error: 0.0..=1.0,
+        /// Odds that a poor pass near the touchline runs out.
+        out: 0.0..=1.0,
+        /// Log-odds of a clean first touch, lost under full pressure.
+        control: 0.0..=8.0,
+        control_pressure: 0.0..=4.0,
+        /// Metres ahead of the runner for a through ball.
+        through_lead: 0.0..=25.0,
+        clearance: 10.0..=60.0,
+    }
+    ChallengeRules {
+        /// Metres at which a defender can challenge, and the odds that he does, per half-second.
+        range: 0.5..=4.0,
+        rate: 0.0..=1.0,
+        rate_step: 0.0..=0.5,
+        /// Metres at which an opponent in the way slows the carrier down, and how much likelier
+        /// the challenge then is.
+        hold_up: 0.0..=5.0,
+        take_on: 0.0..=20.0,
+        /// Odds that the ball is won, with equal skills.
+        win: 0.01..=0.99,
+        /// Share of won challenges that send the ball loose, and out of play.
+        loose: 0.0..=1.0,
+        out: 0.0..=1.0,
+        /// Ticks of half a second a beaten defender loses.
+        beaten_ticks: 0.0..=20.0,
+        /// Odds that a set defence wins an aerial duel, with equal skills.
+        aerial_defender: 0.01..=0.99,
+        aerial_range: 0.5..=8.0,
+        aerial_foul: 0.0..=0.5,
+        /// Odds that the winner of a duel in the air keeps the ball.
+        aerial_kept: 0.0..=1.0,
+    }
+    ShotRules {
+        /// Odds of a goal: `c / (c + spread)`, where `c` is the cube of the angle of the goal.
+        spread: 0.01..=10.0,
+        /// Share of the odds left to a header, and lost under full pressure.
+        header: 0.05..=1.0,
+        pressure: 0.0..=1.0,
+        /// Odds that defenders in the way block it, per unit of crowd.
+        block: 0.0..=1.0,
+        /// Share of the shots neither scored nor blocked that hit the target or the woodwork.
+        on_target: 0.0..=1.0,
+        woodwork: 0.0..=0.3,
+        /// Odds that a saved shot is held, with equal skills, or goes for a corner.
+        held: 0.01..=0.99,
+        parried_out: 0.0..=1.0,
+        blocked_out: 0.0..=1.0,
+        free_kick: 0.0..=0.5,
+        free_kick_range: 15.0..=40.0,
+        /// Odds that a central free kick in range is shot at goal.
+        free_kick_direct: 0.0..=1.0,
+        penalty: 0.01..=0.99,
+    }
+    CrossRules {
+        /// Odds that the ball reaches the box, with a skill of 10.
+        delivery: 0.01..=0.99,
+        corner_delivery: 0.01..=0.99,
+        /// Odds that a free kick in the last third is sent into the area.
+        free_kick: 0.0..=1.0,
+        /// Odds that the goalkeeper claims it.
+        claim: 0.0..=0.99,
+        /// Odds that a won clearance goes for a corner.
+        cleared_out: 0.0..=1.0,
+        /// Metres from the goal of the header, at least and at most.
+        near: 2.0..=20.0,
+        far: 2.0..=25.0,
+    }
+    RefereeRules {
+        /// Odds that a challenge is a foul, with equal skills.
+        foul: 0.0..=0.9,
+        /// What is left of them inside the area.
+        foul_in_area: 0.0..=1.0,
+        /// Weight of a point of aggression over 10, and of a step of the stakes.
+        aggression: 0.0..=0.2,
+        stakes: 0.0..=0.5,
+        /// Share of fouls more or less for the strictest and the most lenient referee.
+        strictness: 0.0..=0.9,
+        /// Lean towards the home team.
+        home_lean: 0.0..=0.5,
+        yellow: 0.0..=1.0,
+        red: 0.0..=0.2,
+        /// What a booked player keeps of his challenges and of his odds of a second card.
+        booked_care: 0.0..=1.0,
+    }
+    /// Seconds.
+    ClockRules {
+        throw_in: 0.0..=60.0,
+        goal_kick: 0.0..=90.0,
+        corner: 0.0..=90.0,
+        free_kick: 0.0..=120.0,
+        penalty: 0.0..=300.0,
+        goal: 0.0..=180.0,
+        substitution: 0.0..=120.0,
+        injury: 0.0..=300.0,
+        card: 0.0..=120.0,
+        /// Added to each half before counting the stoppages, whose share follows.
+        added_base: 0.0..=300.0,
+        added_share: 0.0..=1.0,
+    }
+    InjuryRules {
+        /// Odds that a challenge, and a foul, hurts a player.
+        challenge: 0.0..=0.1,
+        foul: 0.0..=0.2,
+        /// Odds per minute of a strain at full energy, and how much more with none left.
+        strain: 0.0..=0.01,
+        strain_tired: 0.0..=20.0,
+        /// Share of skills lost by a player who stays on hurt.
+        handicap: 0.0..=0.9,
+    }
+    BenchRules {
+        /// Minute of the first planned change, minutes between two.
+        first_minute: 1.0..=90.0,
+        spacing: 1.0..=45.0,
+        /// Share of level a fresh player must bring over the tired one.
+        gain: -0.5..=1.0,
+        /// Goals behind or ahead count from this minute.
+        chase_minute: 1.0..=90.0,
+    }
+    DuelRules {
+        /// Log-odds per point of skill between two players.
+        skill_weight: 0.0..=1.0,
+        /// How fast a wide gap in skill stops counting in full, per point.
+        flatten: 0.0..=1.0,
+        /// Points of skill of the home side, off neutral ground.
+        home_edge: 0.0..=5.0,
+        /// Share of skills lost with no energy left.
+        fatigue_loss: 0.0..=0.9,
+        /// Share of skills lost in a position never played.
+        unfamiliar_loss: 0.0..=0.9,
+    }
+    /// Points of a player's rating out of ten.
+    RatingRules {
+        base: 1.0..=10.0,
+        goal: 0.0..=3.0,
+        assist: 0.0..=3.0,
+        key_pass: 0.0..=1.0,
+        shot_on_target: 0.0..=1.0,
+        dribble: 0.0..=1.0,
+        cross: 0.0..=1.0,
+        tackle: 0.0..=1.0,
+        interception: 0.0..=1.0,
+        aerial: 0.0..=1.0,
+        recovery: 0.0..=1.0,
+        clearance: 0.0..=1.0,
+        /// Per goal prevented, by the odds of the shots faced.
+        prevented: 0.0..=3.0,
+        conceded: 0.0..=1.0,
+        clean_sheet: 0.0..=2.0,
+        foul: 0.0..=1.0,
+        offside: 0.0..=1.0,
+        yellow: 0.0..=2.0,
+        red: 0.0..=5.0,
+        /// Pass completion over the expected odds of the passes tried, per extra pass.
+        pass: 0.0..=1.0,
+        /// Per goal scored above the odds of the shots tried.
+        finishing: 0.0..=2.0,
+        beaten: 0.0..=1.0,
+    }
+}
+
+/// Share of a skill or of energy a weather leaves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeatherEffect {
+    pub control: f32,
+    pub long_pass: f32,
+    /// Extra energy spent.
+    pub effort: f32,
+    /// Odds per month, January first, in per cent.
+    pub odds: [u8; 12],
+}
+
+/// The sky over a match; anything else is a calm day.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeatherRules {
+    pub rain: WeatherEffect,
+    pub wind: WeatherEffect,
+    pub heat: WeatherEffect,
+}
+
+/// How long an injury keeps a player out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Severity {
+    pub weight: u8,
+    pub min_days: u16,
+    pub max_days: u16,
+    /// He finishes the match.
+    #[serde(default)]
+    pub plays_on: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MatchRules {
+    pub skills: SkillMixes,
+    /// Attributes counted twice to judge a player in a position.
+    pub positions: BTreeMap<Position, Vec<Attr>>,
+    pub duel: DuelRules,
+    pub movement: MovementRules,
+    pub shape: ShapeRules,
+    pub choice: ChoiceRules,
+    pub pass: PassRules,
+    pub challenge: ChallengeRules,
+    pub shot: ShotRules,
+    pub cross: CrossRules,
+    pub referee: RefereeRules,
+    pub clock: ClockRules,
+    pub injury: InjuryRules,
+    pub severities: Vec<Severity>,
+    pub bench: BenchRules,
+    pub weather: WeatherRules,
+    pub rating: RatingRules,
+}
+
+impl MatchRules {
+    pub(crate) fn check(&self) -> Result<(), RulesError> {
+        self.skills.check()?;
+        for position in Position::ALL {
+            ensure(
+                self.positions.contains_key(&position),
+                "positions",
+                format!("poste {position:?} absent"),
+            )?;
+        }
+        self.duel.check("duel")?;
+        self.movement.check("movement")?;
+        self.shape.check("shape")?;
+        self.choice.check("choice")?;
+        self.pass.check("pass")?;
+        self.challenge.check("challenge")?;
+        self.shot.check("shot")?;
+        self.cross.check("cross")?;
+        ensure(
+            self.cross.near <= self.cross.far,
+            "cross.near",
+            "au plus égal à cross.far",
+        )?;
+        self.referee.check("referee")?;
+        self.clock.check("clock")?;
+        self.injury.check("injury")?;
+        self.bench.check("bench")?;
+        self.rating.check("rating")?;
+        ensure(
+            self.severities.iter().any(|s| s.weight > 0),
+            "severities",
+            "il en faut au moins une de poids non nul",
+        )?;
+        for (i, s) in self.severities.iter().enumerate() {
+            ensure(
+                s.min_days <= s.max_days && s.max_days <= 700,
+                &format!("severities[{i}]"),
+                "min_days au plus égal à max_days, 700 jours au plus",
+            )?;
+        }
+        let weathers = [
+            ("rain", &self.weather.rain),
+            ("wind", &self.weather.wind),
+            ("heat", &self.weather.heat),
+        ];
+        for (name, w) in weathers {
+            ensure(
+                (0.1..=1.0).contains(&w.control)
+                    && (0.1..=1.0).contains(&w.long_pass)
+                    && (0.0..=1.0).contains(&w.effort),
+                &format!("weather.{name}"),
+                "control et long_pass entre 0.1 et 1, effort entre 0 et 1",
+            )?;
+        }
+        for month in 0..12 {
+            let odds: u32 = weathers.iter().map(|(_, w)| u32::from(w.odds[month])).sum();
+            ensure(
+                odds <= 100,
+                "weather",
+                format!("mois {} : plus de 100 % au total", month + 1),
+            )?;
+        }
+        Ok(())
+    }
+}

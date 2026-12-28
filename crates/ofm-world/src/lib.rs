@@ -12,6 +12,7 @@ pub use generate::{GenParams, WorldSize, generate};
 pub use ids::*;
 pub use model::*;
 pub use names::Names;
+pub use ofm_rules::{Attr, Position};
 pub use save::{
     FORMAT_VERSION, MAGIC, MAX_SECTION_BYTES, SaveError, from_bytes, load, save, to_bytes,
 };

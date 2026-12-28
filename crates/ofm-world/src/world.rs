@@ -9,6 +9,8 @@ use crate::continental::*;
 use crate::ids::*;
 use crate::model::*;
 use crate::names::Names;
+#[cfg(test)]
+use ofm_rules::{Attr, Position};
 
 const MAX_REPUTATION: u16 = 10_000;
 

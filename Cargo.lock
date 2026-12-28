@@ -140,6 +140,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofm-match"
+version = "0.1.0"
+dependencies = [
+ "ofm-core",
+ "ofm-rules",
+ "serde",
+]
+
+[[package]]
 name = "ofm-rules"
 version = "0.1.0"
 dependencies = [

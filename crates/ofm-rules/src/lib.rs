@@ -6,10 +6,13 @@ mod continental;
 mod date_rule;
 mod format;
 mod league_phase;
+mod match_rules;
+mod player;
 mod ranking;
 mod rules;
 mod schedule;
 mod stage_plan;
+mod tactics;
 
 pub use access::{
     AccessRank, Allocated, Berth, Place, Via, access_rank, allocate, berth_order, domestic_berths,
@@ -35,14 +38,18 @@ pub use format::{
     seeded_pairs,
 };
 pub use league_phase::{LpDraw, LpMatch, LpTeam, draw_league_phase};
+pub use match_rules::{MatchRules, Severity, SkillMixes, Skills, WeatherEffect, WeatherRules};
+pub use player::{Attr, Position};
 pub use ranking::{Played, Ranking, Row, Separator, Split, rank};
 pub use rules::{
-    Balance, Boundary, CalendarModel, Criterion, CupRules, Defaults, LastResort, NationLevel,
-    NationProfile, PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, Side, SupercupDates,
-    SupercupFormat, SupercupRules, SupercupTiming, Tie, WeekendDay, playoff_winners,
+    Balance, Boundary, CalendarModel, Criterion, CupRules, Defaults, Discipline, LastResort,
+    NationLevel, NationProfile, PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, Side,
+    Squad, SupercupDates, SupercupFormat, SupercupRules, SupercupTiming, Tie, WeekendDay,
+    playoff_winners,
 };
 pub use schedule::round_robin;
 pub use stage_plan::{
     CompetitionPlan, Filled, PlanInput, StageCount, check_plans, full_places, next_entry, plan_all,
     plan_competition,
 };
+pub use tactics::{ELEVEN, Formation, Orders, PlayingRole, Slot, Tactics, Tendencies};

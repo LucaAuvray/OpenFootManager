@@ -10,6 +10,10 @@ draw = 1000
 seasons = 5
 access_delay = 2
 club_share_permille = 200
+# Twelve substitutes on the sheet. A yellow-card ban at the fourth, then every second one; the count
+# starts again at the league phase and at the semi-finals.
+squad = { bench = 12, substitutions = 5, windows = 3, extra_time_substitutions = 1 }
+discipline = { first = 4, step = 2, second_yellow = 1, red = [1, 3] }
 supercup = { name = "Supercoupe Continentale", date = { start = { month = 8, day = 6, weekday = "wed" } } }
 history = { best = 23000, decay_permille = 940, noise_percent = 15 }
 
