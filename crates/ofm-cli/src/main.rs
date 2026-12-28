@@ -1,5 +1,7 @@
 //! `ofm`: headless command line for OpenFootManager.
 
+mod continental;
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -7,10 +9,10 @@ use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use ofm_core::{Date, Weekday};
-use ofm_rules::{Criterion, RuleSet, Separator};
+use ofm_rules::{Criterion, Ranking, RuleSet, Separator};
 use ofm_sim::{Simulation, league_ranking};
 use ofm_world::{
-    ClubId, CompetitionId, CompetitionKind, EditionId, GenParams, NationId, Outcome, Reason,
+    ClubId, CompetitionId, CompetitionKind, EditionId, GenParams, NationId, Outcome, Reason, Score,
     Season, SeasonId, TeamId, TeamKind, World, WorldSize, load, save,
 };
 
@@ -20,6 +22,8 @@ const USAGE: &str = "usage :
   ofm classement <fichier> [--competition <nom>]
   ofm calendrier <fichier> --club <nom> [--nation <nom>]
   ofm palmares <fichier> [--nation <nom>]
+  ofm coefficients <fichier> [--clubs]
+  ofm qualification <fichier> --club <nom> [--nation <nom>]
   ofm info <fichier>";
 
 /// How far `simuler` goes.
@@ -58,6 +62,16 @@ enum Command {
         path: PathBuf,
         nation: Option<String>,
     },
+    Coefficients {
+        path: PathBuf,
+        /// The best clubs rather than the nations.
+        clubs: bool,
+    },
+    Qualification {
+        path: PathBuf,
+        club: String,
+        nation: Option<String>,
+    },
     Info {
         path: PathBuf,
     },
@@ -84,6 +98,19 @@ fn file_and_options<'a>(
         tail = after;
     }
     Ok((path.into(), options))
+}
+
+/// `--club <name>`, with `--nation <name>` before or after it if any.
+fn club_and_nation(command: &str, options: &Options) -> Result<(String, Option<String>), String> {
+    match options[..] {
+        [("--club", club)] => Ok((club.to_owned(), None)),
+        [("--club", club), ("--nation", nation)] | [("--nation", nation), ("--club", club)] => {
+            Ok((club.to_owned(), Some(nation.to_owned())))
+        }
+        _ => Err(format!(
+            "{command} : --club <nom> attendu, --nation <nom> permise"
+        )),
+    }
 }
 
 fn count(name: &str, value: &str) -> Result<u32, String> {
@@ -167,17 +194,27 @@ fn parse(args: &[String]) -> Result<Command, String> {
         }
         "calendrier" => {
             let (path, options) = file_and_options("calendrier", rest)?;
-            let (club, nation) = match options[..] {
-                [("--club", club)] => (club, None),
-                [("--club", club), ("--nation", nation)]
-                | [("--nation", nation), ("--club", club)] => (club, Some(nation.to_owned())),
-                _ => return Err("calendrier : --club <nom> attendu, --nation <nom> permise".into()),
-            };
-            Ok(Command::Fixtures {
-                path,
-                club: club.to_owned(),
-                nation,
-            })
+            let (club, nation) = club_and_nation("calendrier", &options)?;
+            Ok(Command::Fixtures { path, club, nation })
+        }
+        "qualification" => {
+            let (path, options) = file_and_options("qualification", rest)?;
+            let (club, nation) = club_and_nation("qualification", &options)?;
+            Ok(Command::Qualification { path, club, nation })
+        }
+        "coefficients" => {
+            let (flags, files): (Vec<&String>, _) = rest.iter().partition(|a| a.starts_with("--"));
+            match (&files[..], &flags[..]) {
+                ([path], []) => Ok(Command::Coefficients {
+                    path: path.into(),
+                    clubs: false,
+                }),
+                ([path], [flag]) if *flag == "--clubs" => Ok(Command::Coefficients {
+                    path: path.into(),
+                    clubs: true,
+                }),
+                _ => Err("coefficients : un fichier attendu, seule --clubs est permise".into()),
+            }
         }
         "palmares" => {
             let (path, options) = file_and_options("palmares", rest)?;
@@ -217,6 +254,10 @@ fn main() -> ExitCode {
         Command::Table { path, competition } => table(&path, competition.as_deref()),
         Command::Fixtures { path, club, nation } => fixtures(&path, &club, nation.as_deref()),
         Command::Honours { path, nation } => honours(&path, nation.as_deref()),
+        Command::Coefficients { path, clubs } => coefficients(&path, clubs),
+        Command::Qualification { path, club, nation } => {
+            qualification(&path, &club, nation.as_deref())
+        }
         Command::Info { path } => info(&path),
     };
     match result {
@@ -338,14 +379,14 @@ fn separator_text(by: Separator, (a, b): (i32, i32)) -> String {
     }
 }
 
-/// The league table as the league closes on it: one line per team, then one per tie-break.
+/// The league table as the league closes on it.
 fn table_lines(w: &World, edition: EditionId) -> Vec<String> {
-    let ranking = league_ranking(w, edition);
-    let names: Vec<String> = ranking
-        .rows
-        .iter()
-        .map(|r| team_name(w, TeamId(r.team)))
-        .collect();
+    ranking_lines(&league_ranking(w, edition), |team| team_name(w, team))
+}
+
+/// One line per team, then one per tie-break.
+fn ranking_lines(ranking: &Ranking, name: impl Fn(TeamId) -> String) -> Vec<String> {
+    let names: Vec<String> = ranking.rows.iter().map(|r| name(TeamId(r.team))).collect();
     let width = names
         .iter()
         .map(|n| n.chars().count())
@@ -390,36 +431,42 @@ fn weekday_text(day: Weekday) -> &'static str {
     ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."][usize::from(day.index())]
 }
 
-/// The team's matches of its nation's current season, by date.
+/// "2-1", "2-2 a.p. t.a.b. 4-3".
+fn score_text(s: &Score) -> String {
+    let (h, a) = s.total();
+    let mut text = format!("{h}-{a}");
+    if s.extra.is_some() {
+        text.push_str(" a.p.");
+    }
+    if let Some((ph, pa)) = s.penalties {
+        text.push_str(&format!(" t.a.b. {ph}-{pa}"));
+    }
+    text
+}
+
+/// The team's matches during its nation's current season, by date, the continental ones included.
 fn fixture_lines(w: &World, team: TeamId) -> Vec<String> {
     let Some(season) = current_season(w, w.nation_of_team(team)) else {
         return Vec::new();
     };
-    let mut rows: Vec<_> = w
-        .editions_of_season(season)
-        .iter()
-        .flat_map(|&e| w.fixtures_of(e))
+    let dates = w.seasons[season.index()].start..=w.seasons[season.index()].end;
+    let mut rows: Vec<_> = (w.fixtures_of_team(team).iter())
         .map(|&f| (f, &w.fixtures[f.index()]))
-        .filter(|(_, f)| f.home == team || f.away == team)
+        .filter(|(_, fx)| {
+            let of = w.editions[fx.edition.index()].season;
+            let continental = w.seasons[of.index()].nation.is_none();
+            of == season || continental && dates.contains(&fx.date)
+        })
         .map(|(f, fx)| {
-            let score = fx.score.map_or_else(
-                || "—".to_owned(),
-                |s| {
-                    let (h, a) = s.total();
-                    let mut text = format!("{h}-{a}");
-                    if s.extra.is_some() {
-                        text.push_str(" a.p.");
-                    }
-                    if let Some((ph, pa)) = s.penalties {
-                        text.push_str(&format!(" t.a.b. {ph}-{pa}"));
-                    }
-                    text
-                },
-            );
+            let mut score = (fx.score.as_ref()).map_or_else(|| "—".to_owned(), score_text);
+            if let Some(first) = fx.moved_from {
+                let weekday = weekday_text(first.weekday());
+                score.push_str(&format!(" (décalé du {weekday} {first})"));
+            }
             (
                 (fx.date, f),
                 format!("{} {}", fx.date, weekday_text(fx.date.weekday())),
-                name_of(w, competition_of(w, fx.edition).name),
+                continental::round_label(w, fx),
                 team_name(w, fx.home),
                 team_name(w, fx.away),
                 score,
@@ -427,7 +474,7 @@ fn fixture_lines(w: &World, team: TeamId) -> Vec<String> {
         })
         .collect();
     rows.sort_by_key(|r| r.0);
-    let width = |pick: fn(&(_, String, &str, String, String, String)) -> usize| {
+    let width = |pick: fn(&(_, String, String, String, String, String)) -> usize| {
         rows.iter().map(pick).max().unwrap_or(0)
     };
     let (cw, hw, aw) = (
@@ -625,37 +672,44 @@ fn simulate(path: &Path, span: Span) -> Result<(), Box<dyn Error>> {
 
 fn table(path: &Path, competition: Option<&str>) -> Result<(), Box<dyn Error>> {
     let (w, named) = (load(path)?, competition.is_some());
-    let leagues = || {
+    let ranked = |kinds: &'static [CompetitionKind]| {
         (0..w.competitions.len())
             .map(CompetitionId::from_index)
-            .filter(|c| w.competitions[c.index()].kind == CompetitionKind::League)
+            .filter(|c| kinds.contains(&w.competitions[c.index()].kind))
     };
     let competition = match competition {
         Some(query) => find_by_name(
-            leagues().map(|c| (c, name_of(&w, w.competitions[c.index()].name).to_owned())),
+            ranked(&[CompetitionKind::League, CompetitionKind::Continental])
+                .map(|c| (c, name_of(&w, w.competitions[c.index()].name).to_owned())),
             query,
         )?,
-        None => leagues()
+        None => ranked(&[CompetitionKind::League])
             .find(|c| w.competitions[c.index()].tier == 1)
             .ok_or("aucun championnat dans ce monde")?,
     };
     let c = &w.competitions[competition.index()];
-    let season = (c.nation)
-        .and_then(|nation| current_season(&w, nation))
-        .ok_or("aucune saison en cours")?;
+    let season = match c.nation {
+        Some(nation) => current_season(&w, nation),
+        None => w.continental_seasons().last().copied(),
+    }
+    .ok_or("aucune saison en cours")?;
     let edition = w
         .edition_of(competition, season)
-        .ok_or("pas de championnat cette saison")?;
+        .ok_or("cette compétition ne se joue pas cette saison")?;
     println!(
         "{} — saison {}",
         name_of(&w, c.name),
         season_label(&w.seasons[season.index()])
     );
-    for line in table_lines(&w, edition) {
+    let lines = match c.nation {
+        Some(_) => table_lines(&w, edition),
+        None => continental::edition_lines(&w, edition),
+    };
+    for line in lines {
         println!("{line}");
     }
     if !named {
-        println!("\nautres championnats : --competition <nom>");
+        println!("\nautres championnats et coupes continentales : --competition <nom>");
     }
     Ok(())
 }
@@ -684,14 +738,37 @@ fn find_club(w: &World, query: &str, nation: Option<&str>) -> Result<ClubId, Str
     )
 }
 
+/// The first team of the club named `query` (`find_club`).
+fn find_team(w: &World, query: &str, nation: Option<&str>) -> Result<TeamId, String> {
+    let club = find_club(w, query, nation)?;
+    let teams = w.teams_of_club(club).iter().copied();
+    (teams.into_iter())
+        .find(|t| w.teams[t.index()].kind == TeamKind::Senior)
+        .ok_or_else(|| "ce club n'a pas d'équipe première".into())
+}
+
+fn coefficients(path: &Path, clubs: bool) -> Result<(), Box<dyn Error>> {
+    let w = load(path)?;
+    let lines = match clubs {
+        true => continental::club_coefficient_lines(&w),
+        false => continental::coefficient_lines(&w),
+    };
+    lines.iter().for_each(|line| println!("{line}"));
+    Ok(())
+}
+
+fn qualification(path: &Path, club: &str, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let w = load(path)?;
+    let team = find_team(&w, club, nation)?;
+    for line in continental::qualification_lines(&w, team) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 fn fixtures(path: &Path, club: &str, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
     let w = load(path)?;
-    let club = find_club(&w, club, nation)?;
-    let team = *w
-        .teams_of_club(club)
-        .iter()
-        .find(|t| w.teams[t.index()].kind == TeamKind::Senior)
-        .ok_or("ce club n'a pas d'équipe première")?;
+    let team = find_team(&w, club, nation)?;
     let season = current_season(&w, w.nation_of_team(team)).ok_or("aucune saison en cours")?;
     println!(
         "{} — saison {}",
@@ -710,8 +787,13 @@ fn honours(path: &Path, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
         Some(query) => vec![find_nation(&w, query)?],
         None => (0..w.nations.len()).map(NationId::from_index).collect(),
     };
+    if nation.is_none() {
+        for line in continental::honours_lines(&w) {
+            println!("{line}");
+        }
+    }
     for (i, n) in nations.into_iter().enumerate() {
-        if i > 0 {
+        if i > 0 || nation.is_none() {
             println!();
         }
         for line in honours_lines(&w, n) {
@@ -753,12 +835,15 @@ fn info(path: &Path) -> Result<(), Box<dyn Error>> {
             );
         }
     }
+    for line in continental::info_lines(&w) {
+        println!("{line}");
+    }
     println!("chargé en {loaded:.2?}");
     Ok(())
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use ofm_world::{NationId, Season};
 
@@ -802,7 +887,7 @@ mod tests {
         );
     }
 
-    fn rules() -> RuleSet {
+    pub(crate) fn rules() -> RuleSet {
         RuleSet::load_dir(Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../data"
@@ -863,6 +948,28 @@ mod tests {
             })
         );
         assert_eq!(
+            parse(&args("coefficients m.ofm --clubs")),
+            Ok(Command::Coefficients {
+                path: "m.ofm".into(),
+                clubs: true
+            })
+        );
+        assert_eq!(
+            parse(&args("coefficients m.ofm")),
+            Ok(Command::Coefficients {
+                path: "m.ofm".into(),
+                clubs: false
+            })
+        );
+        assert_eq!(
+            parse(&args("qualification m.ofm --club Orsk --nation Vellaria")),
+            Ok(Command::Qualification {
+                path: "m.ofm".into(),
+                club: "Orsk".into(),
+                nation: Some("Vellaria".into())
+            })
+        );
+        assert_eq!(
             parse(&args("palmares m.ofm --nation Orsk")),
             Ok(Command::Honours {
                 path: "m.ofm".into(),
@@ -885,6 +992,8 @@ mod tests {
             "simuler m.ofm --saisons 0",
             "simuler m.ofm --jours x",
             "calendrier m.ofm",
+            "qualification m.ofm",
+            "coefficients m.ofm --club Orsk",
             "calendrier m.ofm --nation Vellaria",
             "calendrier m.ofm --club Orsk --saison 2",
             "classement",

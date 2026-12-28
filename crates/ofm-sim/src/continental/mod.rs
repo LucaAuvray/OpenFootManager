@@ -20,6 +20,7 @@ pub use coefficient::{
 };
 pub use league::league_phase_ranking;
 pub(crate) use open::open;
+pub use open::qualifying_season;
 
 use crate::knockout::{competition, create_match, other, tie_winner};
 use crate::rest::ensure_rest;

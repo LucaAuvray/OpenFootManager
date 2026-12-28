@@ -19,7 +19,7 @@ use ofm_world::{ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId,
 
 pub use continental::{
     SeasonPoints, club_coefficient, league_phase_ranking, nation_coefficient, nation_ranking,
-    nation_season_value, season_points,
+    nation_season_value, qualifying_season, season_points,
 };
 pub use league::league_ranking;
 pub use plan::{check_feasibility, national_continental_weeks};

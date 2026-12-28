@@ -97,7 +97,7 @@ fn qualified(
                 .map(|&(k, t)| (k, t.0))
                 .collect();
             let access: AccessRank = access_rank(conf, rank, best.contains(&nation), freed);
-            let (table, cup) = last_finished(w, nation);
+            let (table, cup) = last_finished(w, nation, year);
             let (allocated, mut unused) = allocate(conf, access, &table, cup, &own);
             berths.extend(allocated.into_iter().map(|a| (a, rank)));
             vacated.append(&mut unused);
@@ -116,25 +116,49 @@ fn qualified(
     (berths, vacated)
 }
 
-/// Top division by final position and cup winner of the nation's last season with both.
-fn last_finished(w: &World, nation: NationId) -> (Vec<u32>, Option<u32>) {
-    let of_kind = |s: SeasonId, kind, tier| {
-        (w.editions_of_season(s).iter().copied())
+/// Editions of the top division and the cup of a national season.
+fn league_and_cup(w: &World, season: SeasonId) -> Option<(EditionId, EditionId)> {
+    let of_kind = |kind, tier| {
+        (w.editions_of_season(season).iter().copied())
             .find(|&e| (competition(w, e).kind, competition(w, e).tier) == (kind, tier))
     };
-    (w.seasons_of(nation).iter().rev())
-        .find_map(|&s| {
-            let league = of_kind(s, CompetitionKind::League, 1)?;
-            let cup = winner(w, of_kind(s, CompetitionKind::Cup, 0)?)?;
-            let mut table: Vec<(u16, u32)> = (w.outcomes_of(league).iter())
-                .map(|o| &w.outcomes[o.index()])
-                .map(|o| (o.position, o.team.0))
-                .collect();
-            table.sort_unstable();
-            let finished = !table.is_empty() && table.len() == w.entries_of(league).len();
-            finished.then(|| (table.into_iter().map(|(_, t)| t).collect(), Some(cup.0)))
+    Some((
+        of_kind(CompetitionKind::League, 1)?,
+        of_kind(CompetitionKind::Cup, 0)?,
+    ))
+}
+
+/// The season that gives a nation its places in the continental season starting in `year`: its
+/// last one whose top division and cup were over at the opening.
+pub fn qualifying_season(w: &World, nation: NationId, year: i32) -> Option<SeasonId> {
+    let opening = confederation(w).open.resolve(year);
+    (w.seasons_of(nation).iter().rev().copied()).find(|&s| {
+        league_and_cup(w, s).is_some_and(|(league, cup)| {
+            let matches = w.fixtures_of(league).iter().chain(w.fixtures_of(cup));
+            let ranked = w.outcomes_of(league).len();
+            ranked > 0
+                && ranked == w.entries_of(league).len()
+                && winner(w, cup).is_some()
+                && matches
+                    .map(|f| w.fixtures[f.index()].date)
+                    .all(|day| day < opening)
         })
-        .unwrap_or_default()
+    })
+}
+
+/// Top division by final position and cup winner of the season a nation qualifies by.
+fn last_finished(w: &World, nation: NationId, year: i32) -> (Vec<u32>, Option<u32>) {
+    let Some((league, cup)) = qualifying_season(w, nation, year).and_then(|s| league_and_cup(w, s))
+    else {
+        return Default::default();
+    };
+    let mut table: Vec<(u16, u32)> = (w.outcomes_of(league).iter())
+        .map(|o| &w.outcomes[o.index()])
+        .map(|o| (o.position, o.team.0))
+        .collect();
+    table.sort_unstable();
+    let table = table.into_iter().map(|(_, team)| team).collect();
+    (table, winner(w, cup).map(|team| team.0))
 }
 
 fn filled(conf: &Confederation, berths: &[(Allocated, u8)], vacated: Vec<u8>) -> Filled {
@@ -279,6 +303,7 @@ mod tests {
         CompetitionKind, EditionId, GenParams, NationId, SeasonId, TeamId, World, WorldSize,
     };
 
+    use super::qualifying_season;
     use crate::knockout::competition;
     use crate::test_support::{demo, rules};
     use crate::{NewGameError, Simulation, new_game};
@@ -419,6 +444,28 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 0);
+    }
+
+    #[test]
+    fn the_qualifying_season_stays_the_same_once_the_next_one_is_over() {
+        let mut sim = standard();
+        let qualifying = |w: &World| -> Vec<SeasonId> {
+            let nations = (0..w.nations.len()).map(NationId::from_index);
+            nations
+                .map(|n| qualifying_season(w, n, 2026).unwrap())
+                .collect()
+        };
+        let at_opening = qualifying(sim.world());
+        assert!(
+            at_opening
+                .iter()
+                .all(|s| sim.world().seasons[s.index()].synthetic)
+        );
+        sim.advance_until(d(2027, 1, 10)); // the calendar years are over
+        let w = sim.world();
+        assert_eq!(qualifying(w), at_opening);
+        let next = |n| qualifying_season(w, NationId(n), 2027).unwrap();
+        assert!((0..8).any(|n| next(n) != at_opening[n as usize]));
     }
 
     #[test]
