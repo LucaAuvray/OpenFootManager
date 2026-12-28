@@ -4,7 +4,8 @@
 mod common;
 
 use common::{Totals, fixture, mass, rules};
-use ofm_match::{Engine, MatchInput};
+use ofm_match::{Engine, MatchInput, Report, TieInput};
+use ofm_rules::Tie;
 
 fn within(totals: &Totals, name: &str, value: f64, low: f64, high: f64, misses: &mut Vec<String>) {
     eprintln!("{name:>30} {value:>9.3}   [{low} ; {high}]");
@@ -135,4 +136,37 @@ fn the_worth_of_each_cause_matches_the_engine() {
         eprintln!("explain.{name} : {measured:.2} mesuré, {told} dans les données");
         assert!((measured / f64::from(told) - 1.0).abs() < 0.25, "{name}");
     }
+}
+
+/// One-leg ties, the weaker side at home one time in two: the divisions of a standard world sit
+/// about two levels apart, and a cup needs its upsets.
+#[test]
+fn underdogs_go_through_cup_ties_as_often_as_targeted() {
+    let rules = rules();
+    let rules = &rules;
+    let through = |weak: i32| {
+        let mut engine = Engine::new(&rules.matches);
+        let ties = 1_000;
+        let wins = (0..ties).filter(|seed| {
+            let weak_home = seed % 2 == 0;
+            let (home, away) = if weak_home { (weak, 140) } else { (140, weak) };
+            let mut input = fixture(rules, *seed, home, away);
+            input.tie = Some(TieInput {
+                rule: Tie::ExtraTimeThenPenalties,
+                before: (0, 0),
+            });
+            let score = Report::new(engine.play(&input), &rules.matches).score;
+            let goals = |(h, a): (u8, u8)| i32::from(h) - i32::from(a);
+            let lead = [Some(score.regulation), score.extra, score.shootout];
+            (lead.into_iter().flatten().map(goals).sum::<i32>() > 0) == weak_home
+        });
+        wins.count() as f64 / ties as f64
+    };
+    let [one, two, three] = std::thread::scope(|s| {
+        let runs = [120, 100, 80].map(|weak| s.spawn(move || through(weak)));
+        runs.map(|r| r.join().unwrap())
+    });
+    eprintln!("exploits, une, deux et trois divisions plus bas : {one:.3} {two:.3} {three:.3}");
+    assert!((0.18..=0.30).contains(&one), "{one}");
+    assert!((0.045..=0.15).contains(&three), "{three}");
 }

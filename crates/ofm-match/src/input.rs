@@ -1,6 +1,8 @@
 //! Everything a match reads. The engine knows neither the world nor the date.
 
-use ofm_rules::{Attr, Formation, MatchRules, Orders, Position, Squad, Tendencies, Tie, Weather};
+use ofm_rules::{
+    Attr, ELEVEN, Formation, MatchRules, Orders, Position, Squad, Tendencies, Tie, Weather,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerInput {
@@ -23,6 +25,23 @@ pub struct TeamInput {
     /// The starters in the order of the slots, then the bench. Fewer than eleven players leave
     /// the last slots empty.
     pub players: Vec<PlayerInput>,
+}
+
+impl TeamInput {
+    /// Mean fitness of the starters for their places.
+    pub fn level(&self, rules: &MatchRules) -> f32 {
+        let starters = self.players.iter().zip(&self.formation.slots);
+        let sum: f32 = starters
+            .map(|(p, slot)| aptitude(&p.attrs, &p.positions, slot.position, rules))
+            .sum();
+        sum / self.players.len().clamp(1, ELEVEN) as f32
+    }
+}
+
+/// What is left on the pitch of a gap of `levels` between two elevens: against a much stronger
+/// side the small one surpasses itself, and the favourite takes it easy.
+pub(crate) fn felt_gap(levels: f32, rules: &MatchRules) -> f32 {
+    levels / (1.0 + rules.duel.underdog * levels.abs())
 }
 
 /// The tie a match can settle: its rule, and the goals of the earlier legs for the home and the

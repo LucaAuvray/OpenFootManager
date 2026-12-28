@@ -2,7 +2,7 @@
 
 use ofm_rules::{ELEVEN, MAX_SQUAD, MatchRules};
 
-use crate::input::{MatchInput, aptitude};
+use crate::input::{MatchInput, felt_gap};
 use crate::trace::{ChallengeEnd, Event, Kind, NOBODY, ShotEnd, Trace, pass, shot};
 
 /// Players of both squads: the index of a player in a trace is his index here.
@@ -62,7 +62,9 @@ pub struct PlayerLine {
     pub fouled: u16,
     pub offsides: u16,
     pub yellow: bool,
+    /// Sent off, straight or after a second yellow card.
     pub red: bool,
+    pub second_yellow: bool,
     /// Goalkeeper: shots stopped, goals conceded, odds of the shots on target he faced.
     pub saves: u16,
     pub conceded: u16,
@@ -330,13 +332,7 @@ impl Report {
     /// What made the goal difference, the heaviest cause first, in goals for the home team.
     pub fn causes(&self, input: &MatchInput, rules: &MatchRules) -> [(Cause, f32); 5] {
         let r = &rules.explain;
-        let level = |t: usize| {
-            let side = &input.teams[t];
-            let sum: f32 = (side.players.iter().zip(&side.formation.slots))
-                .map(|(p, slot)| aptitude(&p.attrs, &p.positions, slot.position, rules))
-                .sum();
-            sum / side.players.len().clamp(1, ELEVEN) as f32
-        };
+        let level = |t: usize| input.teams[t].level(rules);
         let absent =
             |t: usize| self.missing[t] + ELEVEN.saturating_sub(input.teams[t].players.len()) as f32;
         let scored = |t: usize| -> u16 {
@@ -345,7 +341,7 @@ impl Report {
         };
         let chances = (self.teams[0].expected as f32 - self.teams[1].expected as f32) / 1000.0;
         let goals = f32::from(scored(0)) - f32::from(scored(1));
-        let by_level = (level(0) - level(1)) * r.level;
+        let by_level = felt_gap(level(0) - level(1), rules) * r.level;
         let ground = if input.neutral { 0.0 } else { r.ground };
         let numbers = (absent(1) - absent(0)) * r.missing;
         let mut causes = [
@@ -474,6 +470,7 @@ impl Report {
             Kind::SecondYellow | Kind::Red => {
                 side.reds += 1;
                 line.red = true;
+                line.second_yellow = e.kind == Kind::SecondYellow;
             }
             Kind::Offside => {
                 side.offsides += 1;

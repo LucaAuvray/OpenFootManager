@@ -1,5 +1,5 @@
-# Réglages du moteur de match, calibrés par simulation de masse (ofm-match/tests/calibration.rs pour
-# le jeu lui-même, ofm-sim/tests/milestone1a.rs pour les résultats du monde).
+# Réglages du moteur de match, calibrés par simulation de masse (ofm-match/tests/statistics.rs et
+# tactics.rs pour le jeu lui-même, ofm-sim/tests/milestone1a.rs pour les résultats du monde).
 # Cotes entre 0 et 1, distances en mètres, durées en secondes sauf mention contraire. « Log-cote » :
 # 0 pour une chance sur deux, +1 pour 73 %, +2 pour 88 %, +3 pour 95 %.
 
@@ -43,9 +43,9 @@ winger = ["dribbling", "pace", "acceleration", "passing", "shooting"]
 striker = ["shooting", "composure", "anticipation", "acceleration", "heading"]
 
 [duel]
-skill_weight = 0.09
-flatten = 0.12
-home_edge = 0.7
+skill_weight = 0.08
+underdog = 0.11
+home_edge = 0.55
 fatigue_loss = 0.4
 unfamiliar_loss = 0.25
 
@@ -56,6 +56,7 @@ burst_base = 2.4
 burst_per_point = 0.09
 cruise = 0.6
 with_ball = 0.75
+clear_run = 1.0
 energy_per_km = 0.022
 sprint_cost = 0.6
 press_cost = 0.07
@@ -72,13 +73,13 @@ defend_length = 20
 defend_width = 0.48
 slide_attack = 0.15
 slide_defend = 0.4
-height_step = 3.0
+height_step = 1.7
 width_step = 0.06
-forward_step = 3.0
+forward_step = 3.7
 roam = 3.0
 roam_step = 3.0
 run_length = 9.0
-run_odds = 0.35
+run_odds = 0.19
 offside_margin = 0.8
 offside_error = 4.0
 support_pull = 0.35
@@ -86,7 +87,7 @@ mark_radius = 14
 tired_stretch = 4.0
 mark_pull = 0.8
 mark_danger = 0.9
-mark_step = 0.2
+mark_step = 0.3
 press_radius = 16.0
 press_step = 5.0
 
@@ -95,6 +96,7 @@ value_base = 0.006
 value_advance = 0.02
 value_goal = 0.166
 value_radius = 11
+clear_run = 0.12
 noise = 0.25
 noise_step = 0.012
 caution = 2.0
@@ -106,11 +108,12 @@ carry_space = 0.09
 cross_value = 0.024
 clear_cost = 0.02
 long_bias = 0.55
-direct_step = 0.1
+direct_step = 0.085
 long_shot_step = 0.2
 shot_range = 24.0
 look_ticks = 3.8
 tempo_step = 0.12
+tempo_noise = 0.2
 
 [pass]
 ease = 4.4
@@ -147,7 +150,7 @@ aerial_foul = 0.08
 aerial_kept = 0.45
 
 [shot]
-spread = 0.48
+spread = 0.5
 header = 0.28
 pressure = 0.35
 block = 0.45
@@ -264,9 +267,9 @@ beaten = 0.04
 # Buts d'écart par match que vaut chaque cause, pour expliquer un résultat ; mesurés par simulation de
 # masse (`the_worth_of_each_cause_matches_the_engine`).
 [explain]
-level = 0.38
-ground = 0.3
-missing = 1.95
+level = 0.42
+ground = 0.28
+missing = 1.6
 
 # Entre deux matchs : part de l'énergie manquante qui revient chaque jour.
 [recovery]

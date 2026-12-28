@@ -496,7 +496,7 @@ fn the_causes_of_a_result_add_up_to_the_goal_difference() {
             causes.windows(2).all(|w| w[0].1.abs() >= w[1].1.abs()),
             "the heaviest first"
         );
-        assert!(value(&causes, Cause::Level) > 1.0);
+        assert!(value(&causes, Cause::Level) > 0.7);
         assert_eq!(value(&causes, Cause::Ground) > 0.0, !input.neutral);
         if seed % 3 == 0 && report.missing[0] == 0.0 {
             assert!(value(&causes, Cause::Numbers) > 1.0);

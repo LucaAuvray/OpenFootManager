@@ -1,26 +1,23 @@
 //! Milestone 1a exit criterion: a season runs without intervention (standard world, seed 42).
-//! Then the performance budgets and the calibration of the score model.
+//! Then the results of the world against those of real football. The performance budgets are in
+//! `budgets.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 use ofm_core::Date;
-use ofm_rules::{Pyramid, RuleSet, blocked_ranges, pyramid_sizes};
+use ofm_rules::{RuleSet, blocked_ranges};
 use ofm_sim::{Simulation, league_ranking, new_game, team_strength};
-use ofm_world::generate::PERSONS_PER_CLUB;
 use ofm_world::{
     CompetitionKind, EditionId, Fixture, GenParams, NationId, Outcome, Reason, SeasonId, TeamId,
-    World, WorldSize, from_bytes, load, save, to_bytes,
+    World, WorldSize, from_bytes, to_bytes,
 };
 
 // Empreinte du monde démo, graine 42, après une saison. Elle doit être identique sous Linux et
 // Windows. Si un changement voulu du générateur, de la simulation, du format ou des données (les
 // règles de `data/`, dont balance.toml, sont sauvegardées dans le monde) la modifie, la mettre à
 // jour dans le même commit, comme `DEMO_FINGERPRINT` (ofm-world/tests/milestone0.rs).
-const DEMO_SEASON_FINGERPRINT: u32 = 1810938521;
-
-const MB: u64 = 1024 * 1024;
+const DEMO_SEASON_FINGERPRINT: u32 = 180507520;
 
 fn rules() -> RuleSet {
     RuleSet::load_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"))
@@ -356,98 +353,6 @@ fn demo_season_is_identical_on_every_platform() {
 }
 
 #[test]
-#[cfg_attr(debug_assertions, ignore = "budget mesuré en --release")]
-fn full_world_busiest_day_under_one_second() {
-    let mut sim = new_game(&GenParams::preset(WorldSize::Full), rules(), 42).unwrap();
-    let mut closed = vec![false; sim.world().nations.len()];
-    let (mut max, mut busiest, mut total, mut days) = (Duration::ZERO, None, Duration::ZERO, 0);
-    // The first evening of the continental league phase is one of the days measured.
-    let first_evening = Date::from_ymd(2026, 9, 8).unwrap();
-    let mut evening = None;
-    while closed.contains(&false) {
-        let t = Instant::now();
-        let report = sim.advance_day();
-        let took = t.elapsed();
-        if report.date == first_evening {
-            evening = Some(took);
-        }
-        if took > max {
-            (max, busiest) = (took, Some(report.date));
-        }
-        total += took;
-        days += 1;
-        for s in report.seasons_closed {
-            closed[sim.world().season_nation(s).index()] = true;
-        }
-    }
-    eprintln!(
-        "monde complet : {days} jours en {total:?}, journée la plus chargée {max:?} le {}, \
-         premier soir de phase de ligue {:?}",
-        busiest.unwrap(),
-        evening.unwrap()
-    );
-    let continental = (sim.world().fixtures.iter())
-        .filter(|f| f.date == first_evening)
-        .filter(|f| kind(sim.world(), f.edition) == CompetitionKind::Continental);
-    assert!(continental.count() > 0);
-    assert!(
-        max < Duration::from_secs(1),
-        "journée la plus chargée {max:?}"
-    );
-}
-
-#[test]
-#[cfg_attr(debug_assertions, ignore = "budget mesuré en --release")]
-fn three_division_season_under_two_minutes() {
-    let mut r = rules();
-    r.profiles.truncate(1);
-    r.profiles[0].pyramid = Pyramid {
-        top: 20,
-        lower: 20,
-        min: 10,
-    };
-    assert_eq!(pyramid_sizes(60, &r.profiles[0].pyramid), [20, 20, 20]);
-    let params = GenParams {
-        nations: 1,
-        clubs: 60,
-        persons: 60 * PERSONS_PER_CLUB,
-        ..GenParams::preset(WorldSize::Demo)
-    };
-    let mut sim = new_game(&params, r, 42).unwrap();
-    let t = Instant::now();
-    sim.advance_seasons(1);
-    let took = t.elapsed();
-    eprintln!("saison à trois divisions : {took:?}");
-    assert!(took < Duration::from_secs(120), "saison {took:?}");
-}
-
-#[test]
-#[cfg_attr(debug_assertions, ignore = "budget mesuré en --release")]
-fn standard_world_after_a_season_meets_save_budgets() {
-    let world = first_season().into_world();
-    let path = std::env::temp_dir().join(format!("ofm-m1a-{}.ofm", std::process::id()));
-    let t = Instant::now();
-    save(&world, &path).unwrap();
-    let saved = t.elapsed();
-    let file = std::fs::metadata(&path).unwrap().len();
-    let t = Instant::now();
-    let loaded = load(&path).unwrap();
-    let loaded_in = t.elapsed();
-    std::fs::remove_file(&path).unwrap();
-    eprintln!(
-        "monde standard après une saison : sauvegarde {saved:?}, chargement {loaded_in:?}, fichier {} Ko",
-        file / 1024
-    );
-    assert!(saved < Duration::from_secs(2), "sauvegarde {saved:?}");
-    assert!(file < 50 * MB, "fichier {} Mo", file / MB);
-    assert!(
-        loaded_in < Duration::from_secs(2),
-        "chargement {loaded_in:?}"
-    );
-    assert!(loaded == world);
-}
-
-#[test]
 #[cfg_attr(debug_assertions, ignore = "calibrage mesuré en --release")]
 fn calibration_targets_hold() {
     let mut sim = standard();
@@ -467,6 +372,42 @@ fn calibration_targets_hold() {
         draws += u32::from(s.home == s.away);
     }
     let permille = |n: u32| n * 1000 / matches;
+    // Cup ties by divisions between the teams (an entry is seeded by its division): how often the
+    // lower one goes through.
+    let mut ties = [[0u32; 2]; 4];
+    for (i, e) in w.editions.iter().enumerate() {
+        let id = EditionId::from_index(i);
+        if kind(w, id) != CompetitionKind::Cup || w.seasons[e.season.index()].synthetic {
+            continue;
+        }
+        let division = |t: TeamId| {
+            let entries = w.entries_of(id).iter().map(|e| &w.entries[e.index()]);
+            entries
+                .filter(|e| e.team == t)
+                .map(|e| e.seed)
+                .next()
+                .unwrap()
+        };
+        for f in fixtures(w, id) {
+            let Some(s) = f.score else { continue };
+            let (h, a) = s.penalties.unwrap_or(s.total());
+            let (home, away) = (division(f.home), division(f.away));
+            let gap = usize::from(home.abs_diff(away)).min(3);
+            ties[gap][0] += 1;
+            ties[gap][1] += u32::from((h > a) == (home > away));
+        }
+    }
+    let through = |[ties, upsets]: [u32; 2]| upsets * 1000 / ties;
+    let one = through(ties[1]);
+    let more = through([ties[2][0] + ties[3][0], ties[2][1] + ties[3][1]]);
+    eprintln!(
+        "coupes, par écart de division [matchs, exploits] : {ties:?} ; une division {one} ‰, plus {more} ‰"
+    );
+    assert!((180..=330).contains(&one), "exploits d'une division");
+    assert!(
+        (70..=230).contains(&more),
+        "exploits de deux divisions ou plus"
+    );
     // Closed elite editions: is the champion among the four strongest squads at the start? Equal
     // strengths are equally strong: fewer than four squads stronger than the champion puts it in
     // the four; as strong as the best makes it the strongest.

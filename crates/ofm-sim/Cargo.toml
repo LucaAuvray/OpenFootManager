@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 ofm-core.workspace = true
+ofm-match.workspace = true
 ofm-rules.workspace = true
 ofm-world.workspace = true
 

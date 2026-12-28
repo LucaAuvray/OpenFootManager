@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use ofm_world::{CompetitionKind, EditionId, Reason, SeasonId, TeamId, World};
 
 use crate::knockout::competition;
+use crate::matchday;
 use crate::plan::{editions, leagues, plan_season};
 use crate::{Due, Simulation};
 
@@ -75,6 +76,7 @@ pub(crate) fn close_season(sim: &mut Simulation, season: SeasonId) {
     plan_season(sim, next);
     sim.agenda
         .push(sim.world.seasons[next.index()].end, Due::SeasonEnd(next));
+    matchday::archive(&mut sim.world, season);
     sim.world.seasons[season.index()].closed = true;
 }
 

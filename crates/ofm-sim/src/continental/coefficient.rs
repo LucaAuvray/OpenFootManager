@@ -111,6 +111,7 @@ pub(super) fn close(w: &mut World, season: SeasonId) {
             synthetic: false,
         });
     }
+    crate::matchday::archive(w, season);
     w.seasons[season.index()].closed = true;
 }
 

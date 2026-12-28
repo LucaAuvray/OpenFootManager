@@ -80,7 +80,23 @@ impl Engine {
         let tempo = 1.0 - c.tempo_step * self.s.plan[side_of(p)].tempo;
         let hurry = 1.0 - 0.4 * self.s.pressure;
         let ticks = c.look_ticks * tempo * hurry * self.play.between(0.5, 1.5);
+        // alone in front of the goalkeeper, he does not wait for the defenders
+        let alone = seen_by(side_of(p), self.s.x[p], 0.0).0 > self.last_defender(side_of(p));
+        let ticks = if alone { 1.0 } else { ticks };
         self.s.decide_at = self.s.clock + (ticks + 0.5).max(1.0) as u32;
+    }
+
+    /// How far up the last outfield opponent of `team` stands, as it sees the pitch, half-way line
+    /// at least: beyond, only the goalkeeper is left.
+    fn last_defender(&self, team: usize) -> f32 {
+        let base = (1 - team) * SIDE;
+        let mut last = LENGTH / 2.0;
+        for q in base + 1..base + SLOTS {
+            if self.s.on[q] {
+                last = last.max(seen_by(team, self.s.x[q], 0.0).0);
+            }
+        }
+        last
     }
 
     /// The ball runs loose around a place, last touched by `by`.
@@ -118,7 +134,12 @@ impl Engine {
         let (rx, ry) = (self.s.x[rival] - x, self.s.y[rival] - y);
         let ahead = rx * (self.s.to_x[c] - x) + ry * (self.s.to_y[c] - y) > 0.0;
         let faced = ahead && near < self.rules.challenge.hold_up;
-        self.s.effort[c] = self.rules.movement.with_ball * if faced { 0.3 } else { 1.0 };
+        let run = if seen_by(team, x, y).0 > self.last_defender(team) {
+            self.rules.movement.clear_run
+        } else {
+            self.rules.movement.with_ball
+        };
+        self.s.effort[c] = run * if faced { 0.3 } else { 1.0 };
         if near < self.rules.challenge.range && !in_hands && self.challenge(input, rival, c, faced)
         {
             return;
@@ -328,7 +349,8 @@ impl Engine {
         let plan = self.s.plan[team];
         let judgement = self.skill(c, |s| s.choose);
         let vision = self.skill(c, |s| s.vision) / 20.0;
-        let noise = (rules.noise - rules.noise_step * (judgement - 10.0)).max(0.02);
+        let hurry = 1.0 + rules.tempo_noise * plan.tempo;
+        let noise = (rules.noise - rules.noise_step * (judgement - 10.0)).max(0.02) * hurry;
         let mut best = (f32::MIN, Action::Clear);
         let mut offer = |engine: &mut Engine, worth: f32, action: Action| {
             let seen = worth + worth.abs() * noise * engine.play.between(-1.0, 1.0);
@@ -338,6 +360,12 @@ impl Engine {
             best.0
         };
         let mut floor = f32::MIN;
+        let last = self.last_defender(team);
+        // worth of having the ball there, with nobody but the goalkeeper ahead if it is so
+        let ahead_of_all = |worth: f32, x: f32| {
+            let clear = rules.clear_run * ((x - last) / 4.0).clamp(0.0, 1.0);
+            worth.max(clear)
+        };
 
         let to_goal = distance(LENGTH - x, y - MIDDLE);
         if !keeper && !restart && to_goal < rules.shot_range {
@@ -370,7 +398,7 @@ impl Engine {
                     dribble,
                 );
                 let room = 1.0 - rules.crowded * (1.0 - space / 6.0).max(0.0);
-                let worth = keep * self.value(ax, ay) * room
+                let worth = keep * ahead_of_all(self.value(ax, ay), ax) * room
                     - (1.0 - keep) * self.value(LENGTH - ax, WIDTH - ay) * rules.caution;
                 floor = offer(self, worth * rules.carry_bias, Action::Carry(aim));
             }
@@ -419,7 +447,7 @@ impl Engine {
                 let speed = self.pass_speed(length);
                 let chance = odds * self.lane(team, from, aim, speed).open();
                 let direct = 1.0 + rules.direct_step * plan.directness * (length / 25.0).min(1.5);
-                let worth = self.value(ax + ahead, ay) * direct.max(0.1);
+                let worth = ahead_of_all(self.value(ax + ahead, ay), ax + ahead) * direct.max(0.1);
                 let pass = Action::Pass {
                     to: j,
                     aim,

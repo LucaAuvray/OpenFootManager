@@ -44,8 +44,8 @@ impl Engine {
             (-1.0, LENGTH, WIDTH)
         };
         let direct = choice.direct_step * s.plan[team].directness;
-        let (weight, flatten) = (self.rules.duel.skill_weight, self.rules.duel.flatten);
-        let gap = |d: f32| d * weight / (1.0 + flatten * d.abs());
+        let weight = self.rules.duel.skill_weight;
+        let gap = |d: f32| d * weight;
         let given = r.ease + gap(self.skill(c, |s| s.pass) - 10.0)
             - if s.from_restart {
                 0.0

@@ -164,6 +164,7 @@ version = "0.1.0"
 dependencies = [
  "crc32fast",
  "ofm-core",
+ "ofm-match",
  "ofm-rules",
  "ofm-world",
 ]

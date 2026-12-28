@@ -267,25 +267,10 @@ pub struct NationProfile {
     pub supercup: SupercupRules,
 }
 
-/// Values of the coarse score model.
+/// Values of the world outside the matches.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Balance {
-    /// Chances of each team in regulation time.
-    pub base_chances: u16,
-    /// Extra chances per level of strength over the opponent, prorated by tenths of a level, for
-    /// a small lead; the gain flattens as the lead grows.
-    pub chances_per_level: u16,
-    /// Ceiling the extra chances of the stronger team approach, however large its lead.
-    pub lead_chances_cap: u16,
-    /// Extra chances of the home team, off neutral ground.
-    pub home_chances: u16,
-    /// Odds, per thousand, that a chance becomes a goal.
-    pub conversion_permille: u16,
-    /// Share of the regulation chances played in extra time.
-    pub extra_time_percent: u8,
-    /// Odds, per thousand, of scoring a penalty kick.
-    pub penalty_permille: u16,
     /// Length of an automatically renewed contract.
     pub renewal_years: u8,
     pub nation_level: NationLevel,
@@ -519,21 +504,6 @@ impl Discipline {
 
 impl Balance {
     fn check(&self) -> Result<(), RulesError> {
-        ensure(
-            self.conversion_permille <= 1000,
-            "conversion_permille",
-            "au plus 1000 ‰",
-        )?;
-        ensure(
-            self.penalty_permille <= 1000,
-            "penalty_permille",
-            "au plus 1000 ‰",
-        )?;
-        ensure(
-            self.extra_time_percent <= 100,
-            "extra_time_percent",
-            "au plus 100 %",
-        )?;
         ensure(self.renewal_years >= 1, "renewal_years", "au moins 1 an")?;
         ensure(
             self.nation_level.ranks >= 2 && self.nation_level.worst <= self.nation_level.best,

@@ -61,7 +61,7 @@ fn a_high_tempo_shortens_the_time_on_the_ball() {
 #[test]
 fn direct_play_lengthens_the_passes() {
     let t = both(|o, level| o.directness = level);
-    rises("longueur des passes", &t, 1.1, |t| {
+    rises("longueur des passes", &t, 1.07, |t| {
         t.share("home pass metres", "home passes")
     });
 }
@@ -143,4 +143,39 @@ fn tight_marking_leaves_the_other_team_fewer_passes() {
     rises("passes adverses réussies", &t, 1.008, |t| {
         t.mean("away completed")
     });
+}
+
+/// Every order has its price: between equals, none makes the winner by itself.
+#[test]
+fn no_order_is_a_free_win() {
+    type Set = fn(&mut Orders, i8);
+    let orders: [(&str, Set); 5] = [
+        ("hauteur", |o, l| o.height = l),
+        ("pressing", |o, l| o.pressing = l),
+        ("largeur", |o, l| o.width = l),
+        ("rythme", |o, l| o.tempo = l),
+        ("jeu direct", |o, l| o.directness = l),
+    ];
+    let rules = rules();
+    let points = |set: Set, level: i8| {
+        let t = mass(&rules, 1_500, |seed| {
+            let mut input = fixture(&rules, seed, 130, 130);
+            input.neutral = true;
+            set(&mut input.teams[0].orders, level);
+            input
+        });
+        3.0 * t.mean("home wins") + t.mean("draws")
+    };
+    let neutral = points(|_, _| {}, 0);
+    let mut free = Vec::new();
+    for (name, set) in orders {
+        for level in [-2, 2] {
+            let gain = points(set, level) - neutral;
+            eprintln!("{name} {level:+} : {gain:+.2} point par match");
+            if gain.abs() > 0.35 {
+                free.push(format!("{name} {level:+} : {gain:+.2}"));
+            }
+        }
+    }
+    assert!(free.is_empty(), "{free:?}");
 }

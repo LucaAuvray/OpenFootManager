@@ -59,6 +59,7 @@ pub(crate) struct Indexes {
     teams_by_club: GroupIndex<TeamId>,
     contracts_by_team: GroupIndex<ContractId>,
     contracts_by_person: GroupIndex<ContractId>,
+    referees_by_nation: GroupIndex<PersonId>,
     pub(crate) competitions_by_nation: GroupIndex<CompetitionId>,
     // Tables below grow during play: `World::add_*` push to these in step with the rows.
     pub(crate) seasons_by_nation: Vec<Vec<SeasonId>>,
@@ -110,6 +111,12 @@ impl World {
             contracts_by_person: GroupIndex::build(
                 self.persons.len(),
                 contracts.map(|(i, c)| (c.person.index(), ContractId::from_index(i))),
+            ),
+            referees_by_nation: GroupIndex::build(
+                self.nations.len(),
+                (self.persons.iter().enumerate())
+                    .filter(|(_, p)| p.role == Role::Referee)
+                    .map(|(i, p)| (p.nation.index(), PersonId::from_index(i))),
             ),
             competitions_by_nation: GroupIndex::build(
                 self.nations.len(),
@@ -217,6 +224,10 @@ impl World {
         self.index.contracts_by_person.get(person.index())
     }
 
+    pub fn referees_of(&self, nation: NationId) -> &[PersonId] {
+        self.index.referees_by_nation.get(nation.index())
+    }
+
     /// Contracts running on `on`, by increasing id. Reads only this person's contracts.
     pub fn contracts_at(
         &self,
@@ -294,6 +305,7 @@ impl World {
             + i.teams_by_club.heap_bytes()
             + i.contracts_by_team.heap_bytes()
             + i.contracts_by_person.heap_bytes()
+            + i.referees_by_nation.heap_bytes()
     }
 }
 

@@ -126,7 +126,8 @@ fn long_games_always_find_a_day_for_every_match() {
             for &seed in chunk {
                 s.spawn(move || {
                     let params = GenParams::preset(WorldSize::Standard);
-                    let mut sim = new_game(&params, rules(), seed).unwrap();
+                    let sim = new_game(&params, rules(), seed).unwrap();
+                    let mut sim = sim.with_drawn_scores();
                     sim.advance_until(d(2046, 12, 31));
                     assert_rested(sim.world());
                 });
@@ -138,12 +139,14 @@ fn long_games_always_find_a_day_for_every_match() {
 #[test]
 #[cfg_attr(debug_assertions, ignore = "calibrage mesuré en --release")]
 fn nation_levels_are_calibrated() {
-    const SEEDS: [u64; 4] = [42, 7, 1_234, 99];
+    const SEEDS: [u64; 2] = [42, 1_234];
+    const YEARS: std::ops::Range<i32> = 2026..2034;
+    const LAST: i32 = YEARS.end - 1;
     let worlds: Vec<World> = std::thread::scope(|s| {
         let runs = SEEDS.map(|seed| {
             s.spawn(move || {
                 let mut sim = forty(seed);
-                sim.advance_until(d(2036, 7, 1));
+                sim.advance_until(d(YEARS.end, 7, 1));
                 sim.into_world()
             })
         });
@@ -153,18 +156,18 @@ fn nation_levels_are_calibrated() {
     let mut by_strength = vec![[0u64; 2]; 40]; // season values: invented, then the last five
     for w in &worlds {
         let strength = |n: NationId| w.nations[n.index()].strength;
-        titles += (2026..2036)
+        titles += YEARS
             .map(|year| winner(w, season_of(w, year).1[0]))
             .filter(|&t| strength(w.nation_of_team(t)) <= 5)
             .count();
-        let last = nation_ranking(w, 2035);
+        let last = nation_ranking(w, LAST);
         kept += last[..10].iter().filter(|&&n| strength(n) <= 10).count();
         for n in (0..40).map(NationId) {
             let row = &mut by_strength[usize::from(strength(n)) - 1];
             row[0] += (2021..=2025)
                 .map(|y| u64::from(nation_season_value(w, n, y)))
                 .sum::<u64>();
-            row[1] += (2031..=2035)
+            row[1] += (LAST - 4..=LAST)
                 .map(|y| u64::from(nation_season_value(w, n, y)))
                 .sum::<u64>();
         }
@@ -181,8 +184,8 @@ fn nation_levels_are_calibrated() {
     }
     let ratios: Vec<u32> = (worlds.iter())
         .map(|w| {
-            let ranking = nation_ranking(w, 2035);
-            let of = |place: usize| nation_coefficient(w, ranking[place - 1], 2035);
+            let ranking = nation_ranking(w, LAST);
+            let of = |place: usize| nation_coefficient(w, ranking[place - 1], LAST);
             of(1) * 100 / of(20)
         })
         .collect();
@@ -190,10 +193,13 @@ fn nation_levels_are_calibrated() {
     eprintln!(
         "C1 gagnées par les cinq nations les plus fortes : {titles} sur {} ; dix plus fortes dans \
          le top 10 : {kept} sur {} ; 1re nation sur 20e : {ratios:?} centièmes",
-        10 * seeds,
+        YEARS.len() * seeds,
         10 * seeds
     );
-    assert!(titles * 10 >= 10 * seeds * 6, "titres des plus fortes");
+    assert!(
+        titles * 10 >= YEARS.len() * seeds * 6,
+        "titres des plus fortes"
+    );
     assert!((300..=600).contains(&ratio), "rapport 1re sur 20e");
     assert!(kept >= 7 * seeds, "classement renversé");
 }

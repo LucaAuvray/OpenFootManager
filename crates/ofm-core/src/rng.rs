@@ -16,6 +16,9 @@ pub enum Stream {
     Draw = 3,
     Results = 4,
     Lots = 5,
+    Weather = 6,
+    Referees = 7,
+    Discipline = 8,
 }
 
 /// Deterministic SplitMix64 generator: same seed, same sequence, on every platform.

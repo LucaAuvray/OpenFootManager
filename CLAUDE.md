@@ -74,7 +74,7 @@ data/          règles livrées, lues par `ofm nouveau` puis copiées dans la pa
                (points, repos minimum, pauses internationales), calendars/ (modèles de
                calendrier), nations/ (profils de nation : pyramide, barrages, départages, coupe,
                supercoupe), continental/ (confédération : liste d'accès, coefficients ; c1 à c3 : tours et
-               dates), balance.toml (modèle de score et niveau des nations, calibrés par
+               dates), balance.toml (contrats et niveau des nations, calibrés par
                calibration_targets_hold et nation_levels_are_calibrated)
 ```
 

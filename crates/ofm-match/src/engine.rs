@@ -4,7 +4,7 @@
 use ofm_core::{Rng, mix64};
 use ofm_rules::{MAX_SQUAD, MatchRules, Position, Skills, Tie, Weather, WeatherEffect};
 
-use crate::input::{MatchInput, TeamInput, aptitude, familiarity_factor};
+use crate::input::{MatchInput, TeamInput, aptitude, familiarity_factor, felt_gap};
 use crate::trace::{Event, Kind, NOBODY, Trace};
 
 /// Places per side: eleven slots, and one always empty so that a side fills whole SIMD lanes.
@@ -187,6 +187,8 @@ pub(crate) struct State {
     pub next_change: [f32; 2],
     pub plan: [Plan; 2],
     pub edge: [f32; 2],
+    /// Off neutral ground.
+    pub home: bool,
     pub goals: [u32; 2],
 
     pub clock: u32,
@@ -252,6 +254,7 @@ impl State {
             next_change: [0.0; 2],
             plan: [Plan::default(); 2],
             edge: [0.0; 2],
+            home: false,
             goals: [0; 2],
             clock: 0,
             period: 0,
@@ -368,9 +371,14 @@ impl Engine {
         };
         self.s.strictness = f32::from(input.strictness.clamp(-100, 100)) / 100.0;
         self.s.stakes = f32::from(input.stakes.min(3));
-        if !input.neutral {
+        self.s.home = !input.neutral;
+        if self.s.home {
             self.s.edge[0] = self.rules.duel.home_edge;
         }
+        let gap = input.teams[0].level(&self.rules) - input.teams[1].level(&self.rules);
+        let lost = (gap - felt_gap(gap, &self.rules)) / 2.0;
+        self.s.edge[0] -= lost;
+        self.s.edge[1] += lost;
         for (team, side) in input.teams.iter().enumerate() {
             self.set_up_team(input, team, side);
         }
@@ -487,10 +495,9 @@ impl Engine {
         pick(&self.s.skills[p]) * self.s.form[p] + self.s.edge[side_of(p)]
     }
 
-    /// Log-odds of a gap in skill; each further point of a wide gap counts for less.
+    /// Log-odds of a gap in skill.
     pub(crate) fn gap(&self, a: f32, b: f32) -> f32 {
-        let d = a - b;
-        d * self.rules.duel.skill_weight / (1.0 + self.rules.duel.flatten * d.abs())
+        (a - b) * self.rules.duel.skill_weight
     }
 
     pub(crate) fn event(&self, kind: Kind, actor: usize, other: Option<usize>) -> Event {

@@ -123,6 +123,8 @@ settings! {
         cruise: 0.2..=1.0,
         /// Share of his top speed left with the ball at his feet.
         with_ball: 0.3..=1.0,
+        /// The same with no defender left ahead of him.
+        clear_run: 0.2..=1.0,
         /// Energy spent per kilometre by a player of stamina 10, out of 1.
         energy_per_km: 0.0..=0.2,
         /// Extra cost of a metre run at top speed.
@@ -177,6 +179,8 @@ settings! {
         value_advance: 0.0..=0.5,
         value_goal: 0.0..=1.0,
         value_radius: 1.0..=50.0,
+        /// Worth of the ball with no defender left between the carrier and the goalkeeper.
+        clear_run: 0.0..=0.5,
         /// Misjudgement of an option by a player with 10 in decisions.
         noise: 0.0..=1.0,
         noise_step: 0.0..=0.05,
@@ -202,6 +206,8 @@ settings! {
         /// Ticks of half a second between two looks, with 0 in tempo.
         look_ticks: 1.0..=12.0,
         tempo_step: 0.0..=1.0,
+        /// Share added to `noise` per step of the "tempo" order: hurried choices are worse.
+        tempo_noise: 0.0..=0.4,
     }
     PassRules {
         /// Log-odds of an easy pass, lost per metre and lost under full pressure.
@@ -342,8 +348,8 @@ settings! {
     DuelRules {
         /// Log-odds per point of skill between two players.
         skill_weight: 0.0..=1.0,
-        /// How fast a wide gap in skill stops counting in full, per point.
-        flatten: 0.0..=1.0,
+        /// How fast a wide gap between the two teams stops counting in full, per level.
+        underdog: 0.0..=1.0,
         /// Points of skill of the home side, off neutral ground.
         home_edge: 0.0..=5.0,
         /// Share of skills lost with no energy left.

@@ -184,7 +184,7 @@ impl Engine {
         } else {
             r.home_lean
         };
-        let lean = if self.s.edge[0] > 0.0 { lean } else { 0.0 };
+        let lean = if self.s.home { lean } else { 0.0 };
         let area = if self.in_own_area(side_of(d), self.s.x[c], self.s.y[c]) {
             r.foul_in_area
         } else {

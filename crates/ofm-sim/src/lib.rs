@@ -4,13 +4,15 @@
 mod continental;
 mod knockout;
 mod league;
+mod matchday;
 mod plan;
 mod rest;
-mod result;
 mod season;
+mod selection;
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::{mem, thread};
 
 use ofm_core::{Agenda, Date};
 use ofm_rules::{RuleSet, RulesError, Stage, check_continental};
@@ -22,9 +24,9 @@ pub use continental::{
     nation_ranking, nation_season_value, qualifying_season, season_points,
 };
 pub use league::league_ranking;
+pub use matchday::{Replay, replay};
 pub use plan::{check_feasibility, national_continental_weeks};
-use result::play_fixture;
-pub use result::team_strength;
+pub use selection::{energy_at, team_strength};
 
 /// Why a game could not be created.
 #[derive(Debug)]
@@ -143,6 +145,8 @@ pub struct DayReport {
 pub struct Simulation {
     pub(crate) world: World,
     pub(crate) agenda: Agenda<Due>,
+    threads: usize,
+    drawn_scores: bool,
 }
 
 impl Simulation {
@@ -170,7 +174,27 @@ impl Simulation {
                 agenda.push(s.end, Due::SeasonEnd(SeasonId::from_index(i)));
             }
         }
-        Simulation { world, agenda }
+        Simulation {
+            world,
+            agenda,
+            threads: thread::available_parallelism().map_or(1, usize::from),
+            drawn_scores: false,
+        }
+    }
+
+    /// Plays the matches of a day on `threads` threads, one per processor by default. The world
+    /// is the same whatever their number.
+    pub fn with_threads(mut self, threads: usize) -> Simulation {
+        self.threads = threads.max(1);
+        self
+    }
+
+    /// Draws the scores by lot instead of playing the matches: for the tests of the calendar over
+    /// dozens of seasons.
+    #[doc(hidden)]
+    pub fn with_drawn_scores(mut self) -> Simulation {
+        self.drawn_scores = true;
+        self
     }
 
     pub fn world(&self) -> &World {
@@ -188,11 +212,11 @@ impl Simulation {
             fixtures: 0,
             seasons_closed: Vec::new(),
         };
-        let mut touched = BTreeSet::new();
+        let mut matches = Vec::new();
         let mut progressed = false;
         for due in self.agenda.take_day(today) {
             if !progressed && due > Due::Fixture(FixtureId(u32::MAX)) {
-                self.progress(&touched); // closings triggered by today's matches
+                report.fixtures = self.play(mem::take(&mut matches));
                 progressed = true;
             }
             match due {
@@ -203,11 +227,7 @@ impl Simulation {
                     }
                     _ => knockout::draw(self, e, round),
                 },
-                Due::Fixture(f) => {
-                    play_fixture(&mut self.world, f);
-                    touched.insert(self.world.fixtures[f.index()].edition);
-                    report.fixtures += 1;
-                }
+                Due::Fixture(f) => matches.push(f),
                 Due::ContractEnd(c) => self.renew(c),
                 Due::SeasonEnd(s) => {
                     season::close_season(self, s);
@@ -216,8 +236,10 @@ impl Simulation {
             }
         }
         if !progressed {
-            self.progress(&touched);
+            report.fixtures = self.play(matches);
         }
+        let kept = i32::from(self.world.rules.defaults.match_sheet_days);
+        self.world.forget_sheets_before(today.add_days(1 - kept));
         self.world.meta.today = today.add_days(1);
         report
     }
@@ -263,6 +285,20 @@ impl Simulation {
             days += 1;
         }
         days
+    }
+
+    /// Plays the matches of the day, then the closings they trigger; returns how many.
+    fn play(&mut self, matches: Vec<FixtureId>) -> u32 {
+        if self.drawn_scores {
+            matchday::draw_scores(&mut self.world, &matches);
+        } else {
+            matchday::play(&mut self.world, &matches, self.threads);
+        }
+        let touched = (matches.iter())
+            .map(|f| self.world.fixtures[f.index()].edition)
+            .collect();
+        self.progress(&touched);
+        matches.len() as u32
     }
 
     /// Reacts to the day's results, edition by edition: league closings and deciders, knockout

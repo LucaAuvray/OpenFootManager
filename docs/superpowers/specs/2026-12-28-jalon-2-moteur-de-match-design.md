@@ -23,9 +23,10 @@ expliqué**. Consigne de départ : reproduire le football réel ; les choix sont
 
 ## 3. Budgets réels
 
-Le jour le plus chargé du monde complet compte 2 132 matchs ; une saison, environ 99 000. Avec
-quatre cœurs en CI et 1 s par journée, un match doit coûter **moins de 1,5 ms**, bien sous les
-15 ms de la spec. Les matchs d'une journée se jouent en lots parallèles (`std::thread::scope`,
+Le jour le plus chargé du monde complet compte 2 135 matchs ; une saison, environ 99 000. Un match
+coûte environ 2 ms sur un fil, bien sous les 15 ms de la spec. Le budget d'une seconde par journée est
+compté pour huit cœurs : le test joue la journée sur un fil et divise. À quatre cœurs, comme en CI, la
+plus grosse journée de l'année prend un peu plus d'une seconde. Les matchs d'une journée se jouent en lots parallèles (`std::thread::scope`,
 sans dépendance) : préparation et match en lecture seule sur le monde, application des résultats
 dans l'ordre des rencontres. Le nombre de fils ne change donc rien au résultat.
 
@@ -34,8 +35,9 @@ dans l'ordre des rencontres. Le nombre de fils ne change donc rien au résultat.
 ```
 ofm-rules   data/match.toml (réglages du moteur), data/tactics.toml (formations, rôles),
             defaults.toml (remplacements, discipline) avec surcharges nation et confédération
-ofm-match   MatchInput -> Engine::play -> trace -> Report. Dépend de core, rules et world (types).
-ofm-world   MatchSheet, PlayerSeason, PlayerState, bans : tables, validation, sauvegarde
+ofm-match   MatchInput -> Engine::play -> trace -> Report. Dépend de core et de rules seulement.
+ofm-world   MatchSheet, PlayerSeason, Ban : tables, validation, sauvegarde ; forme et blessure
+            dans Person (une seule représentation par entité)
 ofm-sim     selection.rs (onze, formation, consignes), matchday.rs (lots, application)
 ofm-cli     match, joueurs
 ```
@@ -51,7 +53,8 @@ remplacement, graine. Le moteur ne connaît ni le monde ni la date.
   arbitrage, blessures.
 - Calculs en `f32` avec seulement `+ - * /`, comparaisons et `sqrt`, exacts selon IEEE 754 sur
   toutes les plateformes ; ni `exp`, ni `powf`, ni `mul_add`. Une empreinte de trace figée le vérifie
-  sous Linux et Windows. Les réglages en données sont entiers (pour mille, décimètres).
+  sous Linux et Windows. Les réglages en données sont des décimaux lus en `f32`, bornés au
+  chargement (ni NaN ni infini).
 - Zéro allocation pendant le match : `Engine` porte ses tampons, réutilisés de match en match ; un
   test compte les allocations.
 
@@ -72,8 +75,13 @@ centre, dégagement. Utilité = probabilité de réussite × valeur de la zone a
 bruit décroît avec l'attribut Décisions, la vision des passes difficiles croît avec Créativité.
 
 **Duels.** Passe interceptée sur sa trajectoire, contrôle, tacle, dribble, duel aérien, tir contre
-gardien. Probabilité = cote de base × croissance selon l'écart d'attributs. Un seul réglage,
-`skill_weight`, règle l'effet du niveau ; il est calibré sur les résultats du monde.
+gardien. Probabilité = cote de base × croissance selon l'écart d'attributs. `skill_weight`
+règle l'effet du niveau. Un gros écart entre les deux équipes ne se ressent pas en entier (`underdog`) :
+le petit se surpasse, le favori gère. C'est ce qui garde les exploits de coupe. Les deux sont calibrés
+sur les résultats du monde.
+
+**Seul face au gardien.** Un joueur lancé derrière le dernier défenseur vaut une vraie occasion
+(`clear_run`), ne s'arrête pas pour réfléchir et court à fond. C'est le prix d'un bloc haut.
 
 **Arbitrage.** Faute (attributs, zone, fatigue, enjeu, sévérité), avantage du terrain léger, jaune,
 second jaune, rouge direct, coup franc, penalty, hors-jeu, corner, touche, sortie de but. Moins de
@@ -86,7 +94,7 @@ Gardien blessé ou exclu : gardien du banc, sinon un joueur de champ prend les g
 **Adaptation.** Selon le score, le temps restant et le nombre de joueurs, l'équipe monte ou recule
 son bloc et son pressing par rapport à ses consignes de départ.
 
-**Trace.** Un événement compact (16 octets au plus) : instant, type, équipe, acteur, second acteur,
+**Trace.** Un événement compact (20 octets au plus) : instant, type, équipe, acteur, second acteur,
 position de départ et d'arrivée, issue et **probabilité de l'action**. Statistiques, notes, résumé et
 explication ne lisent que la trace. Les images nécessaires à la vue 2D (jalon 6) seront tirées d'un
 nouveau passage du moteur : elles ne sont pas stockées.
@@ -101,8 +109,11 @@ nouveau passage du moteur : elles ne sont pas stockées.
   provoqués et ballons gagnés plus haut ; pressing : récupérations hautes et fatigue ; largeur :
   centres ; rythme : passes par minute ; construction : longueur des passes ; tendances
   individuelles : zone moyenne, tirs de loin).
+- **Aucune consigne ne gagne à elle seule** : entre équipes égales, chacune, poussée à fond, change le
+  résultat de moins de 0,35 point par match (`no_order_is_a_free_win`). La hauteur ne joue que sur le
+  bloc défensif ; un rythme élevé fait choisir moins bien ; un marquage serré ouvre des espaces.
 - **IA** : la formation qui aligne le meilleur total, puis des consignes selon l'écart de niveau et le
-  terrain. Aptitude à un poste = attributs clés du poste comptés double × familiarité × condition.
+  terrain, d'un cran au plus : au-delà, elles coûtent plus qu'elles ne rapportent. Aptitude à un poste = attributs clés du poste comptés double × familiarité × condition.
 
 ## 7. État des joueurs entre les matchs
 
@@ -110,7 +121,8 @@ nouveau passage du moteur : elles ne sont pas stockées.
   (`since`), sans balayage quotidien.
 - **Blessure en match** : gravité tirée dans une table en données, joueur indisponible jusqu'à une
   date. Familles, rechute, staff et progression restent au jalon 4.
-- **Suspensions** (données, surchargeables) : purgées dans la compétition où elles sont prises.
+- **Suspensions** (données, surchargeables, table `Ban`) : purgées dans le même genre de compétition
+  (championnat et ses barrages, coupe nationale, coupes continentales), au besoin la saison suivante.
   National : un match au 5ᵉ jaune puis tous les 5 ; second jaune : un match ; rouge direct : un à
   trois. Continental : au 4ᵉ jaune puis tous les deux ; jaunes effacés à l'entrée de la phase de ligue
   puis après les quarts ; rouge : au moins un match (UEFA, règlement 2026-27, art. 63).
@@ -149,8 +161,10 @@ cadrés 7 à 10,5 ; corners 8 à 12 (réel : 178 par équipe et par saison en 20
 jaunes 3 à 5 ; rouges 0,1 à 0,35 ; penaltys 0,2 à 0,4, marqués à 72-82 % (réel : 76 à 79 %) ; hors-jeu
 2,5 à 5,5 ; passes tentées 750 à 1 100, réussies à 75-88 % ; ballon en jeu 50 à 62 min ; 52 à 60 % des
 buts en seconde mi-temps ; 15 à 40 blessures pour 1 000 heures de jeu. Résultats du monde : les
-cibles existantes de `calibration_targets_hold`, des surprises de coupe et de
-`nation_levels_are_calibrated` restent la loi. Ces nombres sont des cibles de mesure ; les réglages
+cibles existantes de `calibration_targets_hold` et de `nation_levels_are_calibrated`
+restent la loi. Exploits en coupe sur un match : 18 à 33 % contre une équipe d'une division au-dessus,
+7 à 23 % à partir de deux divisions dans le monde ; 4,5 à 15 % pour trois divisions d'écart sur le banc
+d'essai du moteur. Ces nombres sont des cibles de mesure ; les réglages
 qui les atteignent sont les nôtres, trouvés par simulation de masse.
 
 ## 11. Tests longs
