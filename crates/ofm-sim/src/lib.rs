@@ -4,6 +4,7 @@
 mod knockout;
 mod league;
 mod plan;
+mod rest;
 mod result;
 mod season;
 

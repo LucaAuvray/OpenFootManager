@@ -13,6 +13,7 @@ use ofm_world::{
     StadiumId, TeamId, World,
 };
 
+use crate::rest::ensure_rest;
 use crate::{Due, Simulation};
 
 /// A cup round is drawn this many days before it is played.
@@ -226,7 +227,9 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
     if pending {
         return;
     }
-    let (round, date) = (last.round, last.date);
+    // the semi-finals of a supercup may have moved apart
+    let last_day = fixtures.iter().map(|f| w.fixtures[f.index()].date).max();
+    let (round, date) = (last.round, last_day.expect("at least one match"));
     let mut alive = alive(w, edition, round + 1);
     if alive.len() == 1 {
         finish(&mut sim.world, edition);
@@ -353,6 +356,7 @@ fn aggregate(world: &World, legs: &[FixtureId], team: TeamId) -> (u32, u32) {
     })
 }
 
+/// Creates a match, puts it on the agenda and gives its teams their rest (`ensure_rest`).
 pub(crate) fn add_match(
     sim: &mut Simulation,
     edition: EditionId,
@@ -373,6 +377,7 @@ pub(crate) fn add_match(
         moved_from: None,
     });
     sim.agenda.push(date, Due::Fixture(f));
+    ensure_rest(sim, &[f]);
 }
 
 fn pair(f: &Fixture) -> (TeamId, TeamId) {

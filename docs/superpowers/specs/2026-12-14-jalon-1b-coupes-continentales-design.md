@@ -374,10 +374,14 @@ ces nouvelles contraintes.
 **Repos** : à chaque création d'une rencontre (tirage continental ou national, journée de
 championnat), si un club se retrouve à moins de 3 jours d'un autre de ses matchs, la rencontre
 **nationale** en cause est décalée au jour le plus proche (±1, ±2, ±3) où ses deux clubs
-respectent le repos avec tous leurs matchs. Le jour doit être hors pause internationale et hors
-jour continental. Une rencontre continentale ne bouge jamais : ses dates appartiennent à la
-confédération. Si aucun jour ne convient, c'est un défaut du moteur (panique explicite), que les
-tests de masse doivent exclure. La rencontre garde sa date d'origine pour l'affichage.
+respectent le repos avec tous leurs matchs. Le jour doit être hors pause internationale, hors
+semaine continentale et, si possible, à 3 jours des dates réservées (tours de coupe, barrages).
+Quand aucun jour ne convient, le décalage s'enchaîne : jusqu'à quatre autres rencontres bougent
+pour faire de la place, le moins possible. Une rencontre continentale ne change alors que de jour
+**dans sa journée** (du mardi au mercredi), comme en réalité : un club qui a joué le jeudi et son
+adversaire de championnat attendu le mardi suivant ne peuvent se rencontrer que le dimanche, et le
+second joue donc le mercredi. Si rien ne convient, c'est un défaut du moteur (panique explicite),
+que les tests de masse doivent exclure. La rencontre garde sa date d'origine pour l'affichage.
 
 ### 5.12 Niveau des nations et historique inventé
 

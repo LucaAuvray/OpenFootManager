@@ -6,9 +6,13 @@ use ofm_rules::{
     LastResort, RuleSet, SeasonDates, SupercupFormat, SupercupTiming, assign_days, check_nation,
     continental_weeks, cup_shape, plan_league, pyramid_sizes, round_robin, season_dates,
 };
-use ofm_world::{CompetitionKind, EditionId, Fixture, Outcome, Reason, SeasonId, TeamId, World};
+use ofm_world::{
+    CompetitionKind, EditionId, Fixture, FixtureId, NationId, Outcome, Reason, SeasonId, TeamId,
+    World,
+};
 
 use crate::knockout::{self, DRAW_LEAD_DAYS};
+use crate::rest::ensure_rest;
 use crate::{Due, Simulation};
 
 /// The continental weeks (`continental_weeks`) that meet a national season from `start` to
@@ -159,12 +163,32 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
             }
         }
     }
+    let nation = sim.world.season_nation(season);
+    let continental = continental_fixtures(&sim.world, nation);
+    ensure_rest(sim, &continental);
     if let Some(&supercup) = editions(&sim.world, season, CompetitionKind::Supercup).first() {
         knockout::schedule_supercup(sim, supercup);
     }
     for cup in editions(&sim.world, season, CompetitionKind::Cup) {
         knockout::schedule_cup(sim, cup);
     }
+}
+
+/// Continental matches still to play with a team of `nation`.
+fn continental_fixtures(w: &World, nation: NationId) -> Vec<FixtureId> {
+    (w.continental_seasons().iter())
+        .filter(|s| !w.seasons[s.index()].closed)
+        .flat_map(|&s| w.editions_of_season(s))
+        .flat_map(|&e| w.fixtures_of(e))
+        .copied()
+        .filter(|f| {
+            let f = &w.fixtures[f.index()];
+            f.score.is_none()
+                && [f.home, f.away]
+                    .iter()
+                    .any(|&t| w.nation_of_team(t) == nation)
+        })
+        .collect()
 }
 
 /// Seasons checked when a game is created. A season's dates depend only on the weekday of its
