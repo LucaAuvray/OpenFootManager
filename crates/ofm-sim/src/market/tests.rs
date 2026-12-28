@@ -293,6 +293,22 @@ fn after_loan(kind: ClauseKind, strong: bool) -> (Simulation, Member) {
 }
 
 #[test]
+fn a_club_that_pays_too_much_offers_its_dearest_players() {
+    let mut w = world_on(d(2026, 7, 10));
+    let star = player(&w, A, Status::Key);
+    let on_offer = |w: &World| {
+        let all = offered(w, A, w.meta.today.add_days(1));
+        all.contains(&(NationId(0), star.person))
+    };
+    assert!(!on_offer(&w));
+    w.contracts[star.contract.index()].weekly_wage *= 2;
+    w.account_mut(A).wage_budget = squad(&w, A).bill;
+    assert!(!on_offer(&w), "il reste dans son budget");
+    w.account_mut(A).wage_budget /= 2;
+    assert!(on_offer(&w));
+}
+
+#[test]
 fn a_loan_ends_in_a_sale_when_it_must_or_when_the_club_wants_it() {
     let owner = |sim: &Simulation, m: &Member| {
         let c = sim.world.owner_contract(m.person, d(2027, 7, 1)).unwrap();

@@ -19,7 +19,8 @@ pub struct Row {
     pub lost: u16,
     pub goals_for: u16,
     pub goals_against: u16,
-    pub points: u16,
+    /// Below zero when more were withdrawn than won.
+    pub points: i16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,13 +222,24 @@ pub fn rank(
     coefficients: &[(u32, u32)],
     rng: &mut Rng,
 ) -> Ranking {
-    let mut rows: Vec<Row> = teams
-        .iter()
-        .map(|&team| Row {
-            team,
-            ..Row::default()
-        })
-        .collect();
+    let start = |&team| Row {
+        team,
+        ..Row::default()
+    };
+    let rows = teams.iter().map(start).collect();
+    rank_from(rows, played, points, criteria, decided, coefficients, rng)
+}
+
+/// The same from the rows the teams start with: those points were withdrawn from have less than 0.
+pub fn rank_from(
+    mut rows: Vec<Row>,
+    played: &[Played],
+    points: Points,
+    criteria: &[Criterion],
+    decided: &[(u32, u32)],
+    coefficients: &[(u32, u32)],
+    rng: &mut Rng,
+) -> Ranking {
     rows.sort_by_key(|r| r.team);
     rows.dedup_by_key(|r| r.team);
     for g in played {
@@ -245,15 +257,15 @@ pub fn rank(
             match f.cmp(&a) {
                 std::cmp::Ordering::Greater => {
                     r.won += 1;
-                    r.points += u16::from(points.win);
+                    r.points += i16::from(points.win);
                 }
                 std::cmp::Ordering::Equal => {
                     r.drawn += 1;
-                    r.points += u16::from(points.draw);
+                    r.points += i16::from(points.draw);
                 }
                 std::cmp::Ordering::Less => {
                     r.lost += 1;
-                    r.points += u16::from(points.loss);
+                    r.points += i16::from(points.loss);
                 }
             }
         }

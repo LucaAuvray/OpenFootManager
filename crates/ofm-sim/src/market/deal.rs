@@ -8,7 +8,7 @@ use ofm_world::{
 };
 
 use super::player::{Offer, answer, approachable, clubs_since, last_age, seasons_offered, value};
-use super::squad::{Need, Squad, Status, academy};
+use super::squad::{Member, Need, Squad, Status, academy};
 use super::{Mode, contract_end, cut, season_start, sign};
 use crate::Simulation;
 use crate::finance::month_end;
@@ -127,15 +127,22 @@ pub(crate) fn can_be_lent(w: &World, contract: ContractId, on: Date) -> bool {
     (LENT.0..=LENT.1).contains(&age)
 }
 
-/// The players a club would rather see play elsewhere for a season, with its nation.
-pub(crate) fn to_lend(w: &World, club: ClubId, on: Date) -> Vec<(NationId, PersonId)> {
+/// The players a club offers to the others, with its nation: those it would rather see play
+/// elsewhere for a season and, when it pays far more than its budget, those it can no longer
+/// afford.
+pub(crate) fn offered(w: &World, club: ClubId, on: Date) -> Vec<(NationId, PersonId)> {
     let nation = w.nation_of_team(w.senior_team(club));
     let season_end = contract_end(w, nation, on, 1);
     let lasting = |c: ContractId| w.contracts[c.index()].end > season_end;
     let squad = Squad::new(w, club, on);
+    let ruined = squad.bill * 10 > squad.budget * 11;
+    let too_dear = |m: &Member| {
+        ruined && i64::from(w.contracts[m.contract.index()].weekly_wage) > squad.wage(w, m.ability)
+    };
     let seniors = (squad.members.iter())
-        .filter(|m| !m.borrowed && lasting(m.contract))
+        .filter(|m| !m.borrowed && (too_dear(m) || lasting(m.contract)))
         .filter(|m| match squad.status(w, m.person) {
+            _ if too_dear(m) => true,
             Some(Status::Surplus) => true,
             Some(Status::Rotation) => can_be_lent(w, m.contract, on),
             _ => false,

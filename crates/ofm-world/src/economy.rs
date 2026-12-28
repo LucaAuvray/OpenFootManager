@@ -2,7 +2,7 @@
 //! finances, and what a division is worth.
 
 use ofm_core::Date;
-use ofm_rules::Finance;
+use ofm_rules::{Control, Finance};
 use serde::{Deserialize, Serialize};
 
 use crate::generate::club_spread;
@@ -50,7 +50,7 @@ pub enum Line {
     /// After a relegation.
     Parachute,
     Sales,
-    /// Money put in by the owner.
+    /// Money put in by the owner, or taken back.
     Owner,
     Wages,
     Charges,
@@ -475,9 +475,11 @@ impl World {
                 };
                 let spare = opening - share(expected, rules.reserve);
                 let usual = share(expected, rules.wages.at(level));
-                let wages =
-                    (usual + share(spare, rules.wage_spend)).clamp(usual / 2, usual * 3 / 2);
+                // what it can lose this season, on wages for a half at most
                 let planned = expected - usual - running;
+                let most = planned + self.loss_margin(club, expected);
+                let extra = share(spare, rules.wage_spend).min(most / 2);
+                let wages = (usual + extra).clamp(usual / 2, usual * 3 / 2);
                 let mut lines = [0; Line::COUNT];
                 lines[Line::Parachute as usize] = parachute;
                 self.add_account(Account {
@@ -493,7 +495,7 @@ impl World {
                         0
                     } else {
                         (planned + share(spare.max(0), rules.spend))
-                            .min(self.loss_margin(club, expected) + planned)
+                            .min(most - extra)
                             .max(0)
                     },
                     lines,
@@ -503,7 +505,7 @@ impl World {
     }
 
     /// What the club may lose this season within the losses its nation allows, from the seasons
-    /// before this one.
+    /// before this one, and no more than an even part of them.
     fn loss_margin(&self, club: ClubId, expected: i64) -> i64 {
         let nation = self.nation_of_team(self.senior_team(club));
         let profile = self.nations[nation.index()].profile;
@@ -511,11 +513,24 @@ impl World {
         if control.loss_limit == 0 {
             return i64::MAX / 2;
         }
-        let past = self.accounts_of(club).iter().rev();
-        let lost: i64 = (past.take(usize::from(control.seasons) - 1))
-            .map(|a| self.accounts[a.index()].result())
-            .sum();
-        share(expected, control.loss_limit) + lost
+        let seasons = usize::from(control.seasons);
+        let (lost, allowed) = self.losses(club, &control, seasons - 1, expected);
+        let even = share(expected, control.loss_limit) / seasons as i64;
+        (allowed - lost).min(even)
+    }
+
+    /// Losses of a club over its last `count` accounts, and those allowed over the seasons of the
+    /// control: an even part of the limit for each, on its own revenue. The seasons without an
+    /// account count for `other`.
+    pub fn losses(&self, club: ClubId, control: &Control, count: usize, other: i64) -> (i64, i64) {
+        let last = self.accounts_of(club).iter().rev().take(count);
+        let last: Vec<&Account> = last.map(|a| &self.accounts[a.index()]).collect();
+        let missing = i64::from(control.seasons) - last.len() as i64;
+        let revenue = last.iter().map(|a| a.revenue()).sum::<i64>() + missing * other;
+        (
+            -last.iter().map(|a| a.result()).sum::<i64>(),
+            share(revenue, control.loss_limit) / i64::from(control.seasons),
+        )
     }
 
     /// Broadcasting money a relegated club still gets in `season` from the division it left: for

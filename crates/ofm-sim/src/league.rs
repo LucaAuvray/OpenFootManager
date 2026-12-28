@@ -2,17 +2,18 @@
 //! the opening of the play-offs once every league of the season is over.
 
 use ofm_core::{Rng, Stream};
-use ofm_rules::{LastResort, Played, Ranking, Separator, Side, rank, seat_position};
+use ofm_rules::{LastResort, Played, Ranking, Row, Separator, Side, rank_from, seat_position};
 use ofm_world::{
     CompetitionId, CompetitionKind, Edition, EditionId, Entry, Outcome, Reason, SeasonId, TeamId,
     World,
 };
 
 use crate::Simulation;
+use crate::control::withdrawn;
 use crate::knockout::{self, competition, dates_of, national_stadium, profile_index, tie_winner};
 use crate::plan::{editions, leagues};
 
-/// The table of a league: its played matches under the profile's points and tie-breakers, then
+/// The table of a league: the points withdrawn, its played matches under the profile's points and tie-breakers, then
 /// the season's decider matches between two of its teams, then lots (stream `Lots`, key the
 /// edition). The table shown is the one the league closed on.
 pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
@@ -46,9 +47,14 @@ pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
             (winner.0, loser.0)
         })
         .collect();
+    let start = |&team: &u32| Row {
+        team,
+        points: -withdrawn(world, world.teams[team as usize].club, season),
+        ..Row::default()
+    };
     let mut rng = Rng::substream(world.meta.seed, Stream::Lots, u64::from(edition.0));
-    rank(
-        &teams,
+    rank_from(
+        teams.iter().map(start).collect(),
         &played,
         profile.points(),
         &profile.tie_breakers,

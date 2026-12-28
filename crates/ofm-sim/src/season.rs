@@ -8,7 +8,7 @@ use ofm_world::{CompetitionKind, EditionId, Reason, SeasonId, TeamId, World};
 use crate::knockout::competition;
 use crate::plan::{editions, leagues, plan_season};
 use crate::{Due, Simulation};
-use crate::{finance, generation, matchday};
+use crate::{control, finance, generation, matchday};
 
 /// The divisions of the season after `season`, top first, each sorted by id: a promoted team
 /// goes up one division, a relegated one down one, the others stay; then each play-off sends its
@@ -77,6 +77,7 @@ pub(crate) fn close_season(sim: &mut Simulation, season: SeasonId) {
         .world
         .open_season(nation, year + 1, &tiers, Some(season));
     if !sim.drawn_scores {
+        control::review(&mut sim.world, season, next);
         generation::turn_over(sim, season, next);
     }
     plan_season(sim, next);

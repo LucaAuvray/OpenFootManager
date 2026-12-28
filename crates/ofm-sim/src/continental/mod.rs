@@ -37,6 +37,16 @@ pub(crate) fn is_competition(w: &World, edition: EditionId) -> bool {
     competition(w, edition).kind == CompetitionKind::Continental
 }
 
+/// The teams entered in the competitions of the continental season that starts in `year`.
+pub(crate) fn entered(w: &World, year: i32) -> BTreeSet<TeamId> {
+    let seasons = w.continental_seasons().iter();
+    (seasons.filter(|s| w.seasons[s.index()].start.ymd().0 == year))
+        .flat_map(|&s| w.editions_of_season(s))
+        .filter(|e| is_competition(w, **e))
+        .flat_map(|&e| w.teams_in_edition(e))
+        .collect()
+}
+
 /// The rules of the competition of an edition (`is_competition`).
 fn rules_of(w: &World, edition: EditionId) -> &ContinentalCompetition {
     &confederation(w).competitions[usize::from(competition(w, edition).tier) - 1]

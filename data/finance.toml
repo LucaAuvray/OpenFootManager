@@ -28,6 +28,7 @@ spend = 500
 wage_spend = 150
 sale_share = 800
 owner = 250
+cash_cap = 500
 # Droits de la division quittée, versés les saisons qui suivent une descente.
 parachute = [500, 350]
 relegation_cut = 350

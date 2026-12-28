@@ -46,7 +46,7 @@ pub use match_rules::{
     MatchRules, Severity, SkillMixes, Skills, Weather, WeatherEffect, WeatherRules,
 };
 pub use player::{Attr, Position};
-pub use ranking::{Played, Ranking, Row, Separator, Split, rank};
+pub use ranking::{Played, Ranking, Row, Separator, Split, rank, rank_from};
 pub use rules::{
     Balance, Boundary, CalendarModel, Criterion, CupRules, Defaults, Discipline, LastResort,
     NationLevel, NationProfile, PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, Side,

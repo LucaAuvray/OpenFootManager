@@ -19,7 +19,7 @@ use ofm_world::{
 };
 
 use deal::{
-    Deal, can_be_lent, conclude, embargoed, end_of_loan, negotiate, stands, to_lend, too_young,
+    Deal, can_be_lent, conclude, embargoed, end_of_loan, negotiate, offered, stands, too_young,
 };
 use player::{approachable, seasons_offered, value};
 use squad::{Member, Need, Squad};
@@ -33,7 +33,7 @@ use crate::{Due, Simulation, in_parallel};
 
 /// Nations other than its own a club looks at each time.
 const ABROAD: usize = 4;
-/// Players to borrow looked at along with each of them.
+/// Players on offer looked at along with each of them.
 const LENT: usize = 3;
 /// One club out of so many, each month, looks for players who will be free next season.
 const FORESIGHT: i32 = 5;
@@ -70,6 +70,17 @@ pub fn transfer_window(w: &World, nation: NationId, day: Date) -> Option<(Date, 
     (year - 1..=year)
         .flat_map(|y| windows.iter().map(move |t| t.resolve(y)))
         .find(|(open, close)| (*open..=*close).contains(&day))
+}
+
+/// The last day of the first window to close from `day` on.
+pub(crate) fn first_window_end(w: &World, nation: NationId, day: Date) -> Date {
+    let year = day.ymd().0;
+    let windows = &calendar(w, nation).transfer_windows;
+    (year - 1..=year + 1)
+        .flat_map(|y| windows.iter().map(move |t| t.resolve(y).1))
+        .filter(|close| *close >= day)
+        .min()
+        .expect("a window every year")
 }
 
 /// The year a nation's season holding `day` starts in.
@@ -204,7 +215,7 @@ fn weigh(
 struct Known<'a> {
     players: &'a Scouting,
     /// Under the nation of their club.
-    to_lend: Scouting,
+    offered: Scouting,
     refused: Refused,
 }
 
@@ -244,10 +255,10 @@ fn think(w: &World, known: &Known, club: ClubId, mode: Mode) -> Thought {
         let other = NationId(rng.below(w.nations.len() as u32));
         let count = half / ABROAD;
         scouts.sample(&mut rng, (other, place), need.range, count, &mut found);
-        // a player to borrow can be better than those the club could pay
+        // a player on offer can be better than those the club could pay
         let better = (need.range.0, need.range.1 + 15);
         let lender = if rng.below(4) > 0 { nation } else { other };
-        (known.to_lend).sample(&mut rng, (lender, place), better, LENT, &mut found);
+        (known.offered).sample(&mut rng, (lender, place), better, LENT, &mut found);
     }
     found.sort_unstable();
     found.dedup();
@@ -281,15 +292,15 @@ fn hold(sim: &mut Simulation, clubs: &[(ClubId, Mode)]) {
     let window = clubs.iter().any(|(_, mode)| *mode == Mode::Window);
     let lenders = if window { w.clubs.len() } else { 0 };
     let tomorrow = w.meta.today.add_days(1);
-    let to_lend = in_parallel(
+    let offered = in_parallel(
         sim.threads,
         lenders,
         || (),
-        |(), i| to_lend(w, ClubId::from_index(i), tomorrow),
+        |(), i| offered(w, ClubId::from_index(i), tomorrow),
     );
     let known = Known {
         players: &scouts,
-        to_lend: Scouting::of(w, to_lend.into_iter().flatten()),
+        offered: Scouting::of(w, offered.into_iter().flatten()),
         refused: refused(w),
     };
     let thoughts = in_parallel(

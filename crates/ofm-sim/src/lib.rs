@@ -2,6 +2,7 @@
 //! that day's due items.
 
 mod continental;
+mod control;
 mod finance;
 mod generation;
 mod knockout;

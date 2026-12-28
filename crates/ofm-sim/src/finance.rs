@@ -119,7 +119,8 @@ pub(crate) fn gate(w: &mut World, fixture: FixtureId) {
     );
 }
 
-/// Money of a season that is over: broadcasting by final rank, the cup, then the owner's help.
+/// Money of a season that is over: broadcasting by final rank, the cup, then the owner's help
+/// or, for a club too rich to need it all, what he takes back.
 pub(crate) fn close(w: &mut World, season: SeasonId) {
     let mut paid = Vec::new();
     let rules = &w.rules.finance;
@@ -156,15 +157,17 @@ pub(crate) fn close(w: &mut World, season: SeasonId) {
             paid.push((o.team, Line::Prizes, top >> before));
         }
     }
-    let owner = rules.owner;
+    let (owner, cash_cap) = (rules.owner, rules.cash_cap);
     for (team, line, amount) in paid {
         w.book(w.teams[team.index()].club, line, amount);
     }
     for league in leagues {
         for club in w.clubs_in(league).collect::<Vec<_>>() {
             let a = w.account(club);
-            let help = (-a.cash()).clamp(0, share(a.revenue().max(0), owner));
-            w.book(club, Line::Owner, help);
+            let (cash, revenue) = (a.cash(), a.revenue().max(0));
+            let help = (-cash).clamp(0, share(revenue, owner));
+            let taken = (cash - share(revenue, cash_cap)).max(0) / 2;
+            w.book(club, Line::Owner, help - taken);
         }
     }
 }
@@ -304,12 +307,12 @@ mod tests {
     }
 
     #[test]
-    fn the_owner_covers_a_debt_up_to_a_limit() {
+    fn the_owner_covers_a_debt_up_to_a_limit_and_takes_back_what_is_too_much() {
         let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
         let season = *sim.world().seasons_of(NationId(0)).last().unwrap();
         let end = sim.world().seasons[season.index()].end;
         sim.advance_until(end);
-        for (club, debt) in [(0, 100_000), (1, 900_000_000)] {
+        for (club, debt) in [(0, 100_000), (1, 900_000_000), (2, -900_000_000)] {
             let a = sim.world.account_mut(ClubId(club));
             a.opening -= a.cash() + debt;
         }
@@ -320,5 +323,9 @@ mod tests {
         assert_eq!(account(1).line(Line::Owner), limit);
         assert!(account(1).cash() < 0);
         assert_eq!(sim.world.account(ClubId(1)).transfer_budget, 0);
+        let kept = share(account(2).revenue(), sim.world.rules.finance.cash_cap);
+        let taken = -account(2).line(Line::Owner);
+        assert!(taken > 400_000_000);
+        assert!((account(2).cash() - kept - taken).abs() <= 1);
     }
 }

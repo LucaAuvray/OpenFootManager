@@ -225,6 +225,8 @@ pub struct Finance {
     pub sale_share: u16,
     /// Most the owner pays in at the end of a season to cover a debt, as a share of the revenue.
     pub owner: u16,
+    /// Cash a club may keep then, as a share of the revenue: the owner takes half of the rest.
+    pub cash_cap: u16,
     /// Broadcasting money of the division left, for the seasons that follow a relegation.
     pub parachute: Vec<u16>,
     /// Change of the wages after a relegation and after a promotion.
