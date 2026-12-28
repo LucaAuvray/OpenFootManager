@@ -11,6 +11,7 @@ mod report;
 mod trace;
 
 pub use engine::Engine;
-pub use input::{MAX_SQUAD, MatchInput, PlayerInput, TeamInput, TieInput, Weather, aptitude};
+pub use input::{MatchInput, PlayerInput, TeamInput, TieInput, aptitude};
+pub use ofm_rules::{MAX_SQUAD, Weather};
 pub use report::{Cause, Goal, PLAYERS, PlayerLine, Rating, Report, Score, TeamLine};
 pub use trace::{ChallengeEnd, Event, Kind, NOBODY, ShotEnd, SubReason, Trace, pass, shot};

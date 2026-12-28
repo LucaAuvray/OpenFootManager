@@ -33,4 +33,5 @@ define_id!(
     EntryId,
     FixtureId,
     OutcomeId,
+    PlayerSeasonId,
 );

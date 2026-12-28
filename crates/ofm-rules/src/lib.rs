@@ -38,7 +38,9 @@ pub use format::{
     seeded_pairs,
 };
 pub use league_phase::{LpDraw, LpMatch, LpTeam, draw_league_phase};
-pub use match_rules::{MatchRules, Severity, SkillMixes, Skills, WeatherEffect, WeatherRules};
+pub use match_rules::{
+    MatchRules, Severity, SkillMixes, Skills, Weather, WeatherEffect, WeatherRules,
+};
 pub use player::{Attr, Position};
 pub use ranking::{Played, Ranking, Row, Separator, Split, rank};
 pub use rules::{
@@ -52,4 +54,4 @@ pub use stage_plan::{
     CompetitionPlan, Filled, PlanInput, StageCount, check_plans, full_places, next_entry, plan_all,
     plan_competition,
 };
-pub use tactics::{ELEVEN, Formation, Orders, PlayingRole, Slot, Tactics, Tendencies};
+pub use tactics::{ELEVEN, Formation, MAX_SQUAD, Orders, PlayingRole, Slot, Tactics, Tendencies};

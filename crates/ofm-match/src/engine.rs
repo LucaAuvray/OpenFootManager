@@ -2,9 +2,9 @@
 //! comparisons and square roots on `f32`, which give the same bits on every platform.
 
 use ofm_core::{Rng, mix64};
-use ofm_rules::{MatchRules, Position, Skills, Tie, WeatherEffect};
+use ofm_rules::{MAX_SQUAD, MatchRules, Position, Skills, Tie, Weather, WeatherEffect};
 
-use crate::input::{MAX_SQUAD, MatchInput, TeamInput, Weather, aptitude, familiarity_factor};
+use crate::input::{MatchInput, TeamInput, aptitude, familiarity_factor};
 use crate::trace::{Event, Kind, NOBODY, Trace};
 
 /// Places per side: eleven slots, and one always empty so that a side fills whole SIMD lanes.

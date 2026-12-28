@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 /// Players of a team on the pitch.
 pub const ELEVEN: usize = 11;
 
+/// Largest squad of a match: eleven starters and the fifteen substitutes the laws allow.
+pub const MAX_SQUAD: usize = 26;
+
 /// What a player does beyond his place, from -2 (much less) to 2 (much more).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -43,6 +46,22 @@ pub struct Orders {
     pub tempo: i8,
     /// From short passing (-2) to long balls (2).
     pub directness: i8,
+}
+
+impl Orders {
+    pub const LIMIT: i8 = 2;
+
+    pub fn in_range(self) -> bool {
+        [
+            self.height,
+            self.pressing,
+            self.width,
+            self.tempo,
+            self.directness,
+        ]
+        .iter()
+        .all(|o| (-Self::LIMIT..=Self::LIMIT).contains(o))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

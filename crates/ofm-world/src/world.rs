@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::continental::*;
 use crate::ids::*;
+use crate::matches::{Ban, MatchSheet, PlayerSeason};
 use crate::model::*;
 use crate::names::Names;
 #[cfg(test)]
@@ -44,6 +45,11 @@ pub struct World {
     pub continental_editions: Vec<ContinentalEdition>,
     pub nation_coefficients: Vec<NationCoefficient>,
     pub club_coefficients: Vec<ClubCoefficient>,
+    /// The last matches played, in order, for `match_sheet_days` days.
+    pub sheets: Vec<MatchSheet>,
+    pub player_seasons: Vec<PlayerSeason>,
+    /// Suspensions to serve, by player.
+    pub bans: Vec<Ban>,
     pub(crate) index: Indexes,
 }
 
@@ -70,6 +76,8 @@ pub(crate) struct Indexes {
     pub(crate) continental_by_edition: BTreeMap<EditionId, usize>,
     pub(crate) coefficients_by_nation: Vec<Vec<usize>>,
     pub(crate) coefficients_by_team: Vec<Vec<usize>>,
+    pub(crate) player_seasons_by_person: Vec<Vec<PlayerSeasonId>>,
+    pub(crate) player_seasons_by_edition: Vec<Vec<PlayerSeasonId>>,
 }
 
 /// `rows` grouped by `key`, with one (possibly empty) group per key.
@@ -184,6 +192,16 @@ impl World {
                 self.teams.len(),
                 (self.club_coefficients.iter().enumerate()).map(|(i, c)| (c.team.index(), i)),
             ),
+            player_seasons_by_person: group(
+                self.persons.len(),
+                (self.player_seasons.iter().enumerate())
+                    .map(|(i, r)| (r.person.index(), PlayerSeasonId::from_index(i))),
+            ),
+            player_seasons_by_edition: group(
+                self.editions.len(),
+                (self.player_seasons.iter().enumerate())
+                    .map(|(i, r)| (r.edition.index(), PlayerSeasonId::from_index(i))),
+            ),
         };
     }
 
@@ -243,6 +261,11 @@ impl World {
                 .sum::<usize>()
             + table(&self.nation_coefficients)
             + table(&self.club_coefficients)
+            + table(&self.sheets)
+            + table(&self.player_seasons)
+            + table(&self.bans)
+            + groups(&i.player_seasons_by_person)
+            + groups(&i.player_seasons_by_edition)
             + i.competitions_by_nation.heap_bytes()
             + groups(&i.seasons_by_nation)
             + groups(&i.editions_by_season)
@@ -293,7 +316,7 @@ impl fmt::Display for IntegrityError {
 
 impl std::error::Error for IntegrityError {}
 
-fn ensure(
+pub(crate) fn ensure(
     ok: bool,
     table: &'static str,
     row: usize,
@@ -332,6 +355,9 @@ impl World {
             ("continental_editions", self.continental_editions.len()),
             ("nation_coefficients", self.nation_coefficients.len()),
             ("club_coefficients", self.club_coefficients.len()),
+            ("sheets", self.sheets.len()),
+            ("player_seasons", self.player_seasons.len()),
+            ("bans", self.bans.len()),
         ];
         for (table, len) in tables {
             ensure(len <= u32::MAX as usize, table, len, "table trop grande")?;
@@ -451,6 +477,7 @@ impl World {
                 i,
                 "réputation hors bornes",
             )?;
+            ensure(p.energy <= 1_000, "persons", i, "énergie hors bornes")?;
             if p.role == Role::Player {
                 let in_scale = |v: &u8| (1..=20).contains(v);
                 ensure(
@@ -495,7 +522,8 @@ impl World {
             ensure(c.start <= c.end, "contracts", i, "fin avant le début")?;
         }
         self.validate_competitions()?;
-        self.validate_continental()
+        self.validate_continental()?;
+        self.validate_matches()
     }
 
     /// Seasons, editions, entries, fixtures and outcomes. Reads no index: it runs before they exist.
@@ -752,6 +780,97 @@ pub(crate) fn tiny_world() -> World {
     w
 }
 
+/// Test helper: two teams, a referee, two matches played with their sheets, one season row and
+/// one suspension.
+#[cfg(test)]
+pub(crate) fn played_world() -> World {
+    use crate::matches::{BanReason, TeamSheet};
+    use ofm_rules::{MAX_SQUAD, Orders, Weather};
+    let mut w = tiny_world();
+    let start = w.meta.today;
+    w.teams.push(Team {
+        club: ClubId(0),
+        kind: TeamKind::Under19,
+    });
+    w.persons.push(w.persons[0].clone());
+    w.persons.push(w.persons[0].clone());
+    let referee = Person {
+        role: Role::Referee,
+        ..w.persons[1].clone()
+    };
+    w.persons.push(referee);
+    w.rebuild_indexes();
+    let season = w.add_season(Season {
+        nation: Some(NationId(0)),
+        start,
+        end: start.add_days(364),
+        closed: false,
+        synthetic: false,
+    });
+    let edition = w.add_edition(Edition {
+        competition: CompetitionId(0),
+        season,
+    });
+    for team in [TeamId(0), TeamId(1)] {
+        w.add_entry(Entry {
+            team,
+            edition,
+            round: 1,
+            seed: 1,
+        });
+    }
+    w.meta.today = start.add_days(30);
+    let side = |person: u32| {
+        let mut players = [PersonId(0); MAX_SQUAD];
+        players[0] = PersonId(person);
+        TeamSheet {
+            formation: 0,
+            orders: Orders::default(),
+            count: 1,
+            players,
+            energy: [100; MAX_SQUAD],
+        }
+    };
+    for (i, (home, away)) in [(TeamId(0), TeamId(1)), (TeamId(1), TeamId(0))]
+        .into_iter()
+        .enumerate()
+    {
+        let fixture = w.add_fixture(Fixture {
+            edition,
+            round: 1 + i as u8,
+            leg: 1,
+            date: start.add_days(7 * (1 + i as i32)),
+            home,
+            away,
+            venue: StadiumId(0),
+            score: Some(Score {
+                home: 1,
+                away: 0,
+                extra: None,
+                penalties: None,
+            }),
+            moved_from: None,
+        });
+        w.add_sheet(MatchSheet {
+            fixture,
+            referee: Some(PersonId(4)),
+            weather: Weather::Rain,
+            teams: [side(0), side(2)],
+            fingerprint: 0xDEAD_BEEF,
+        });
+    }
+    w.open_player_season(PersonId(0), TeamId(0), edition);
+    w.persons[0].energy = 612;
+    w.persons[0].played_on = start.add_days(14);
+    w.persons[0].fit_from = start.add_days(40);
+    w.add_ban(Ban {
+        person: PersonId(0),
+        fixture: FixtureId(1),
+        matches: 2,
+        reason: BanReason::Red,
+    });
+    w
+}
 #[cfg(test)]
 mod tests {
     use super::*;

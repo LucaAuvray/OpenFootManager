@@ -3,7 +3,7 @@
 
 use ofm_core::mix64;
 
-use crate::input::MAX_SQUAD;
+use crate::MAX_SQUAD;
 
 /// No player.
 pub const NOBODY: u8 = u8::MAX;

@@ -1,8 +1,8 @@
 //! Statistics, ratings and goals of a match, read from its trace and nothing else.
 
-use ofm_rules::{ELEVEN, MatchRules};
+use ofm_rules::{ELEVEN, MAX_SQUAD, MatchRules};
 
-use crate::input::{MAX_SQUAD, MatchInput, aptitude};
+use crate::input::{MatchInput, aptitude};
 use crate::trace::{ChallengeEnd, Event, Kind, NOBODY, ShotEnd, Trace, pass, shot};
 
 /// Players of both squads: the index of a player in a trace is his index here.

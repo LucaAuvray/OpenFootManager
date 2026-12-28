@@ -1,10 +1,11 @@
 //! Shots, fouls and everything that stops the ball: restarts, set pieces, cards.
 
+use crate::MAX_SQUAD;
 use crate::engine::{
     ALL, Ball, Engine, LENGTH, MIDDLE, SIDE, SLOTS, WIDTH, distance, permille, place, seen_by,
     shift, side_of,
 };
-use crate::input::{MAX_SQUAD, MatchInput};
+use crate::input::MatchInput;
 use crate::trace::{Kind, ShotEnd, pass, shot};
 
 /// Distance of the penalty spot.

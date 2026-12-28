@@ -2,8 +2,9 @@
 
 use ofm_rules::Position;
 
+use crate::MAX_SQUAD;
 use crate::engine::{ALL, Ball, Engine, SIDE, SLOTS, Status, side_of};
-use crate::input::{MAX_SQUAD, MatchInput};
+use crate::input::MatchInput;
 use crate::trace::{Kind, NOBODY, SubReason};
 
 /// A substitute worse than this in goal is not a goalkeeper.

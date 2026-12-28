@@ -1,19 +1,6 @@
 //! Everything a match reads. The engine knows neither the world nor the date.
 
-use ofm_rules::{Attr, Formation, MatchRules, Orders, Position, Squad, Tendencies, Tie};
-use serde::{Deserialize, Serialize};
-
-/// Largest squad of a match: eleven starters and the fifteen substitutes the laws allow.
-pub const MAX_SQUAD: usize = 26;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Weather {
-    #[default]
-    Calm,
-    Rain,
-    Wind,
-    Heat,
-}
+use ofm_rules::{Attr, Formation, MatchRules, Orders, Position, Squad, Tendencies, Tie, Weather};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerInput {

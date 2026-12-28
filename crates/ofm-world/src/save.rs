@@ -15,7 +15,7 @@ use crate::names::Names;
 use crate::world::{IntegrityError, World};
 
 pub const MAGIC: [u8; 8] = *b"OFMSAVE\0";
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 /// Largest uncompressed section accepted on load: a forged size never triggers a huge allocation.
 pub const MAX_SECTION_BYTES: usize = 1 << 30;
 /// Largest uncompressed `RULE` or `CEDT` section: they hold `Vec` and `String` inside their rows,
@@ -30,10 +30,10 @@ const NAME_LOOKUP_BYTES: usize = 2 * size_of::<(String, NameId)>();
 
 const HEADER_BYTES: usize = 16;
 const SECTION_HEADER_BYTES: usize = 12;
-const TAGS: [[u8; 4]; 20] = [
+const TAGS: [[u8; 4]; 23] = [
     *b"META", *b"NAME", *b"NATN", *b"CITY", *b"STAD", *b"CLUB", *b"TEAM", *b"COMP", *b"PERS",
     *b"CONT", *b"RULE", *b"SEAS", *b"EDIT", *b"ENTR", *b"FIXT", *b"OUTC", *b"QUAL", *b"CEDT",
-    *b"NCOE", *b"CCOE",
+    *b"NCOE", *b"CCOE", *b"SHEE", *b"PSEA", *b"BANS",
 ];
 
 #[derive(Debug)]
@@ -130,6 +130,9 @@ pub(crate) fn encode_sections(world: &World) -> Vec<([u8; 4], Vec<u8>)> {
         encode(&world.continental_editions),
         encode(&world.nation_coefficients),
         encode(&world.club_coefficients),
+        encode(&world.sheets),
+        encode(&world.player_seasons),
+        encode(&world.bans),
     ];
     TAGS.into_iter().zip(stored).collect()
 }
@@ -262,7 +265,10 @@ pub fn from_bytes(bytes: &[u8]) -> Result<World, SaveError> {
             16 => w.qualifications = decode_table(section, stored, 0, b)?,
             17 => w.continental_editions = decode(section, stored, MAX_NESTED_BYTES)?,
             18 => w.nation_coefficients = decode_table(section, stored, 0, b)?,
-            _ => w.club_coefficients = decode_table(section, stored, 0, b)?,
+            19 => w.club_coefficients = decode_table(section, stored, 0, b)?,
+            20 => w.sheets = decode_table(section, stored, 0, b)?,
+            21 => w.player_seasons = decode_table(section, stored, 0, b)?,
+            _ => w.bans = decode_table(section, stored, 0, b)?,
         }
     }
     if let Some(k) = seen.iter().position(|s| !s) {

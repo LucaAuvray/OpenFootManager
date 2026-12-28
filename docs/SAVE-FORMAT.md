@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **4**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **5**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -55,6 +55,9 @@ sur 4 octets.
 | `CEDT` | `Vec<ContinentalEdition>` : stade de la finale, taille et tours d'une édition continentale |
 | `NCOE` | `Vec<NationCoefficient>` : valeur d'une saison continentale pour une nation |
 | `CCOE` | `Vec<ClubCoefficient>` : valeur d'une saison continentale pour une équipe |
+| `SHEE` | `Vec<MatchSheet>` : feuilles des derniers matchs, dans l'ordre où ils ont été joués |
+| `PSEA` | `Vec<PlayerSeason>` : ce qu'un joueur a fait pour une équipe dans une édition |
+| `BANS` | `Vec<Ban>` : suspensions à purger, triées par joueur |
 
 L'identifiant d'une ligne est son indice dans sa table.
 
@@ -111,6 +114,10 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 5** (jalon 2) : ajout des sections `SHEE`, `PSEA` et `BANS` après `CCOE`. `Person` gagne
+  `energy`, `played_on` et `fit_from`. `RULE` porte les réglages du moteur de match (`matches`), les
+  formations et rôles (`tactics`), les règles d'effectif et de discipline, et `match_sheet_days` ; le
+  modèle de score grossier en est retiré.
 - **Version 4** (jalon 1b) : ajout des sections `QUAL`, `CEDT`, `NCOE` et `CCOE` après `OUTC`. La
   nation d'une `Competition` et d'une `Season` devient facultative : absente, la ligne est
   continentale. `Nation` gagne `strength`, `Fixture` gagne `moved_from` (première date d'un match
@@ -126,7 +133,7 @@ avec la première version publique.
   `chances_per_level`.
 - **Version 1** (jalon 0) : les dix premières sections.
 
-## Invariants de la version 4
+## Invariants de la version 5
 
 Contrôlés par `World::validate()` avant la reconstruction des index (donc sans les lire) :
 
@@ -138,6 +145,10 @@ Contrôlés par `World::validate()` avant la reconstruction des index (donc sans
   les règles ;
 - une participation a au plus une ligne `QUAL`, et seulement dans une coupe continentale ; une
   édition a au plus une ligne `CEDT`, et seulement si elle est continentale.
+- une feuille porte sur un match joué ; les feuilles sont triées par date puis par rencontre, sans joueur
+  en double, avec un arbitre qui en est un, une formation connue et des consignes entre −2 et 2 ;
+- un joueur a au plus une ligne `PSEA` par équipe et par édition ;
+- une suspension porte sur un match joué, et il lui reste au moins un match à purger.
 
 L'agenda des échéances n'est pas sauvegardé : il se reconstruit au chargement, comme les index, à
 partir des tables et de `today` : rencontres non jouées, tirages de coupe en attente, fins de

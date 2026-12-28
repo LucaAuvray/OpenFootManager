@@ -208,6 +208,11 @@ pub struct Person {
     pub attrs: [u8; Attr::COUNT],
     pub positions: [u8; Position::COUNT],
     pub potential: u8,
+    /// Energy left by his last match, in thousandths, and its date: the rest comes back day by day.
+    pub energy: u16,
+    pub played_on: Date,
+    /// First day he can play again after an injury.
+    pub fit_from: Date,
 }
 
 impl Person {
@@ -263,6 +268,9 @@ pub(crate) fn sample_player() -> Person {
         attrs: [10; Attr::COUNT],
         positions: [0; Position::COUNT],
         potential: 15,
+        energy: 1_000,
+        played_on: Date::default(),
+        fit_from: Date::default(),
     }
 }
 

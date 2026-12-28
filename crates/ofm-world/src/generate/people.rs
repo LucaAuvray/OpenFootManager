@@ -204,6 +204,9 @@ fn person(
         attrs: [0; Attr::COUNT],
         positions: [0; Position::COUNT],
         potential: 0,
+        energy: 1_000,
+        played_on: Date::default(),
+        fit_from: Date::default(),
     }
 }
 

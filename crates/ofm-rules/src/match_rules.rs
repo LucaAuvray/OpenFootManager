@@ -360,6 +360,20 @@ settings! {
         /// Per player missing for a whole match.
         missing: 0.0..=5.0,
     }
+    /// Between two matches.
+    RecoveryRules {
+        /// Share of the missing energy that comes back each day.
+        share: 0.05..=1.0,
+    }
+    /// How a coach the computer runs picks his team.
+    CoachRules {
+        /// Share of level a player loses in his eyes with no energy left.
+        rest: 0.0..=2.0,
+        /// Levels between the elevens worth one step of an order.
+        gap_step: 0.1..=20.0,
+        /// Levels he counts for playing at home.
+        ground: 0.0..=5.0,
+    }
     /// Points of a player's rating out of ten.
     RatingRules {
         base: 1.0..=10.0,
@@ -402,6 +416,15 @@ pub struct WeatherEffect {
     pub odds: [u8; 12],
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Weather {
+    #[default]
+    Calm,
+    Rain,
+    Wind,
+    Heat,
+}
+
 /// The sky over a match; anything else is a calm day.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -409,6 +432,25 @@ pub struct WeatherRules {
     pub rain: WeatherEffect,
     pub wind: WeatherEffect,
     pub heat: WeatherEffect,
+}
+
+impl WeatherRules {
+    /// The weather of a day of `month` (January is 1) for a draw between 0 and 99.
+    pub fn pick(&self, month: u8, draw: u8) -> Weather {
+        let mut left = draw;
+        for (weather, effect) in [
+            (Weather::Rain, self.rain),
+            (Weather::Wind, self.wind),
+            (Weather::Heat, self.heat),
+        ] {
+            let odds = effect.odds[usize::from(month) - 1];
+            if left < odds {
+                return weather;
+            }
+            left -= odds;
+        }
+        Weather::Calm
+    }
 }
 
 /// How long an injury keeps a player out.
@@ -445,6 +487,8 @@ pub struct MatchRules {
     pub weather: WeatherRules,
     pub rating: RatingRules,
     pub explain: ExplainRules,
+    pub recovery: RecoveryRules,
+    pub coach: CoachRules,
 }
 
 impl MatchRules {
@@ -476,6 +520,8 @@ impl MatchRules {
         self.bench.check("bench")?;
         self.rating.check("rating")?;
         self.explain.check("explain")?;
+        self.recovery.check("recovery")?;
+        self.coach.check("coach")?;
         ensure(
             self.severities.iter().any(|s| s.weight > 0),
             "severities",

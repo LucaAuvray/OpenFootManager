@@ -31,6 +31,7 @@ impl World {
         self.index.entries_by_edition.push(Vec::new());
         self.index.fixtures_by_edition.push(Vec::new());
         self.index.outcomes_by_edition.push(Vec::new());
+        self.index.player_seasons_by_edition.push(Vec::new());
         self.editions.push(e);
         id
     }

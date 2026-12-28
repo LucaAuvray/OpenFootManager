@@ -265,5 +265,16 @@ beaten = 0.04
 # masse (`the_worth_of_each_cause_matches_the_engine`).
 [explain]
 level = 0.38
-ground = 0.24
-missing = 1.6
+ground = 0.3
+missing = 1.95
+
+# Entre deux matchs : part de l'énergie manquante qui revient chaque jour.
+[recovery]
+share = 0.33
+
+# L'entraîneur géré par l'ordinateur : ce que la fatigue retire à un joueur à ses yeux, l'écart de
+# niveau qui vaut un cran de consigne, et ce que vaut le terrain.
+[coach]
+rest = 0.6
+gap_step = 1.5
+ground = 0.5
