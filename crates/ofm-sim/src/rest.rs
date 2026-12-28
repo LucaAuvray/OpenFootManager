@@ -197,7 +197,8 @@ mod tests {
         Date::from_ymd(y, m, day).unwrap()
     }
 
-    /// The demo world with the 2026-27 editions of the three continental competitions, empty.
+    /// The demo world with the 2026-27 editions of the three continental competitions, empty, in
+    /// a closed season: the engine draws nothing in them.
     fn demo_with_editions() -> (Simulation, Vec<EditionId>) {
         let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules(), 42).unwrap();
         let w = &mut sim.world;
@@ -205,7 +206,7 @@ mod tests {
             nation: None,
             start: d(2026, 7, 1),
             end: d(2027, 6, 30),
-            closed: false,
+            closed: true,
             synthetic: false,
         });
         let editions = (w.continental_competitions().to_vec().into_iter())
@@ -217,7 +218,7 @@ mod tests {
                 })
             })
             .collect();
-        (Simulation::new(sim.world), editions) // the new season's end is due
+        (Simulation::new(sim.world), editions) // the next opening is a year later
     }
 
     /// The under-19 team of `team`'s club: a stand-in for a foreign opponent, with no match.

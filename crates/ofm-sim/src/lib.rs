@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use ofm_core::{Agenda, Date};
-use ofm_rules::{RuleSet, RulesError, check_continental};
+use ofm_rules::{RuleSet, RulesError, Stage, check_continental};
 use ofm_world::generate::clubs_per_nation;
 use ofm_world::{ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId, World, generate};
 
@@ -122,7 +122,7 @@ fn check_confederation(params: &GenParams, rules: &RuleSet) -> Result<(), String
 pub(crate) enum Due {
     /// The opening of the continental season starting in this year.
     ContinentalOpen(i32),
-    /// The draw of a cup round.
+    /// The draw of a cup or continental round.
     Draw(EditionId, u8),
     Fixture(FixtureId),
     ContractEnd(ContractId),
@@ -194,7 +194,12 @@ impl Simulation {
             }
             match due {
                 Due::ContinentalOpen(year) => continental::open(self, year),
-                Due::Draw(e, round) => knockout::draw(self, e, round),
+                Due::Draw(e, round) => match Stage::from_round(round) {
+                    Some(stage) if continental::is_competition(&self.world, e) => {
+                        continental::draw(self, e, stage);
+                    }
+                    _ => knockout::draw(self, e, round),
+                },
                 Due::Fixture(f) => {
                     play_fixture(&mut self.world, f);
                     touched.insert(self.world.fixtures[f.index()].edition);
@@ -257,12 +262,19 @@ impl Simulation {
         days
     }
 
-    /// Reacts to the day's results, edition by edition: league closings and deciders, then
-    /// knockout rounds.
+    /// Reacts to the day's results, edition by edition: league closings and deciders, knockout
+    /// rounds, continental rounds; then the continental draws this makes possible.
     fn progress(&mut self, touched: &BTreeSet<EditionId>) {
         for &e in touched {
             league::progress(self, e);
             knockout::progress(self, e);
+            continental::progress(self, e);
+        }
+        if touched
+            .iter()
+            .any(|&e| continental::is_competition(&self.world, e))
+        {
+            continental::schedule_draws(self);
         }
     }
 
@@ -296,6 +308,24 @@ pub(crate) mod test_support {
 
     pub fn demo() -> World {
         generate(&GenParams::preset(WorldSize::Demo), &rules(), 7)
+    }
+
+    /// Forty nations with the smallest elites that fill the continental competitions, once the
+    /// play-off round is over. Shared: building it takes a while in debug.
+    pub fn forty_qualified() -> Simulation {
+        static WORLD: std::sync::LazyLock<World> = std::sync::LazyLock::new(|| {
+            let clubs = 960;
+            let params = GenParams {
+                nations: 40,
+                clubs,
+                persons: clubs * ofm_world::generate::PERSONS_PER_CLUB,
+                ..GenParams::preset(WorldSize::Full)
+            };
+            let mut sim = new_game(&params, rules(), 42).unwrap();
+            sim.advance_until(Date::from_ymd(2026, 8, 28).unwrap());
+            sim.into_world()
+        });
+        Simulation::new(WORLD.clone())
     }
 
     /// The last season of nation 0 that is not closed.

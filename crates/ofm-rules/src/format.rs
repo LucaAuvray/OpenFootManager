@@ -1,6 +1,7 @@
 //! Shapes derived from a nation's rules: division sizes, cup rounds, knockout pairings and
 //! the consistency check of promotion, relegation and play-off zones.
 
+use crate::LpTeam;
 use crate::{Pyramid, RuleSet, Side};
 use ofm_core::Rng;
 
@@ -87,6 +88,57 @@ pub fn draw_pairs(teams: &[u32], rng: &mut Rng) -> (Vec<(u32, u32)>, Option<u32>
         pairs,
         (order.len() % 2 == 1).then(|| order[order.len() - 1]),
     )
+}
+
+/// Pairs each seeded club with an unseeded one, in the order of `seeded`: compatriots only meet
+/// when no draw avoids it.
+pub fn draw_seeded_ties(seeded: &[LpTeam], unseeded: &[LpTeam], rng: &mut Rng) -> Vec<(u32, u32)> {
+    let mut order: Vec<usize> = (0..unseeded.len()).collect();
+    for i in (1..order.len()).rev() {
+        order.swap(i, rng.below(i as u32 + 1) as usize);
+    }
+    // Augmenting paths: a club without a free opponent takes one from a club that can change.
+    fn find(
+        s: usize,
+        order: &[usize],
+        allowed: &impl Fn(usize, usize) -> bool,
+        seen: &mut [bool],
+        taker: &mut [Option<usize>],
+    ) -> bool {
+        for &u in order {
+            if !allowed(s, u) || std::mem::replace(&mut seen[u], true) {
+                continue;
+            }
+            if taker[u].is_none_or(|t| find(t, order, allowed, seen, taker)) {
+                taker[u] = Some(s);
+                return true;
+            }
+        }
+        false
+    }
+    let abroad = |s: usize, u: usize| seeded[s].nation != unseeded[u].nation;
+    let mut taker = vec![None; unseeded.len()];
+    let mut left = Vec::new();
+    for s in 0..seeded.len() {
+        if !find(
+            s,
+            &order,
+            &abroad,
+            &mut vec![false; order.len()],
+            &mut taker,
+        ) {
+            left.push(s);
+        }
+    }
+    for s in left {
+        let free = order.iter().copied().find(|&u| taker[u].is_none());
+        taker[free.expect("as many unseeded clubs as seeded ones")] = Some(s);
+    }
+    let mut ties: Vec<(usize, u32)> = (taker.iter().enumerate())
+        .filter_map(|(u, s)| Some(((*s)?, unseeded[u].id)))
+        .collect();
+    ties.sort_unstable();
+    ties.into_iter().map(|(s, u)| (seeded[s].id, u)).collect()
 }
 
 /// `by_seed` runs from best to worst: first meets last, second meets second to last, and so on.
@@ -187,6 +239,51 @@ pub fn check_nation(sizes: &[u32], rules: &RuleSet, profile: usize) -> Result<()
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod seeded_tie_tests {
+    use super::*;
+
+    fn teams(nations: &[u32], first: u32) -> Vec<LpTeam> {
+        (first..)
+            .zip(nations)
+            .map(|(id, &nation)| LpTeam { id, nation })
+            .collect()
+    }
+
+    #[test]
+    fn ties_oppose_seeded_to_unseeded_clubs_of_other_nations() {
+        let seeded = teams(&[1, 1, 2, 3], 0);
+        let unseeded = teams(&[1, 2, 2, 1], 10);
+        let nation = |id: u32| {
+            let all = seeded.iter().chain(&unseeded);
+            all.copied().find(|t| t.id == id).unwrap().nation
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..200 {
+            let ties = draw_seeded_ties(&seeded, &unseeded, &mut Rng::from_seed(seed));
+            let mut all: Vec<u32> = ties.iter().flat_map(|&(a, b)| [a, b]).collect();
+            all.sort_unstable();
+            assert_eq!(all, [0, 1, 2, 3, 10, 11, 12, 13]);
+            assert!(ties.iter().all(|&(a, b)| a < 10 && b >= 10));
+            assert!(ties.iter().all(|&(a, b)| nation(a) != nation(b)));
+            seen.insert(ties);
+        }
+        assert_eq!(seen.len(), 4); // every draw the rule allows comes out
+    }
+
+    #[test]
+    fn as_few_compatriots_as_possible_meet() {
+        // Three clubs of nation 1 on each side, one place to avoid it.
+        let seeded = teams(&[1, 1, 1, 2], 0);
+        let unseeded = teams(&[1, 1, 1, 3], 10);
+        for seed in 0..50 {
+            let ties = draw_seeded_ties(&seeded, &unseeded, &mut Rng::from_seed(seed));
+            let abroad = ties.iter().filter(|&&(a, b)| a == 3 || b == 13).count();
+            assert_eq!((ties.len(), abroad), (4, 2));
+        }
+    }
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{
-    NationProfile, SeasonDates, SupercupTiming, Tie, cup_shape, draw_pairs, season_dates,
+    NationProfile, SeasonDates, Stage, SupercupTiming, Tie, cup_shape, draw_pairs, season_dates,
     seeded_pairs,
 };
 use ofm_world::{
@@ -184,7 +184,12 @@ pub(crate) fn finish(world: &mut World, edition: EditionId) {
 /// for and against the home team of `f`.
 pub(crate) fn decisive_leg(world: &World, f: FixtureId) -> Option<(Tie, (u32, u32))> {
     let fx = &world.fixtures[f.index()];
-    if competition(world, fx.edition).kind == CompetitionKind::League {
+    let league = match competition(world, fx.edition).kind {
+        CompetitionKind::League => true,
+        CompetitionKind::Continental => fx.round == Stage::League.round(),
+        _ => false,
+    };
+    if league {
         return None;
     }
     let legs: Vec<FixtureId> = world
@@ -332,7 +337,10 @@ fn alive(world: &World, edition: EditionId, round: u8) -> Vec<TeamId> {
 }
 
 /// The legs of each tie, keyed by round then pair, in fixture order.
-fn ties(world: &World, edition: EditionId) -> BTreeMap<(u8, TeamId, TeamId), Vec<FixtureId>> {
+pub(crate) fn ties(
+    world: &World,
+    edition: EditionId,
+) -> BTreeMap<(u8, TeamId, TeamId), Vec<FixtureId>> {
     let mut ties: BTreeMap<_, Vec<FixtureId>> = BTreeMap::new();
     for &f in world.fixtures_of(edition) {
         let fx = &world.fixtures[f.index()];

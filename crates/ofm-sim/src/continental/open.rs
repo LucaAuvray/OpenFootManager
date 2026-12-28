@@ -50,6 +50,10 @@ pub(crate) fn open(sim: &mut Simulation, year: i32) {
             open_supercup(sim, id, season, &holders);
         }
     }
+    // The first rounds are drawn at once: their clubs are known.
+    for (_, edition, stage) in super::draws(&sim.world) {
+        super::draw(sim, edition, stage);
+    }
     let next = conf.open.resolve(year + 1);
     sim.agenda.push(next, Due::ContinentalOpen(year + 1));
 }

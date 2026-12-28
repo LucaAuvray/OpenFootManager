@@ -2,22 +2,43 @@
 
 mod coefficient;
 mod open;
+mod qualifying;
+
+use std::collections::BTreeSet;
 
 use ofm_core::Date;
-use ofm_rules::Confederation;
-use ofm_world::{EditionId, Reason, TeamId, World};
+use ofm_rules::{Confederation, ContinentalCompetition, Path, Stage, next_entry};
+use ofm_world::{CompetitionKind, EditionId, EntryId, Reason, TeamId, World};
 
 pub use coefficient::{club_coefficient, nation_coefficient, nation_ranking, nation_season_value};
 pub(crate) use open::open;
 
-use crate::Due;
+use crate::knockout::{add_match, competition};
+use crate::{Due, Simulation};
 
 /// The rules of a world that holds continental competitions.
 fn confederation(w: &World) -> &Confederation {
     (w.rules.continental.as_ref()).expect("a continental season comes with its rules")
 }
 
-/// Continental dues of a world, derived from its tables: the next opening.
+/// Whether the edition is one of the ranked competitions, not the supercup nor a national one.
+pub(crate) fn is_competition(w: &World, edition: EditionId) -> bool {
+    competition(w, edition).kind == CompetitionKind::Continental
+}
+
+/// The rules of the competition of an edition (`is_competition`).
+fn rules_of(w: &World, edition: EditionId) -> &ContinentalCompetition {
+    &confederation(w).competitions[usize::from(competition(w, edition).tier) - 1]
+}
+
+/// The year the season of the edition starts.
+fn year_of(w: &World, edition: EditionId) -> i32 {
+    let season = w.editions[edition.index()].season;
+    w.seasons[season.index()].start.ymd().0
+}
+
+/// Continental dues of a world, derived from its tables: the next opening and the draws whose
+/// clubs are known.
 pub(crate) fn pending(w: &World) -> Vec<(Date, Due)> {
     let Some(conf) = &w.rules.continental else {
         return Vec::new();
@@ -27,8 +48,187 @@ pub(crate) fn pending(w: &World) -> Vec<(Date, Due)> {
         return Vec::new();
     };
     let next = w.seasons[last.index()].start.ymd().0 + 1;
-    let on = conf.open.resolve(next).max(w.meta.today);
-    vec![(on, Due::ContinentalOpen(next))]
+    let opening = conf.open.resolve(next).max(w.meta.today);
+    let mut due = vec![(opening, Due::ContinentalOpen(next))];
+    due.extend((draws(w).into_iter()).map(|(on, e, stage)| (on, Due::Draw(e, stage.round()))));
+    due
+}
+
+/// Draws to come whose clubs are all known, with their day: the day after the last match of the
+/// rounds that feed them, today at the opening of the season.
+fn draws(w: &World) -> Vec<(Date, EditionId, Stage)> {
+    let mut due = Vec::new();
+    let open = (w.continental_seasons().last()).filter(|s| !w.seasons[s.index()].closed);
+    let editions = open.map_or(&[][..], |&s| w.editions_of_season(s));
+    for &e in editions.iter().filter(|&&e| is_competition(w, e)) {
+        for stage in stages(w, e) {
+            if !has_draw(w, e, stage) || last_day(w, e, stage).is_some() {
+                continue;
+            }
+            let fed: Option<Vec<Option<Date>>> = (feeders(w, e, stage).into_iter())
+                .map(|(e, s)| over(w, e, s))
+                .collect();
+            if let Some(days) = fed {
+                let after = days.into_iter().flatten().max().map(|day| day.add_days(1));
+                due.push((
+                    after.map_or(w.meta.today, |d| d.max(w.meta.today)),
+                    e,
+                    stage,
+                ));
+            }
+        }
+    }
+    due
+}
+
+/// Rounds the edition may play, in order.
+fn stages(w: &World, edition: EditionId) -> Vec<Stage> {
+    (rules_of(w, edition).stages.iter())
+        .map(|s| s.stage)
+        .filter(|s| s.is_qualifying())
+        .collect()
+}
+
+/// Whether a round of the edition has matches: a qualifying round may be empty.
+fn has_draw(w: &World, edition: EditionId, stage: Stage) -> bool {
+    let plan = w.continental_edition(edition).expect("a planned edition");
+    !stage.is_qualifying() || plan.stages.iter().any(|s| s.stage == stage && s.ties > 0)
+}
+
+/// The last day of the matches of a round; `None` before its draw.
+fn last_day(w: &World, edition: EditionId, stage: Stage) -> Option<Date> {
+    (w.fixtures_of(edition).iter())
+        .map(|f| &w.fixtures[f.index()])
+        .filter(|f| f.round == stage.round())
+        .map(|f| f.date)
+        .max()
+}
+
+/// The rounds whose clubs enter this one: the previous round of the edition, and those of other
+/// competitions whose losers drop here.
+fn feeders(w: &World, edition: EditionId, stage: Stage) -> Vec<(EditionId, Stage)> {
+    let mut from: Vec<(EditionId, Stage)> = (stages(w, edition).into_iter())
+        .rfind(|&s| s < stage)
+        .map(|s| (edition, s))
+        .into_iter()
+        .collect();
+    let conf = confederation(w);
+    let key = &rules_of(w, edition).key;
+    let lines = (conf.access.iter()).filter(|l| &l.competition == key && l.stage == stage);
+    let season = w.editions[edition.index()].season;
+    for source in lines.filter_map(|l| l.losers.as_ref()) {
+        let held = (w.editions_of_season(season).iter().copied())
+            .find(|&e| is_competition(w, e) && rules_of(w, e).key == source.competition);
+        from.extend(held.map(|e| (e, source.stage)));
+    }
+    from
+}
+
+/// Whether a round is over, and then the day of its last match, or of the last match before it
+/// when it has none (`Some(None)` when nothing was played at all).
+fn over(w: &World, edition: EditionId, stage: Stage) -> Option<Option<Date>> {
+    if has_draw(w, edition, stage) {
+        let day = last_day(w, edition, stage)?;
+        return played(w, edition, stage).then_some(Some(day));
+    }
+    let before: Option<Vec<Option<Date>>> = (feeders(w, edition, stage).into_iter())
+        .map(|(e, s)| over(w, e, s))
+        .collect();
+    before.map(|days| days.into_iter().flatten().max())
+}
+
+/// Whether every match of a round that has been drawn is played.
+fn played(w: &World, edition: EditionId, stage: Stage) -> bool {
+    (w.fixtures_of(edition).iter())
+        .map(|f| &w.fixtures[f.index()])
+        .filter(|f| f.round == stage.round())
+        .all(|f| f.score.is_some())
+}
+
+/// The path of an entry at a qualifying round it has reached; `None` in the league phase and
+/// after.
+fn path_at(w: &World, entry: EntryId, stage: Stage) -> Option<Path> {
+    let row = &w.entries[entry.index()];
+    let c = rules_of(w, row.edition);
+    let mut at = Stage::from_round(row.round).expect("a continental round is a stage");
+    let mut path = w.qualification_of(entry).expect("qualified").path?;
+    while at < stage {
+        (at, path) = next_entry(c, at, path)?;
+    }
+    Some(path)
+}
+
+/// Clubs still in at `stage`, with their path if it is a qualifying round.
+fn alive(w: &World, edition: EditionId, stage: Stage) -> Vec<(TeamId, Option<Path>)> {
+    let out: BTreeSet<TeamId> = (w.outcomes_of(edition).iter())
+        .map(|o| w.outcomes[o.index()].team)
+        .collect();
+    (w.entries_of(edition).iter())
+        .map(|&e| (e, &w.entries[e.index()]))
+        .filter(|(_, row)| row.round <= stage.round() && !out.contains(&row.team))
+        .map(|(e, row)| (row.team, path_at(w, e, stage)))
+        .collect()
+}
+
+/// Draws a round of a continental edition.
+pub(crate) fn draw(sim: &mut Simulation, edition: EditionId, stage: Stage) {
+    qualifying::draw(sim, edition, stage);
+}
+
+/// Creates the matches of a leg, `pairs[i]` on `days[i]`; two clubs of one city do not host on
+/// the same day when a swap avoids it.
+fn add_matches(
+    sim: &mut Simulation,
+    edition: EditionId,
+    round: (u8, u8),
+    pairs: &[(TeamId, TeamId)],
+    mut days: Vec<Date>,
+) {
+    let w = &sim.world;
+    let city = |i: usize| {
+        let club = w.teams[pairs[i].0.index()].club;
+        w.clubs[club.index()].city
+    };
+    let clash = |days: &[Date], i: usize| {
+        (0..days.len()).any(|j| j != i && days[j] == days[i] && city(j) == city(i))
+    };
+    for i in 0..days.len() {
+        if !clash(&days, i) {
+            continue;
+        }
+        for j in 0..days.len() {
+            days.swap(i, j);
+            if !clash(&days, i) && !clash(&days, j) {
+                break;
+            }
+            days.swap(i, j);
+        }
+    }
+    for (&pair, day) in pairs.iter().zip(days) {
+        let venue = sim.world.home_stadium(pair.0);
+        add_match(sim, edition, round, day, pair, venue);
+    }
+}
+
+/// After a day of matches of `edition`: settles the round just over, if any.
+pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
+    if !is_competition(&sim.world, edition) {
+        return;
+    }
+    let w = &sim.world;
+    // The round of the last match created is the one being played.
+    let last = w.fixtures_of(edition).last().expect("a match was played");
+    let stage = Stage::from_round(w.fixtures[last.index()].round).expect("a stage");
+    if stage.is_qualifying() && played(w, edition, stage) {
+        qualifying::settle(sim, edition, stage);
+    }
+}
+
+/// Puts the draws whose clubs are now known on the agenda.
+pub(crate) fn schedule_draws(sim: &mut Simulation) {
+    for (on, edition, stage) in draws(&sim.world) {
+        sim.agenda.push(on, Due::Draw(edition, stage.round()));
+    }
 }
 
 /// The winner of an edition, once known.
