@@ -295,7 +295,7 @@ de la compétition inférieure que la liste d'accès désigne, ou sort.
 - le tirage aboutit toujours : retour arrière sur le flux de tirage seedé (déterminisme) ; dans un
   petit monde seulement, quand un simple comptage des clubs par nation prouve qu'aucune solution
   n'existe, la contrainte « au plus 2 par nation » puis
-  « pas sa nation » se relâche, et le relâchement est consigné.
+  « pas sa nation » se relâche ; `classement` le dit, d'après les rencontres tirées.
 
 **Journées** : 8 (6 en C3). Chaque club joue une fois par journée. Un club ne joue pas trois fois
 de suite à domicile ou à l'extérieur, et joue une fois de chaque côté sur les deux premières et
@@ -388,7 +388,9 @@ second joue donc le mercredi. Un match de championnat qu'aucun jour voisin ne pe
 finaliste sur l'année civile, qui joue tous les trois jours avant la trêve de juin). Un barrage ou
 un match d'appui peut l'être jusqu'à la fin de la saison (cas d'un finaliste continental qui joue sa
 montée ou son maintien) : les manches et les tours suivants le suivent, dans l'ordre, avec trois
-jours de repos. Si rien ne convient,
+jours de repos. En dernier essai, le report accepte aussi une date réservée ; un tour de coupe
+tiré plus tard fait alors bouger ce match à son tour. Un championnat qui a plusieurs matchs d'appui
+les attend tous avant de se clore. Si rien ne convient,
 c'est un défaut du moteur (panique explicite), que les tests de masse doivent exclure. La rencontre garde sa date d'origine pour l'affichage.
 
 ### 5.12 Niveau des nations et historique inventé
@@ -449,7 +451,8 @@ force des nations ; les règles continentales voyagent dans la section des règl
 
 Chaque participation continentale porte sa **raison** : position en championnat (et place reçue),
 vainqueur de coupe, place passée au championnat (de qui, pourquoi), tenant du titre, place de
-performance, repêché (de quel tour de quelle compétition), exempté ou monté par rééquilibrage.
+performance, repêché (de quel tour de quelle compétition), exempté, monté par rééquilibrage ou descendu
+faute de place. Le tour affiché est le premier que le club joue vraiment.
 On garde aussi le rang de la nation et la ligne de la liste d'accès. L'absence de qualification
 se calcule à la demande : la dernière place qualificative de la nation, la position du club,
 l'écart.
@@ -507,6 +510,70 @@ les tests du §6).
 9. **Noms** : C1 « Coupe des Étoiles », C2 « Coupe Continentale », C3 « Trophée Continental »,
    supercoupe « Supercoupe Continentale » (en données, modifiables).
 10. **Pas de plafond de clubs par nation en C1** ni de restrictions politiques.
+
+### Décisions prises pendant la réalisation
+
+Ce qui a été décidé en cours de route, avec le coût si la décision est fausse. « Tâche » renvoie au
+plan ; « Revue » à la relecture finale.
+
+- **Tâche 1** : from_continental_texts prend aussi &Defaults (vérification des dates au chargement) — le plan ne fixait pas la signature — coût nul.
+- **Tâche 1** : dates en « jour de semaine à partir du » choisies pour donner 2026-27 et rester hors des pauses sur 28 ans (J4 C1 mardi ≥ 28 oct., pas « le plus proche du 30 oct. » qui donnait le 27 oct.) — le plan se trompait — aucun.
+- **Tâche 1** : empreintes DEMO_FINGERPRINT et DEMO_SEASON_FINGERPRINT mises à jour dès la tâche 1 (les règles sauvegardées gagnent un champ), état simulé vérifié identique — le plan les prévoyait en Task 9 — aucun.
+- **Tâche 2** : continental_weeks exclut finales et supercoupe (matchs uniques ; sinon barrages et matchs d'appui nationaux de fin mai deviennent infaisables) — conception §5.11 mise à jour — coût : un finaliste voit plus souvent un match national décalé.
+- **Tâche 2** : test plan.rs `shipped_calendars_leave_continental_weeks_free` non ajouté : `shipped_data_is_feasible_over_a_full_calendar_cycle` couvre déjà (plan_league refuse un jour réservé dans une semaine continentale) — aucun.
+- **Tâche 2** : calendar-year de fin février à fin novembre, supercoupe de mi-saison mercredi ≥ 12 nov., match d'appui lundi ≥ 1er déc., barrages entre les semaines de décembre ; autumn-spring-break commence le 1er août — 38 journées sinon infaisables — calendriers moins proches du 1a.
+- **Tâche 3** : bracket_size créé dès la tâche 3 dans bracket.rs (le bonus de place d'une phase réduite en dépend) — la tâche 8 complète ce fichier — aucun.
+- **Tâche 4** : à valeur égale un club garde sa place de championnat, la place de tenant est libérée (la conception disait l'inverse au point 2 et se contredisait au point 5) — comportement réel, conception corrigée — si faux : tenant compté en titre au lieu du championnat, une place de rééquilibrage en moins
+- **Tâche 4** : un tenant entré par son titre perd sa place nationale moins bonne, sans héritier (le plan la faisait descendre) — précédent réel de 2021 (7e, vainqueur de C2 : aucun club de sa nation en C3) ; le texte exact du règlement 2024-27 n'a pas pu être lu — si faux : une place nationale de moins pour cette nation cette saison-là
+- **Tâche 4** : `domestic_berths` renvoie `Place { League, Performance, Cup }` au lieu de `Option<u8>` — la place de performance et celle de la coupe étaient indiscernables — sans coût
+- **Tâche 4** : le vainqueur de coupe 5e d'une nation à place de performance prend la C1 (le plan la donnait au 6e) — comportement réel — si faux : 5e et 6e échangent leurs places
+- **Tâche 5** : une place libre se comble par le bas (tours du haut à leur taille réelle, tour le plus bas qui rétrécit), pas par des exemptions au tour du haut comme le disait le plan — relevé sur les saisons réelles 2024-25, 2025-26, 2026-27 — si faux : mêmes clubs en phase de ligue, seuls les tours préliminaires changent
+- **Tâche 5** : place de tenant de C3 libérée = échelle des vainqueurs de coupe par rang de nation (`rebalance = "cup"`) — déduit de 2025-26 (rang 34 passe de C3 en C2, rangs suivants montent) ; le club qui prend la place directe elle-même n'est pas décrit par la source — si faux : la 8e nation gagne une place directe à la place d'une autre
+- **Tâche 5** : interfaces `AccessRank`, `Filled`, `next_entry` au lieu de celles du plan ; tâches 12 et 13 à adapter — sans coût
+- **Tâche 6** : taille de C3 multiple de 12 (`LeaguePhase::step`) et non de 6 — un chapeau impair avec un seul adversaire par chapeau est impossible à tirer — sans coût (petits mondes seulement)
+- **Tâche 6** : une fois à domicile et une fois à l'extérieur sur chaque paire de journées (1-2, 3-4…) — couvre « jamais trois de suite » et la règle réelle des deux premières et deux dernières journées (de mémoire, non vérifiée) — si faux : calendrier un peu plus régulier que le vrai
+- **Tâche 6** : relâchement des nations décidé par comptage (preuve d'infaisabilité) avant d'essayer 200 tirages — mesuré : 475 champs en échec sur 2 700, tous infaisables — sans coût
+- **Tâche 9** : index `qualification_by_entry` et `continental_by_edition` en `BTreeMap` et non en `Vec<Option<u32>>` — les entrées nationales sont des milliers de fois plus nombreuses, un vecteur parallèle gaspillerait la mémoire — coût si faux : recherche en log n au lieu de O(1).
+- **Tâche 9** : `CEDT` est bornée par taille (1 Mio, comme `RULE`) et non par le budget de lignes, car ses lignes contiennent un `Vec` — coût si faux : refus au chargement au-delà d'environ 2 500 saisons.
+- **Tâche 10** : tirage du classement national inventé et de la coupe au carré de la réputation au-dessus du minimum, et non à la réputation brute — la réputation brute donnait un champion presque uniforme, contraire aux saisons jouées — coût si faux : première saison européenne un peu trop favorable aux gros clubs.
+- **Tâche 10** : tenants inventés tirés au cube des points de la dernière saison parmi les 4 meilleurs clubs de chaque nation — à la réputation brute, une nation de rang 40 gagnait presque aussi souvent que la première — coût si faux : trois tenants initiaux trop souvent issus des nations fortes.
+- **Tâche 10** : la réputation baisse depuis 0 pour la meilleure nation (jamais au-dessus de 10 000) au lieu de monter puis d'être bornée — garde l'ordre des clubs — aucun.
+- **Tâche 10** : `first_year` = première saison continentale commençant à la date de départ ou après (et non celle qui la contient) — jamais de tour préliminaire dans le passé ; identique pour le 1er juillet 2026 — aucun.
+- **Tâche 10** : le test « nation 1 première 9 graines sur 10 » est remplacé par « chaque nation à 6 rangs au plus de sa force, 10 graines » : avec 15 % de bruit et 5 % d'écart entre voisines, le premier test est faux par construction — aucun.
+- **Tâche 11** : décalage en chaîne (jusqu'à 4 autres rencontres) et changement de jour d'un match continental dans sa journée, au lieu de « la nationale bouge de ±3 jours, sinon panique » — jeudi puis mardi suivant pour deux adversaires de championnat n'a aucune solution autrement, cas courant dans le monde complet — coût si faux : quelques matchs du mardi joués le mercredi.
+- **Tâche 11** : deux rencontres nationales trop proches passent par le même solveur au lieu d'une panique — le test `nothing_moves_without_a_conflict` prouve que le planificateur national n'en crée pas — coût si faux : un défaut du planificateur corrigé en silence.
+- **Tâche 11** : les dates réservées sont une préférence (second essai sans elles) — coût si faux : un match déplacé peut l'être à nouveau au tirage d'un tour de coupe.
+- **Tâche 12** : la saison continentale est close par l'ouverture de la suivante (mi-juin) et non le 30 juin — les tirages et les places de performance lisent les coefficients de la saison qui s'achève ; `check_continental` refuse désormais une ouverture avant la dernière finale — coût si faux : aucun, la saison est finie depuis début juin.
+- **Tâche 12** : pas de refus d'un calendrier national qui finit après l'ouverture : la nation qualifie par sa saison d'avant (spec mise à jour) — coût si faux : qualifiés d'un an de retard pour un calendrier moddé ainsi.
+- **Tâche 12** : pas de supercoupe quand la première compétition ne se joue pas (monde à une nation) — aucun.
+- **Tâche 13** : les tours sans match sont franchis en lisant leurs sources (`feeders`/`over`), au lieu d'un état stocké — l'agenda reconstruit reste identique à l'agenda vivant — coût si faux : aucun état à migrer.
+- **Tâche 13** : deux clubs d'un même pays ne se rencontrent en tour préliminaire que si aucun tirage ne l'évite (couplage biparti) — coût si faux : une affiche nationale rare dans un petit monde.
+- **Tâche 13** : l'aide de test de `rest.rs` crée une saison continentale close, sinon le moteur y tirerait des tours sans plan — aucun effet sur le jeu.
+- **Tâche 14** : « deux clubs d'une même ville ne reçoivent pas le même soir » est garanti par le tirage, pas après un déplacement pour le repos (le repos passe avant, une solution n'existe pas toujours) — spec mise à jour — coût si faux : un soir commun, rare (0 paire de voisins sur les 760 clubs d'élite du monde complet).
+- **Tâche 14** : le tenant tête du chapeau 1 = vainqueur de l'édition précédente de la même compétition, sans test sur le rang (seule la C1 a son tenant dans son propre tableau) — aucun coût.
+- **Tâche 14** : les rencontres d'une journée sont toutes créées avant le contrôle de repos (`create_match`), au lieu d'une par une — aucun coût.
+- **Tâche 15** : les éliminés de la phase finale reçoivent leur bilan à la fin de leur tour, pas tous après la finale — même résultat final, et l'état « encore en course » se lit partout de la même façon.
+- **Tâche 15** : les deux manches d'une affiche se jouent le même soir de leur semaine (mardi-mardi ou mercredi-mercredi), soir tiré au sort — coût si faux : purement cosmétique.
+- **Tâche 15** : un match de championnat qu'aucun jour voisin (±3, chaîne de 4) ne peut accueillir est reporté au premier jour libre de ses deux clubs avant la fin du championnat, comme un match reporté réel — trouvé par `a_played_season_keeps_every_team_rested` (finaliste de C2 sur l'année civile) — coût si faux : un match joué des semaines plus tard au lieu d'une panique.
+- **Tâche 16** : la saison continentale est close (et ses coefficients écrits) dans `continental::open`, `season.rs` n'est pas touché — suite de la décision de la tâche 12.
+- **Tâche 16** : le coefficient de nation compte la saison en cours en direct (comme le classement réel affiché), le coefficient de club seulement les saisons closes, celui des tirages — coût si faux : affichage de la CLI.
+- **Tâche 17** : avant le tirage de la phase de ligue, `classement` montre les tours préliminaires ; les scores des deux manches se lisent du point de vue du premier club nommé, avec le qualifié en bout de ligne — cosmétique.
+- **Tâche 17** : `info` montre les prochains matchs de chaque compétition plutôt que le prochain tirage — cosmétique.
+- **Tâche 17** : `qualification` d'un club non qualifié lit les places réellement prises par sa nation cette saison (la dernière position qui a donné une place), pas la liste d'accès théorique — coût si faux : aucun, c'est le constat exact.
+- **Tâche 18** : un barrage ou un match d'appui peut être reporté jusqu'à la fin de la saison, et la suite des barrages le suit (le plan ne prévoyait que ±3 jours) — un finaliste continental qui joue les barrages bloquait la partie — coût si faux : barrages finissant jusque fin juin dans de rares cas.
+- **Tâche 18** : le test des clubs d'une même ville jugeait la C1 après son tirage et passait par chance : il ne juge plus que C2 et C3 — coût si faux : aucun, même code pour les trois.
+- **Tâche 18** : niveau des nations de +3 à −5 et historique 23 points, −6 % par rang (mesures dans la conception §5.12) — coût si faux : une ligne de données à changer.
+- **Revue** : le relâchement du tirage se relit dans les rencontres au lieu d'être sauvegardé — une donnée dérivable ne se stocke pas, le format ne change pas — coût si faux : un tirage assoupli sans effet visible n'est pas signalé.
+- **Revue** : taille de sauvegarde du monde complet au-dessus de 50 Mo après plusieurs saisons (écarté par le relecteur) — vient surtout des matchs nationaux du 1a, le budget vérifié en CI porte sur le monde standard — coût si faux : sauvegardes de 55 Mo et plus en longue partie sur le monde complet, à traiter avec l'archivage des vieux matchs.
+- **Revue** : création refusée pour 40 clubs par nation sur l'année civile (écarté par le relecteur) — message clair, aucun préréglage concerné — coût si faux : une taille de monde sur mesure à changer.
+
+### Reste à faire, sans urgence
+
+- une nation sur l'année civile à un seul club est qualifiée par sa saison en cours (même club, sans effet)
+- une manche de barrage créée plus tard que prévu n'affiche pas « décalé du »
+- SAVE-FORMAT.md, la phrase sur l'agenda reconstruit oublie l'ouverture et les tirages continentaux, et l'historique des versions n'est pas dans l'ordre
+- rien ne vérifie qu'un barrage repoussé reste avant la fin de saison avec un calendrier moddé
+- pas d'avertissement à la création quand un calendrier finit après l'ouverture européenne (la nation est alors qualifiée par l'année d'avant)
 
 ## Références
 

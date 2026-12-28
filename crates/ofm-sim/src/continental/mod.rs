@@ -198,6 +198,28 @@ fn path_at(w: &World, entry: EntryId, stage: Stage) -> Option<Path> {
     Some(path)
 }
 
+/// The qualifying rounds an entry went through without playing: those with no tie, and those
+/// whose draw left it out.
+pub fn exempt_rounds(w: &World, entry: EntryId) -> Vec<Stage> {
+    let row = &w.entries[entry.index()];
+    let plan = w
+        .continental_edition(row.edition)
+        .expect("a planned edition");
+    let own = |f: &Fixture| f.home == row.team || f.away == row.team;
+    (Stage::ALL.into_iter())
+        .filter(|s| s.is_qualifying() && s.round() >= row.round)
+        .filter_map(|s| {
+            let path = path_at(w, entry, s)?;
+            (plan.stages.iter()).find(|c| (c.stage, c.path) == (s, path))
+        })
+        .take_while(|c| {
+            let mut matches = matches_of(w, row.edition, c.stage).peekable();
+            c.ties == 0 || matches.peek().is_some() && !matches.any(own)
+        })
+        .map(|c| c.stage)
+        .collect()
+}
+
 /// Clubs still in at `stage`, with their path if it is a qualifying round.
 fn alive(w: &World, edition: EditionId, stage: Stage) -> Vec<(TeamId, Option<Path>)> {
     let out: BTreeSet<TeamId> = (w.outcomes_of(edition).iter())

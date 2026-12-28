@@ -1,14 +1,17 @@
 //! Continental competitions on the command line.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use ofm_rules::{
     AccessRank, Confederation, ContinentalCompetition, Path, Place, Stage, Via, domestic_berths,
 };
 use ofm_sim::{
-    club_coefficient, league_phase_ranking, nation_coefficient, nation_ranking,
+    club_coefficient, exempt_rounds, league_phase_ranking, nation_coefficient, nation_ranking,
     nation_season_value, qualifying_season,
 };
 use ofm_world::{
-    CompetitionKind, EditionId, Fixture, NationId, Reason, Score, SeasonId, TeamId, TeamKind, World,
+    CompetitionKind, EditionId, Fixture, NationId, Qualification, Reason, Score, SeasonId, TeamId,
+    TeamKind, World,
 };
 
 use crate::{competition_of, name_of, ranking_lines, score_text, season_label, team_name};
@@ -174,6 +177,7 @@ pub fn edition_lines(w: &World, edition: EditionId) -> Vec<String> {
     let mut lines = Vec::new();
     if drawn {
         lines = ranking_lines(&ranking, |team| club_label(w, team));
+        lines.extend(relaxed_line(w, edition));
     }
     for stage in Stage::ALL {
         if stage == Stage::League || stage.is_qualifying() == drawn {
@@ -299,16 +303,113 @@ pub fn club_coefficient_lines(w: &World) -> Vec<String> {
     lines
 }
 
+/// Whether the draw of a league phase had to go beyond two opponents of one nation, or oppose
+/// compatriots, for want of nations: read from its matches.
+fn relaxed_line(w: &World, edition: EditionId) -> Option<String> {
+    let mut met: BTreeMap<(TeamId, NationId), u32> = BTreeMap::new();
+    let mut compatriots = 0;
+    for f in (w.fixtures_of(edition).iter()).map(|f| &w.fixtures[f.index()]) {
+        if f.round != Stage::League.round() {
+            continue;
+        }
+        let (home, away) = (w.nation_of_team(f.home), w.nation_of_team(f.away));
+        *met.entry((f.home, away)).or_default() += 1;
+        *met.entry((f.away, home)).or_default() += 1;
+        compatriots += u32::from(home == away);
+    }
+    let crowded: BTreeSet<TeamId> = (met.iter().filter(|&(_, &n)| n > 2))
+        .map(|(&(team, _), _)| team)
+        .collect();
+    let mut parts = Vec::new();
+    if !crowded.is_empty() {
+        parts.push(format!(
+            "plus de deux adversaires d'une même nation (clubs concernés : {})",
+            crowded.len()
+        ));
+    }
+    if compatriots > 0 {
+        parts.push(format!("matchs entre compatriotes : {compatriots}"));
+    }
+    (!parts.is_empty()).then(|| {
+        format!(
+            "Tirage assoupli, trop peu de nations : {}",
+            parts.join(" ; ")
+        )
+    })
+}
+
+/// The winner of the national cup of a season.
+fn cup_winner(w: &World, season: SeasonId) -> Option<TeamId> {
+    let cup = (w.editions_of_season(season).iter())
+        .find(|&&e| competition_of(w, e).kind == CompetitionKind::Cup)?;
+    let mut outcomes = w.outcomes_of(*cup).iter().map(|o| &w.outcomes[o.index()]);
+    Some(
+        outcomes
+            .find(|o| matches!(o.reason, Reason::Won { .. }))?
+            .team,
+    )
+}
+
+/// A place goes down the table when the cup winner is already better placed, or when a club took
+/// the performance spot of the nation instead of its own place.
+fn passed_down_text(w: &World, team: TeamId, position: u8, year: i32) -> String {
+    let season = qualifying_season(w, w.nation_of_team(team), year);
+    let winner = season.and_then(|s| cup_winner(w, s)).filter(|&winner| {
+        let leagues = season.map_or(&[][..], |s| w.editions_of_season(s));
+        let mut outcomes = (leagues.iter())
+            .filter(|&&e| {
+                let c = competition_of(w, e);
+                c.kind == CompetitionKind::League && c.tier == 1
+            })
+            .flat_map(|&e| w.outcomes_of(e))
+            .map(|o| &w.outcomes[o.index()]);
+        outcomes.any(|o| o.team == winner && o.position < position.into())
+    });
+    let from = match winner {
+        Some(winner) => format!(
+            "place laissée par {}, vainqueur de la coupe et mieux classé",
+            team_name(w, winner)
+        ),
+        None => "place laissée par le club qui a pris la place de performance de sa nation".into(),
+    };
+    format!("{} du championnat, {from}", position_text(position.into()))
+}
+
+/// Why an entry starts elsewhere than the access list says, if it does.
+fn moved_text(
+    conf: &Confederation,
+    c: &ContinentalCompetition,
+    stage: Stage,
+    q: &Qualification,
+) -> &'static str {
+    if matches!(q.via, Via::Titleholder { .. } | Via::Dropped { .. }) {
+        return "";
+    }
+    let access = AccessRank {
+        rank: q.nation_rank,
+        cup_rank: q.nation_rank,
+        performance: true,
+    };
+    let listed: Vec<Stage> = (domestic_berths(conf, access).iter())
+        .filter(|b| in_tier(b, c.tier))
+        .map(|(berth, _)| berth.stage)
+        .collect();
+    if listed.contains(&stage) {
+        ""
+    } else if stage == Stage::Playoff && listed.contains(&Stage::League) {
+        ", descendu de la phase de ligue faute de place"
+    } else {
+        ", monté par rééquilibrage (place de tenant du titre libérée)"
+    }
+}
+
 fn via_text(via: Via, conf: &Confederation) -> String {
     let name = |k: u8| &conf.competitions[usize::from(k)].name;
     match via {
         Via::League { position: 1 } => "champion national".into(),
         Via::League { position } => format!("{} du championnat", position_text(position.into())),
         Via::Cup => "vainqueur de la coupe nationale".into(),
-        Via::PassedDown { position } => format!(
-            "{} du championnat, place laissée par un club mieux qualifié",
-            position_text(position.into())
-        ),
+        Via::PassedDown { .. } => unreachable!("told by passed_down_text"),
         Via::Titleholder { competition } => format!("tenant du titre ({})", name(competition)),
         Via::Performance { position } => format!(
             "{} du championnat, place de performance de sa nation",
@@ -329,6 +430,7 @@ pub fn qualification_lines(w: &World, team: TeamId) -> Vec<String> {
         Err(line) => return vec![line],
     };
     let label = season_label(&w.seasons[season.index()]);
+    let year = w.seasons[season.index()].start.ymd().0;
     let entries: Vec<_> = competitions(w, season, conf)
         .flat_map(|(e, c)| w.entries_of(e).iter().map(move |&entry| (entry, c)))
         .collect();
@@ -339,17 +441,30 @@ pub fn qualification_lines(w: &World, team: TeamId) -> Vec<String> {
             continue;
         }
         let q = w.qualification_of(entry).expect("a continental entry");
-        let stage = stage_name(Stage::from_round(row.round).expect("a stage"));
+        let entered = Stage::from_round(row.round).expect("a stage");
+        let exempt = exempt_rounds(w, entry);
+        let played = (Stage::ALL.into_iter())
+            .find(|s| s.round() >= row.round && !exempt.contains(s))
+            .expect("a league phase follows");
+        let mut start = stage_name(played).to_owned();
+        if !exempt.is_empty() {
+            let rounds: Vec<&str> = exempt.iter().map(|&s| stage_name(s)).collect();
+            start += &format!(" (exempté : {})", rounds.join(", "));
+        }
         let path = match q.path {
             Some(Path::Champions) => ", voie des champions",
             Some(Path::Main) => ", voie principale",
             None => "",
         };
+        let via = match q.via {
+            Via::PassedDown { position } => passed_down_text(w, team, position, year),
+            via => via_text(via, conf),
+        };
         lines.push(format!(
-            "  {} : {stage}{path} — {}, nation classée {}",
+            "  {} : {start}{path} — {via}, nation classée {}{}",
             c.name,
-            via_text(q.via, conf),
-            rank_text(q.nation_rank.into())
+            rank_text(q.nation_rank.into()),
+            moved_text(conf, c, entered, q)
         ));
     }
     if !lines.is_empty() {
@@ -364,7 +479,6 @@ pub fn qualification_lines(w: &World, team: TeamId) -> Vec<String> {
         club_label(w, team)
     ));
     let nation = w.nation_of_team(team);
-    let year = w.seasons[season.index()].start.ymd().0;
     let ranking = nation_ranking(w, year - i32::from(conf.access_delay));
     let rank = 1 + ranking.iter().position(|&n| n == nation).expect("ranked");
     let standing = qualifying_season(w, nation, year).map(|s| {
@@ -461,6 +575,7 @@ mod tests {
     use ofm_core::Date;
     use ofm_rules::Via;
     use ofm_sim::{league_phase_ranking, nation_ranking, new_game};
+    use ofm_world::generate::PERSONS_PER_CLUB;
     use ofm_world::{EditionId, GenParams, NationId, TeamId, World, WorldSize};
 
     use super::*;
@@ -569,6 +684,108 @@ mod tests {
         for t in w.teams_in_edition(league) {
             assert!(qualification_lines(w, t).len() >= 2);
         }
+    }
+
+    #[test]
+    fn qualification_names_the_first_round_a_club_plays() {
+        // Four nations do not fill the qualifying rounds: some direct places start lower.
+        let params = GenParams {
+            nations: 4,
+            clubs: 4 * 62,
+            persons: 4 * 62 * PERSONS_PER_CLUB,
+            ..GenParams::preset(WorldSize::Standard)
+        };
+        let mut sim = new_game(&params, rules(), 42).unwrap();
+        sim.advance_until(Date::from_ymd(2026, 9, 20).unwrap());
+        assert!(first_rounds(&AUTUMN).0 > 0);
+        assert!(first_rounds(sim.world()).1 > 0);
+    }
+
+    /// Checks the round `qualification` names for every club; counts the exempt ones and those
+    /// moved down from the league phase.
+    fn first_rounds(w: &World) -> (u32, u32) {
+        let season = *w.continental_seasons().last().unwrap();
+        let conf = w.rules.continental.as_ref().unwrap();
+        let (mut exempt, mut moved_down) = (0, 0);
+        for (e, c) in competitions(w, season, conf) {
+            for &entry in w.entries_of(e) {
+                let row = &w.entries[entry.index()];
+                let first = (w.fixtures_of(e).iter())
+                    .map(|f| &w.fixtures[f.index()])
+                    .find(|f| f.home == row.team || f.away == row.team)
+                    .unwrap();
+                let text = qualification_lines(w, row.team);
+                let line = text
+                    .iter()
+                    .find(|l| l.contains(&format!("  {} : ", c.name)));
+                let line = line.unwrap();
+                let stage = stage_name(Stage::from_round(first.round).unwrap());
+                assert!(line.contains(&format!("{} : {stage}", c.name)), "{line}");
+                assert_eq!(line.contains("exempté"), first.round > row.round, "{line}");
+                exempt += u32::from(first.round > row.round);
+                moved_down += u32::from(line.contains("faute de place"));
+            }
+        }
+        (exempt, moved_down)
+    }
+
+    #[test]
+    fn a_place_passed_down_says_who_left_it() {
+        let w = &*AUTUMN;
+        let season = *w.continental_seasons().last().unwrap();
+        let mut seen = 0;
+        for &e in w.editions_of_season(season) {
+            for &entry in w.entries_of(e) {
+                if let Some(q) = w.qualification_of(entry)
+                    && matches!(q.via, Via::PassedDown { .. })
+                {
+                    let team = w.entries[entry.index()].team;
+                    let nation = w.nation_of_team(team);
+                    let from = qualifying_season(w, nation, 2026).unwrap();
+                    let winner = cup_winner(w, from).unwrap();
+                    let text = qualification_lines(w, team).join("\n");
+                    let by_cup = format!("place laissée par {}", team_name(w, winner));
+                    assert!(
+                        text.contains(&by_cup) || text.contains("place de performance"),
+                        "{text}"
+                    );
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 0);
+    }
+
+    #[test]
+    fn a_draw_short_of_nations_says_so() {
+        // Eight nations: some clubs meet three clubs of one nation, or a compatriot.
+        let w = &*AUTUMN;
+        let e = first_edition(w);
+        let (mut crowded, mut compatriots) = (BTreeSet::new(), 0);
+        for team in w.teams_in_edition(e) {
+            let mut met = std::collections::BTreeMap::new();
+            for f in w.fixtures_of(e).iter().map(|f| &w.fixtures[f.index()]) {
+                if f.round == Stage::League.round() && (f.home == team || f.away == team) {
+                    let other = if f.home == team { f.away } else { f.home };
+                    *met.entry(w.nation_of_team(other)).or_insert(0) += 1;
+                }
+            }
+            compatriots += met.get(&w.nation_of_team(team)).copied().unwrap_or(0);
+            if met.values().any(|&n| n > 2) {
+                crowded.insert(team);
+            }
+        }
+        assert!(!crowded.is_empty());
+        let lines = edition_lines(w, e);
+        let line = lines
+            .iter()
+            .find(|l| l.starts_with("Tirage assoupli"))
+            .unwrap();
+        assert!(
+            line.contains(&format!("clubs concernés : {}", crowded.len())),
+            "{line}"
+        );
+        assert_eq!(line.contains("compatriotes"), compatriots > 0, "{line}");
     }
 
     #[test]
