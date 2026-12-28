@@ -14,7 +14,9 @@ mod stage_plan;
 pub use access::{
     AccessRank, Allocated, Berth, Place, Via, access_rank, allocate, berth_order, domestic_berths,
 };
-pub use bracket::bracket_size;
+pub use bracket::{
+    Places, bracket_size, draw_bracket, draw_playoffs, knockout_stages, playoff_pairs,
+};
 pub use calendar::{
     PlanError, RoundSlot, SeasonDates, assign_days, blocked_ranges, plan_league, season_dates,
 };
