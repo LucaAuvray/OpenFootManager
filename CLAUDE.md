@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 1a terminé** (saison nationale réaliste). Prochain : jalon 1b (coupes continentales).
+**État : jalon 1b terminé** (coupes continentales). Prochain : jalon 2 (moteur de match).
 
 ## Documents de référence (source de vérité)
 
@@ -59,17 +59,23 @@ venir. Corriger ce bloc quand le code change :
 crates/
   ofm-core/    dates, RNG par sous-système, index de groupes, agenda d'échéances
   ofm-world/   entités et identifiants, index dérivés, relations datées, générateur, sauvegarde
-  ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, palmares, info
-  ofm-rules/   règles en TOML (calendriers, formats, classement, équilibrage), algorithmes purs
+  ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, palmares, coefficients,
+               qualification, info
+  ofm-rules/   règles en TOML (calendriers, formats, classement, équilibrage, confédération),
+               algorithmes purs (places continentales, phase de ligue, tableau final, coefficients)
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
                simulé par agenda dérivé, résultats grossiers, prolongation des contrats, coupe,
                supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
-               montées, descentes et saison suivante planifiée (reste : marché, finances, IA)
+               montées, descentes et saison suivante planifiée ; `continental/` : ouverture, tours
+               préliminaires, phase de ligue, phase finale, coefficients ; `rest.rs` : repos de
+               3 jours, matchs décalés ou reportés (reste : marché, finances, IA)
   ofm-match/   à venir : moteur de match headless → trace d'événements
 data/          règles livrées, lues par `ofm nouveau` puis copiées dans la partie : defaults.toml
                (points, repos minimum, pauses internationales), calendars/ (modèles de
                calendrier), nations/ (profils de nation : pyramide, barrages, départages, coupe,
-               supercoupe), balance.toml (modèle de score, calibré par calibration_targets_hold)
+               supercoupe), continental/ (confédération : liste d'accès, coefficients ; c1 à c3 : tours et
+               dates), balance.toml (modèle de score et niveau des nations, calibrés par
+               calibration_targets_hold et nation_levels_are_calibrated)
 ```
 
 Flux unique : l'interface (ou la CLI, ou un client multijoueur) envoie une **intention** →
