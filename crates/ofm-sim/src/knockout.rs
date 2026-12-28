@@ -210,7 +210,7 @@ pub(crate) fn decisive_leg(world: &World, f: FixtureId) -> Option<(Tie, (u32, u3
     })
 }
 
-/// After a day of matches of a cup, a supercup or a play-off: the final over gives the outcomes;
+/// After a day of matches of a cup, a supercup (continental or not) or a play-off: the final over gives the outcomes;
 /// the semi-finals of a supercup of four over give its final, three days later on neutral
 /// ground; a play-off round over gives the next one.
 pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
@@ -218,7 +218,10 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
     let kind = competition(w, edition).kind;
     if !matches!(
         kind,
-        CompetitionKind::Cup | CompetitionKind::Supercup | CompetitionKind::Playoff
+        CompetitionKind::Cup
+            | CompetitionKind::Supercup
+            | CompetitionKind::Playoff
+            | CompetitionKind::ContinentalSupercup
     ) {
         return;
     }
@@ -337,10 +340,7 @@ fn alive(world: &World, edition: EditionId, round: u8) -> Vec<TeamId> {
 }
 
 /// The legs of each tie, keyed by round then pair, in fixture order.
-pub(crate) fn ties(
-    world: &World,
-    edition: EditionId,
-) -> BTreeMap<(u8, TeamId, TeamId), Vec<FixtureId>> {
+fn ties(world: &World, edition: EditionId) -> BTreeMap<(u8, TeamId, TeamId), Vec<FixtureId>> {
     let mut ties: BTreeMap<_, Vec<FixtureId>> = BTreeMap::new();
     for &f in world.fixtures_of(edition) {
         let fx = &world.fixtures[f.index()];

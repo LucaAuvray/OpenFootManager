@@ -383,8 +383,10 @@ Quand aucun jour ne convient, le décalage s'enchaîne : jusqu'à quatre autres 
 pour faire de la place, le moins possible. Une rencontre continentale ne change alors que de jour
 **dans sa journée** (du mardi au mercredi), comme en réalité : un club qui a joué le jeudi et son
 adversaire de championnat attendu le mardi suivant ne peuvent se rencontrer que le dimanche, et le
-second joue donc le mercredi. Si rien ne convient, c'est un défaut du moteur (panique explicite),
-que les tests de masse doivent exclure. La rencontre garde sa date d'origine pour l'affichage.
+second joue donc le mercredi. Un match de championnat qu'aucun jour voisin ne peut accueillir est
+**reporté** au premier jour libre pour ses deux clubs avant la fin du championnat (cas d'un
+finaliste sur l'année civile, qui joue tous les trois jours avant la trêve de juin). Si rien ne convient,
+c'est un défaut du moteur (panique explicite), que les tests de masse doivent exclure. La rencontre garde sa date d'origine pour l'affichage.
 
 ### 5.12 Niveau des nations et historique inventé
 

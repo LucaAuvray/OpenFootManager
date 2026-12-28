@@ -18,7 +18,8 @@ const OLD_DAYS: i32 = 400;
 
 /// Moves matches until the teams of the fixtures of `new` rest `min_rest_days` between any two
 /// matches. A national match moves first, up to three days; a continental one may only change to
-/// another day of its matchday, when the national calendar leaves no other choice.
+/// another day of its matchday, when the national calendar leaves no other choice. A league match
+/// that no nearby day can hold is postponed.
 pub(crate) fn ensure_rest(sim: &mut Simulation, new: &[FixtureId]) {
     for &f in new {
         while let Some(&other) = close_to(&sim.world, f, date(&sim.world, &[], f), &[]).first() {
@@ -44,12 +45,11 @@ fn make_room(w: &World, new: FixtureId, other: FixtureId) -> Vec<(FixtureId, Dat
     };
     let mut first = [other, new];
     first.sort_by_key(|&f| continental(f)); // stable: the older match first
-    // Off the days reserved for cup rounds and play-offs to come, if possible.
-    for reserved in [true, false] {
+    for reach in [Reach::Near, Reach::Postponed, Reach::Reserved] {
         for chain in 0..=MAX_CHAIN {
             for f in first {
                 let mut moves = Vec::new();
-                if place(w, f, chain, reserved, &mut moves) {
+                if place(w, f, chain, reach, &mut moves) {
                     return moves;
                 }
             }
@@ -65,19 +65,30 @@ fn make_room(w: &World, new: FixtureId, other: FixtureId) -> Vec<(FixtureId, Dat
     panic!("repos impossible entre {} et {}", label(other), label(new));
 }
 
+/// Where a day is looked for, in the order tried.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// Around the first date, off the days reserved for cup rounds and play-offs to come.
+    Near,
+    /// Later in the season, for a league match: the first day free for both teams.
+    Postponed,
+    /// Around the first date, reserved days included.
+    Reserved,
+}
+
 /// Finds a day for `f` clear of every other match of its teams, moving up to `chain` of them.
 /// Matches in `moves` stay on their new day. Leaves `moves` as it was on failure.
 fn place(
     w: &World,
     f: FixtureId,
     chain: usize,
-    reserved: bool,
+    reach: Reach,
     moves: &mut Vec<(FixtureId, Date)>,
 ) -> bool {
     if w.fixtures[f.index()].date <= w.meta.today {
         return false; // played, or being played
     }
-    for day in days(w, f, reserved) {
+    for day in days(w, f, reach) {
         let close = close_to(w, f, day, moves);
         if close.len() > chain || close.iter().any(|c| moves.iter().any(|(m, _)| m == c)) {
             continue;
@@ -87,7 +98,7 @@ fn place(
         let left = chain - close.len();
         let done = close
             .iter()
-            .all(|&c| moves.iter().any(|(m, _)| *m == c) || place(w, c, left, reserved, moves));
+            .all(|&c| moves.iter().any(|(m, _)| *m == c) || place(w, c, left, reach, moves));
         if done {
             return true;
         }
@@ -119,12 +130,15 @@ fn close_to(w: &World, f: FixtureId, day: Date, moves: &[(FixtureId, Date)]) -> 
 }
 
 /// Days `f` may be played on, the preferred one first.
-fn days(w: &World, f: FixtureId, reserved: bool) -> Vec<Date> {
+fn days(w: &World, f: FixtureId, reach: Reach) -> Vec<Date> {
     let fx = &w.fixtures[f.index()];
     let c = competition(w, fx.edition);
     let id = w.editions[fx.edition.index()].season;
     let season = &w.seasons[id.index()];
     let year = season.start.ymd().0;
+    if reach == Reach::Postponed && c.kind != CompetitionKind::League {
+        return Vec::new();
+    }
     if c.kind == CompetitionKind::ContinentalSupercup {
         return vec![fx.date];
     }
@@ -155,7 +169,7 @@ fn days(w: &World, f: FixtureId, reserved: bool) -> Vec<Date> {
     {
         last = next.add_days(-DRAW_LEAD_DAYS - 1);
     }
-    if reserved && c.kind != CompetitionKind::Supercup {
+    if reach != Reach::Reserved && c.kind != CompetitionKind::Supercup {
         let tier = match c.kind {
             CompetitionKind::League => usize::from(c.tier) - 1,
             _ => 0,
@@ -169,6 +183,17 @@ fn days(w: &World, f: FixtureId, reserved: bool) -> Vec<Date> {
             && !taken.iter().any(|&(a, b)| (a..=b).contains(&day))
             && kept.iter().all(|k| (k.days() - day.days()).abs() >= rest)
     };
+    if reach == Reach::Postponed {
+        // The table is final after the last round.
+        let rounds = w.fixtures_of(fx.edition).iter();
+        let planned = rounds.map(|g| &w.fixtures[g.index()]);
+        let end = (planned.map(|g| g.moved_from.unwrap_or(g.date))).max();
+        let end = end.expect("a league has matches");
+        return (first.days() + 1..=end.days())
+            .map(Date::from_days)
+            .filter(|&day| free(day))
+            .collect();
+    }
     (SHIFTS.iter())
         .map(|&shift| first.add_days(shift))
         .filter(|&day| day == first || free(day))
@@ -324,6 +349,42 @@ mod tests {
         let date = |f: FixtureId| sim.world.fixtures[f.index()].date;
         assert_eq!(date(league), thursday.add_days(3));
         assert_eq!(date(second), tuesday.add_days(1));
+        assert_eq!(Simulation::new(sim.world.clone()).agenda, sim.agenda);
+    }
+
+    /// League matches three days apart on both sides of a continental one: making room nearby
+    /// would move them all, so the match is played later in the season.
+    #[test]
+    fn a_league_match_is_postponed_when_every_nearby_day_is_taken() {
+        let (mut sim, editions) = demo_with_editions();
+        let conf = sim.world.rules.continental.clone().unwrap();
+        let thursday = leg_days(&conf.competitions[1], Stage::League, 4, 2026)[0].0;
+        let team = sim.world.fixtures[league_matches(&sim.world)[0].index()].home;
+        let mut league: Vec<FixtureId> = (league_matches(&sim.world).into_iter())
+            .filter(|f| {
+                let f = &sim.world.fixtures[f.index()];
+                [f.home, f.away].contains(&team) && f.date > thursday.add_days(-6)
+            })
+            .collect();
+        league.sort_by_key(|f| sim.world.fixtures[f.index()].date);
+        let end = sim.world.fixtures[league.last().unwrap().index()].date;
+        for (f, shift) in league.iter().zip([-3, 1, 4, 7, 10, 13, 16]) {
+            sim.world.fixtures[f.index()].date = thursday.add_days(shift);
+        }
+        let mut sim = Simulation::new(sim.world);
+        continental(&mut sim, editions[1], (Stage::League, 5), thursday, team);
+        let w = &sim.world;
+        let moved: Vec<FixtureId> = (0..w.fixtures.len() as u32)
+            .map(FixtureId)
+            .filter(|f| w.fixtures[f.index()].moved_from.is_some())
+            .collect();
+        assert_eq!(moved, [league[1]]);
+        let f = &w.fixtures[league[1].index()];
+        assert!(f.date > thursday.add_days(4) && f.date < end, "{}", f.date);
+        for &g in [f.home, f.away].iter().flat_map(|&t| w.fixtures_of_team(t)) {
+            let gap = w.fixtures[g.index()].date.days() - f.date.days();
+            assert!(g == league[1] || gap.abs() >= 3);
+        }
         assert_eq!(Simulation::new(sim.world.clone()).agenda, sim.agenda);
     }
 

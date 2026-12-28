@@ -1,6 +1,7 @@
 //! Continental competitions: opening, draws, league phase, bracket, coefficients.
 
 mod coefficient;
+mod knockout;
 mod league;
 mod open;
 mod qualifying;
@@ -8,14 +9,16 @@ mod qualifying;
 use std::collections::BTreeSet;
 
 use ofm_core::{Date, Rng};
-use ofm_rules::{Confederation, ContinentalCompetition, Path, Stage, next_entry};
+use ofm_rules::{
+    Confederation, ContinentalCompetition, Path, Stage, bracket_size, knockout_stages, next_entry,
+};
 use ofm_world::{CompetitionKind, EditionId, EntryId, Fixture, FixtureId, Reason, TeamId, World};
 
 pub use coefficient::{club_coefficient, nation_coefficient, nation_ranking, nation_season_value};
 pub use league::league_phase_ranking;
 pub(crate) use open::open;
 
-use crate::knockout::{competition, create_match};
+use crate::knockout::{competition, create_match, other, tie_winner};
 use crate::rest::ensure_rest;
 use crate::{Due, Simulation};
 
@@ -84,11 +87,13 @@ fn draws(w: &World) -> Vec<(Date, EditionId, Stage)> {
     due
 }
 
-/// Rounds the edition may play, in order.
+/// Rounds the edition may play, in order; the size of its league phase gives the bracket.
 fn stages(w: &World, edition: EditionId) -> Vec<Stage> {
+    let plan = w.continental_edition(edition).expect("a planned edition");
     (rules_of(w, edition).stages.iter())
         .map(|s| s.stage)
         .filter(|&s| s <= Stage::League)
+        .chain(knockout_stages(bracket_size(u32::from(plan.size))))
         .collect()
 }
 
@@ -103,6 +108,28 @@ fn matches_of(w: &World, edition: EditionId, stage: Stage) -> impl Iterator<Item
     (w.fixtures_of(edition).iter())
         .map(|f| &w.fixtures[f.index()])
         .filter(move |f| f.round == stage.round())
+}
+
+/// The legs of each tie of a round, in creation order: every first leg, then every return.
+fn legs_of(w: &World, edition: EditionId, stage: Stage) -> Vec<Vec<FixtureId>> {
+    let ids: Vec<FixtureId> = (w.fixtures_of(edition).iter().copied())
+        .filter(|f| w.fixtures[f.index()].round == stage.round())
+        .collect();
+    let ties = matches_of(w, edition, stage).filter(|f| f.leg == 1).count();
+    (0..ties)
+        .map(|i| ids.iter().skip(i).step_by(ties).copied().collect())
+        .collect()
+}
+
+/// The loser of each tie of a round that has been played, with its last match.
+fn losers(w: &World, edition: EditionId, stage: Stage) -> Vec<(TeamId, FixtureId)> {
+    (legs_of(w, edition, stage).into_iter())
+        .map(|legs| {
+            let last = *legs.last().expect("a tie has legs");
+            let winner = tie_winner(w, &legs);
+            (other(&w.fixtures[last.index()], winner), last)
+        })
+        .collect()
 }
 
 fn shuffle<T>(items: &mut [T], rng: &mut Rng) {
@@ -183,7 +210,8 @@ fn alive(w: &World, edition: EditionId, stage: Stage) -> Vec<(TeamId, Option<Pat
 pub(crate) fn draw(sim: &mut Simulation, edition: EditionId, stage: Stage) {
     match stage {
         Stage::League => league::draw(sim, edition),
-        _ => qualifying::draw(sim, edition, stage),
+        _ if stage.is_qualifying() => qualifying::draw(sim, edition, stage),
+        _ => knockout::draw(sim, edition, stage),
     }
 }
 
@@ -236,7 +264,8 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
     }
     match stage {
         Stage::League => league::settle(sim, edition),
-        _ => qualifying::settle(sim, edition, stage),
+        _ if stage.is_qualifying() => qualifying::settle(sim, edition, stage),
+        _ => knockout::settle(sim, edition, stage),
     }
 }
 

@@ -6,9 +6,8 @@ use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{LpTeam, Path, RoundSlot, Stage, Via, assign_days, draw_seeded_ties, leg_days};
 use ofm_world::{EditionId, Entry, FixtureId, Outcome, Qualification, Reason, TeamId};
 
-use super::{alive, club_coefficient, confederation, path_at, rules_of, shuffle, year_of};
+use super::{alive, club_coefficient, confederation, losers, path_at, rules_of, shuffle, year_of};
 use crate::Simulation;
-use crate::knockout::{other, tie_winner, ties};
 
 /// Draws a qualifying round: on each path, the best coefficients go through without playing when
 /// the plan says so, and the better half of the others meets the other half, two legs each.
@@ -72,11 +71,8 @@ pub(crate) fn settle(sim: &mut Simulation, edition: EditionId, stage: Stage) {
     let conf = confederation(w);
     let source = &rules_of(w, edition).key;
     let competition = conf.competition_index(source).expect("checked") as u8;
-    let mut losers: Vec<(TeamId, FixtureId, Path, u8)> = (ties(w, edition).into_iter())
-        .filter(|((round, ..), _)| *round == stage.round())
-        .map(|(_, legs)| {
-            let last = *legs.last().expect("a tie has legs");
-            let team = other(&w.fixtures[last.index()], tie_winner(w, &legs));
+    let mut losers: Vec<(TeamId, FixtureId, Path, u8)> = (losers(w, edition, stage).into_iter())
+        .map(|(team, last)| {
             let entry = (w.entries_of(edition).iter())
                 .find(|e| w.entries[e.index()].team == team)
                 .expect("the team takes part in the edition");

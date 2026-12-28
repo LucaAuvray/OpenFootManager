@@ -340,6 +340,16 @@ pub(crate) mod test_support {
         Simulation::new(WORLD.clone())
     }
 
+    /// The same world once the three finals are played, before the next opening.
+    pub fn forty_finished() -> Simulation {
+        static WORLD: std::sync::LazyLock<World> = std::sync::LazyLock::new(|| {
+            let mut sim = forty_ranked();
+            sim.advance_until(Date::from_ymd(2027, 6, 6).unwrap());
+            sim.into_world()
+        });
+        Simulation::new(WORLD.clone())
+    }
+
     /// The last season of nation 0 that is not closed.
     pub fn current_season(sim: &Simulation) -> SeasonId {
         let w = sim.world();
