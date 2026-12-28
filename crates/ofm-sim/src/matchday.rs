@@ -15,6 +15,7 @@ use ofm_world::{
     SeasonId, TeamSheet, World,
 };
 
+use crate::finance;
 use crate::knockout::{competition, decisive_leg};
 use crate::selection::{Pick, orders, pick, same_discipline};
 
@@ -59,7 +60,9 @@ pub(crate) fn play(world: &mut World, fixtures: &[FixtureId], threads: usize) {
     };
     played.sort_unstable_by_key(|(i, _)| *i);
     for (_, p) in played {
+        let fixture = p.sheet.fixture;
         apply(world, p);
+        finance::gate(world, fixture);
     }
 }
 
@@ -160,7 +163,7 @@ fn match_input(world: &World, sheet: &MatchSheet) -> MatchInput {
     }
 }
 
-fn is_neutral(world: &World, f: FixtureId) -> bool {
+pub(crate) fn is_neutral(world: &World, f: FixtureId) -> bool {
     let fx = &world.fixtures[f.index()];
     fx.venue != world.home_stadium(fx.home)
 }

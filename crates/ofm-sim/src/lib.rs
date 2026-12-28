@@ -2,6 +2,7 @@
 //! that day's due items.
 
 mod continental;
+mod finance;
 mod knockout;
 mod league;
 mod matchday;
@@ -130,6 +131,8 @@ pub(crate) enum Due {
     /// The draw of a cup or continental round.
     Draw(EditionId, u8),
     Fixture(FixtureId),
+    /// The last day of a month: wages, bills and the money due.
+    Payday,
     ContractEnd(ContractId),
     /// The last day of a season: the next one is opened.
     SeasonEnd(SeasonId),
@@ -168,6 +171,7 @@ impl Simulation {
                 agenda.push(c.end, Due::ContractEnd(ContractId::from_index(i)));
             }
         }
+        agenda.push(finance::month_end(world.meta.today), Due::Payday);
         for (i, s) in world.seasons.iter().enumerate() {
             // a continental season is closed by the opening of the next one
             if !s.closed && s.nation.is_some() {
@@ -228,6 +232,13 @@ impl Simulation {
                     _ => knockout::draw(self, e, round),
                 },
                 Due::Fixture(f) => matches.push(f),
+                Due::Payday => {
+                    if !self.drawn_scores {
+                        finance::payday(&mut self.world);
+                    }
+                    let next = finance::month_end(today.add_days(1));
+                    self.agenda.push(next, Due::Payday);
+                }
                 Due::ContractEnd(c) => self.renew(c),
                 Due::SeasonEnd(s) => {
                     season::close_season(self, s);

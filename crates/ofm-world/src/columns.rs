@@ -157,7 +157,7 @@ columnar! {
     Contract { person as Step, team, start, end, weekly_wage, kind, fee }
     Fixture { edition, round, leg, date, home, away, venue, score, moved_from }
     Account {
-        club as Step, season, opening, expected, commercial, broadcasting, wage_budget,
+        club as Step, season, opening, expected, commercial, broadcasting, running, wage_budget,
         transfer_budget, lines,
     }
     PlayerSeason {

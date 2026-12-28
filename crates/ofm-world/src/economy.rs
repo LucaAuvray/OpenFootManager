@@ -35,6 +35,8 @@ pub struct Payment {
     pub payer: ClubId,
     pub payee: ClubId,
     pub amount: u32,
+    /// What it is for the club that receives it: a purchase for the other.
+    pub line: Line,
 }
 
 /// What money is earned from or spent on.
@@ -57,7 +59,7 @@ pub enum Line {
     Purchases,
     Agents,
     Severance,
-    /// Received by the clubs that trained a player, paid by the one that sells him.
+    /// Received by the clubs that trained a player, out of the fee.
     Solidarity,
     Interest,
     Fines,
@@ -107,6 +109,7 @@ pub struct Account {
     /// depend on the final rank.
     pub commercial: i64,
     pub broadcasting: i64,
+    pub running: i64,
     /// Weekly, before charges.
     pub wage_budget: i64,
     /// Left to spend on fees.
@@ -122,6 +125,11 @@ impl Account {
 
     pub fn cash(&self) -> i64 {
         self.opening + self.lines.iter().sum::<i64>()
+    }
+
+    /// What the season brought or cost, but for the owner's money.
+    pub fn result(&self) -> i64 {
+        self.cash() - self.opening - self.line(Line::Owner)
     }
 
     pub fn revenue(&self) -> i64 {
@@ -377,28 +385,37 @@ impl World {
         division_level(tier, self.tiers(nation)) + self.rules.balance.nation_level.tenths(strength)
     }
 
-    /// What the clubs of a league can expect from a season, in the order of its entries.
-    pub fn forecasts(&self, league: EditionId) -> Vec<(ClubId, Forecast)> {
+    /// Level of the division a league edition is played in, in tenths.
+    pub fn league_level(&self, league: EditionId) -> i64 {
         let c = &self.competitions[self.editions[league.index()].competition.index()];
         let nation = c.nation.expect("a league belongs to a nation");
-        let level = self.division_level(nation, usize::from(c.tier) - 1);
-        let profile = &self.rules.profiles[usize::from(self.nations[nation.index()].profile)];
-        let clubs: Vec<ClubId> = self
-            .teams_in_edition(league)
-            .map(|t| self.teams[t.index()].club)
-            .collect();
+        i64::from(self.division_level(nation, usize::from(c.tier) - 1))
+    }
+
+    /// What a club can expect from a season in `league`, which it plays in.
+    pub fn forecast_of(&self, league: EditionId, club: ClubId) -> Forecast {
+        let c = &self.competitions[self.editions[league.index()].competition.index()];
+        let nation = &self.nations[c.nation.expect("a league belongs to a nation").index()];
+        let legs = self.rules.profiles[usize::from(nation.profile)].legs();
         let fame = |c: ClubId| (self.clubs[c.index()].reputation, c);
-        let home = (clubs.len() as u32 - 1) * u32::from(profile.legs()) / 2;
-        (clubs.iter())
-            .map(|&club| {
-                let place = clubs.iter().filter(|&&c| fame(c) > fame(club)).count();
-                let stadium = self.clubs[club.index()].stadium;
-                let capacity = self.stadiums[stadium.index()].capacity;
-                let place = (place, clubs.len());
-                let f = forecast(&self.rules.finance, i64::from(level), place, capacity, home);
-                (club, f)
-            })
-            .collect()
+        let better = (self.teams_in_edition(league))
+            .filter(|t| fame(self.teams[t.index()].club) > fame(club))
+            .count();
+        let clubs = self.entries_of(league).len();
+        let stadium = self.clubs[club.index()].stadium;
+        forecast(
+            &self.rules.finance,
+            self.league_level(league),
+            (better, clubs),
+            self.stadiums[stadium.index()].capacity,
+            (clubs as u32 - 1) * u32::from(legs) / 2,
+        )
+    }
+
+    /// The clubs of a league, in the order of its entries.
+    pub fn clubs_in(&self, league: EditionId) -> impl Iterator<Item = ClubId> + '_ {
+        self.teams_in_edition(league)
+            .map(|t| self.teams[t.index()].club)
     }
 
     /// Opens the accounts of a season: what each club expects, and the budgets of its board.
@@ -410,19 +427,22 @@ impl World {
             })
             .collect();
         for league in leagues {
-            let c = &self.competitions[self.editions[league.index()].competition.index()];
-            let (nation, tier) = (c.nation.expect("a national league"), usize::from(c.tier));
-            let level = i64::from(self.division_level(nation, tier - 1));
-            for (club, f) in self.forecasts(league) {
+            let level = self.league_level(league);
+            for club in self.clubs_in(league).collect::<Vec<_>>() {
                 let rules = &self.rules.finance;
-                let expected = f.total() + self.parachute(club, season);
-                let (wages, running) = (rules.wages.at(level), rules.running.at(level));
+                let f = self.forecast_of(league, club);
+                let parachute = self.parachute(club, season);
+                let expected = f.total() + parachute;
+                let running = share(expected, rules.running.at(level));
+                let wages = share(expected, rules.wages.at(level));
                 let opening = (self.accounts_of(club).last()).map_or_else(
                     || share(expected, rules.opening_cash),
                     |a| self.accounts[a.index()].cash(),
                 );
+                let planned = expected - wages - running;
                 let spare = (opening - share(expected, rules.reserve)).max(0);
-                let planned = share(expected, 1_000 - wages - running);
+                let mut lines = [0; Line::COUNT];
+                lines[Line::Parachute as usize] = parachute;
                 self.add_account(Account {
                     club,
                     season,
@@ -430,18 +450,35 @@ impl World {
                     expected,
                     commercial: f.commercial,
                     broadcasting: f.broadcasting,
-                    wage_budget: share(expected, wages) * 1_000
-                        / (1_000 + i64::from(rules.charges))
-                        / 52,
+                    running,
+                    wage_budget: wages * 1_000 / (1_000 + i64::from(rules.charges)) / 52,
                     transfer_budget: if opening < 0 {
                         0
                     } else {
-                        (planned + share(spare, rules.spend)).max(0)
+                        (planned + share(spare, rules.spend))
+                            .min(self.loss_margin(club, expected) + planned)
+                            .max(0)
                     },
-                    lines: [0; Line::COUNT],
+                    lines,
                 });
             }
         }
+    }
+
+    /// What the club may lose this season within the losses its nation allows, from the seasons
+    /// before this one.
+    fn loss_margin(&self, club: ClubId, expected: i64) -> i64 {
+        let nation = self.nation_of_team(self.senior_team(club));
+        let profile = self.nations[nation.index()].profile;
+        let control = self.rules.profiles[usize::from(profile)].control();
+        if control.loss_limit == 0 {
+            return i64::MAX / 2;
+        }
+        let past = self.accounts_of(club).iter().rev();
+        let lost: i64 = (past.take(usize::from(control.seasons) - 1))
+            .map(|a| self.accounts[a.index()].result())
+            .sum();
+        share(expected, control.loss_limit) + lost
     }
 
     /// Broadcasting money a relegated club still gets in `season` from the division it left: for
@@ -704,6 +741,7 @@ mod tests {
                 payer: ClubId(1),
                 payee: ClubId(0),
                 amount,
+                line: Line::Sales,
             });
         }
         w.sanctions.push(Sanction {
@@ -785,8 +823,9 @@ mod tests {
                 let c = &w.competitions[w.editions[e.index()].competition.index()];
                 (c.kind, c.tier) == (CompetitionKind::League, tier)
             });
-            let all = w.forecasts(*league.unwrap());
-            all.iter().map(|(_, f)| f.total()).sum::<i64>() / all.len() as i64
+            let league = *league.unwrap();
+            let all = w.clubs_in(league).map(|c| w.forecast_of(league, c).total());
+            all.sum::<i64>() / w.entries_of(league).len() as i64
         };
         let mut nations: Vec<NationId> = (0..w.nations.len()).map(NationId::from_index).collect();
         nations.sort_by_key(|n| w.nations[n.index()].strength);

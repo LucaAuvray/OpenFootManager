@@ -4,6 +4,7 @@ mod coefficient;
 mod knockout;
 mod league;
 mod open;
+mod prizes;
 mod qualifying;
 
 use std::collections::BTreeSet;
@@ -292,6 +293,9 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
         Stage::League => league::settle(sim, edition),
         _ if stage.is_qualifying() => qualifying::settle(sim, edition, stage),
         _ => knockout::settle(sim, edition, stage),
+    }
+    if !sim.drawn_scores {
+        prizes::pay(&mut sim.world, edition, stage);
     }
 }
 

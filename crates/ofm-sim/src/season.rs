@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use ofm_world::{CompetitionKind, EditionId, Reason, SeasonId, TeamId, World};
 
 use crate::knockout::competition;
-use crate::matchday;
 use crate::plan::{editions, leagues, plan_season};
 use crate::{Due, Simulation};
+use crate::{finance, matchday};
 
 /// The divisions of the season after `season`, top first, each sorted by id: a promoted team
 /// goes up one division, a relegated one down one, the others stay; then each play-off sends its
@@ -70,9 +70,15 @@ pub(crate) fn close_season(sim: &mut Simulation, season: SeasonId) {
     let tiers = next_tiers(w, season);
     let s = &w.seasons[season.index()];
     let (nation, year) = (w.season_nation(season), s.start.ymd().0);
+    if !sim.drawn_scores {
+        finance::close(&mut sim.world, season);
+    }
     let next = sim
         .world
         .open_season(nation, year + 1, &tiers, Some(season));
+    if !sim.drawn_scores {
+        sim.world.open_accounts(next);
+    }
     plan_season(sim, next);
     sim.agenda
         .push(sim.world.seasons[next.index()].end, Due::SeasonEnd(next));
