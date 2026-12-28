@@ -102,6 +102,12 @@ impl LeaguePhase {
     pub fn matchdays(&self) -> u8 {
         self.pots * self.per_pot
     }
+
+    /// Sizes the draw can handle are multiples of this: with one opponent per pot, the clubs of a
+    /// pot also meet two by two.
+    pub fn step(&self) -> u16 {
+        u16::from(self.pots) * if self.per_pot == 1 { 2 } else { 1 }
+    }
 }
 
 /// Club and nation bonuses, in thousandths of a point.
@@ -431,12 +437,14 @@ impl ContinentalCompetition {
         let lp = self.league_phase;
         ensure(
             lp.pots > 0
-                && lp.size.is_multiple_of(u16::from(lp.pots))
+                && (1..=2).contains(&lp.per_pot)
+                && lp.matchdays().is_multiple_of(2)
+                && lp.size.is_multiple_of(lp.step())
                 && lp.size >= min_size
-                && (1..=2).contains(&lp.per_pot),
+                && min_size >= u16::from(lp.pots) * (u16::from(lp.per_pot) + 1),
             "league_phase",
             format!(
-                "{} clubs, {} chapeaux, {} par chapeau : taille multiple des chapeaux, au moins {min_size}, 1 ou 2 adversaires par chapeau",
+                "{} clubs, {} chapeaux, {} par chapeau : 1 ou 2 adversaires par chapeau, nombre pair de journées, chapeaux égaux (et pairs avec 1 adversaire), au moins min_size ({min_size}) clubs, et min_size assez grand pour remplir chaque chapeau",
                 lp.size, lp.pots, lp.per_pot
             ),
         )?;

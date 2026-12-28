@@ -263,7 +263,8 @@ Avec au plus 55 nations, la liste d'accès réelle ne crée jamais de surplus qu
 garde ses 36 places : un monde plus petit n'a que des manques.
 
 **Taille d'une compétition** : 36 clubs en phase de ligue quand le monde les fournit. Sinon, la
-phase de ligue réunit le plus grand multiple du nombre de chapeaux que les qualifiés atteignent,
+phase de ligue réunit le plus grand multiple du nombre de chapeaux que les qualifiés atteignent
+(12, 24 ou 36 en C3, où les clubs d'un chapeau se rencontrent aussi deux par deux),
 et les tours préliminaires éliminent l'excédent. En dessous de 12 clubs, la compétition ne se joue
 pas cette saison : ses qualifiés n'ont pas de coupe d'Europe, ses repêchés non plus. Ordres de
 grandeur :
@@ -290,11 +291,13 @@ de la compétition inférieure que la liste d'accès désigne, ou sort.
   ou 1 club de chaque chapeau avec 3 matchs à domicile et 3 à l'extérieur (C3) ;
 - jamais un club de sa nation, au plus 2 adversaires d'une même nation ;
 - le tirage aboutit toujours : retour arrière sur le flux de tirage seedé (déterminisme) ; dans un
-  petit monde seulement, si aucune solution n'existe, la contrainte « au plus 2 par nation » puis
+  petit monde seulement, quand un simple comptage des clubs par nation prouve qu'aucune solution
+  n'existe, la contrainte « au plus 2 par nation » puis
   « pas sa nation » se relâche, et le relâchement est consigné.
 
 **Journées** : 8 (6 en C3). Chaque club joue une fois par journée. Un club ne joue pas trois fois
-de suite à domicile ou à l'extérieur. Deux clubs d'une même ville ne reçoivent pas le même soir.
+de suite à domicile ou à l'extérieur, et joue une fois de chaque côté sur les deux premières et
+les deux dernières journées. Deux clubs d'une même ville ne reçoivent pas le même soir.
 Jours réels : en C1, la 1re journée s'étale du mardi au jeudi, les suivantes sur le mardi et le
 mercredi, et la dernière se joue tout entière le mercredi ; en C2, la 1re journée se joue le
 mercredi et le jeudi, les suivantes le jeudi ; la C3 joue le jeudi.

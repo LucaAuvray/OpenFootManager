@@ -166,9 +166,9 @@ pub fn plan_competition(
     input: &PlanInput,
     reference: Option<&CompetitionPlan>,
 ) -> CompetitionPlan {
-    let pots = u32::from(c.league_phase.pots);
+    let step = u32::from(c.league_phase.step());
     let total = input.direct + input.declared.values().sum::<u32>();
-    let size = total.min(u32::from(c.league_phase.size)) / pots * pots;
+    let size = total.min(u32::from(c.league_phase.size)) / step * step;
     if size < u32::from(min_size) {
         return CompetitionPlan::default();
     }
@@ -531,7 +531,7 @@ mod tests {
             assert!(p.stages.is_empty());
             return;
         }
-        assert_eq!(p.size % u32::from(c.league_phase.pots), 0);
+        assert_eq!(p.size % u32::from(c.league_phase.step()), 0);
         assert_eq!(p.direct + p.moved_down + p.refused, input.direct);
         let into = |target: Option<(Stage, Path)>| -> u32 {
             p.stages
@@ -554,6 +554,18 @@ mod tests {
             );
             assert!(2 * s.ties <= s.present, "{key:?} {input:?} {p:?}");
         }
+    }
+
+    #[test]
+    fn single_opponent_per_pot_needs_even_pots() {
+        // Clubs of a pot meet each other once: 30 clubs in 6 pots of 5 cannot be drawn.
+        let conf = conf();
+        let input = PlanInput {
+            direct: 30,
+            ..PlanInput::default()
+        };
+        let p = plan_competition(&conf.competitions[2], conf.min_size, &input, None);
+        assert_eq!(p.size, 24);
     }
 
     #[test]

@@ -5,6 +5,7 @@ mod coefficient;
 mod continental;
 mod date_rule;
 mod format;
+mod league_phase;
 mod ranking;
 mod rules;
 mod schedule;
@@ -30,6 +31,7 @@ pub use date_rule::{Align, DateRule, Interval};
 pub use format::{
     CupShape, check_nation, cup_shape, draw_pairs, pyramid_sizes, seat_position, seeded_pairs,
 };
+pub use league_phase::{LpDraw, LpMatch, LpTeam, draw_league_phase};
 pub use ranking::{Played, Ranking, Row, Separator, Split, rank};
 pub use rules::{
     Balance, Boundary, CalendarModel, Criterion, CupRules, Defaults, LastResort, NationProfile,
