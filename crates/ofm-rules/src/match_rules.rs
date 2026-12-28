@@ -163,6 +163,8 @@ settings! {
         offside_margin: 0.0..=5.0,
         offside_error: 0.0..=5.0,
         support_pull: 0.0..=1.0,
+        /// How far midfielders and wingers go towards the area once the ball is in the last third.
+        arrival: 0.0..=1.0,
         mark_radius: 0.0..=25.0,
         /// How much a tired block stretches.
         tired_stretch: 0.0..=5.0,
@@ -340,6 +342,8 @@ settings! {
         spacing: 1.0..=45.0,
         /// Share of level a fresh player must bring over the tired one.
         gain: -0.5..=1.0,
+        /// The same at half-time, when a coach changes only what does not work.
+        half_time_gain: -0.5..=1.0,
         /// Goals behind or ahead count from this minute.
         chase_minute: 1.0..=90.0,
         /// How far a team moves its orders with the score, in steps of an order.

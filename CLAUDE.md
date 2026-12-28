@@ -59,8 +59,8 @@ venir. Corriger ce bloc quand le code change :
 crates/
   ofm-core/    dates, RNG par sous-système, index de groupes, agenda d'échéances
   ofm-world/   entités et identifiants, index dérivés, relations datées, générateur, sauvegarde
-  ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, palmares, coefficients,
-               qualification, info
+  ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, palmares,
+               coefficients, qualification, info
   ofm-rules/   règles en TOML (calendriers, formats, classement, équilibrage, confédération),
                algorithmes purs (places continentales, phase de ligue, tableau final, coefficients)
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
@@ -156,6 +156,8 @@ cargo run --release -p ofm-cli -- nouveau monde.ofm --taille standard --graine 4
 cargo run --release -p ofm-cli -- simuler monde.ofm --saisons 1     # ou --jours <n>, --jusqu-au AAAA-MM-JJ
 cargo run --release -p ofm-cli -- classement monde.ofm [--competition <nom>]  # championnat ou coupe continentale
 cargo run --release -p ofm-cli -- calendrier monde.ofm --club <nom> [--nation <nom>]  # nation : homonymes
+cargo run --release -p ofm-cli -- match monde.ofm --club <nom> [--nation <nom>] [--date AAAA-MM-JJ]  # le dernier sans date
+cargo run --release -p ofm-cli -- joueurs monde.ofm [--competition <nom> | --club <nom> [--nation <nom>]]
 cargo run --release -p ofm-cli -- palmares monde.ofm [--nation <nom>]
 cargo run --release -p ofm-cli -- coefficients monde.ofm [--clubs]
 cargo run --release -p ofm-cli -- qualification monde.ofm --club <nom> [--nation <nom>]

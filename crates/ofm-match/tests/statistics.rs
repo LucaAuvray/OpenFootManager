@@ -41,6 +41,7 @@ fn a_match_looks_like_a_real_one() {
     mean("goal kicks", 9.0, 20.0);
     mean("in play", 50.0, 62.0);
     mean("changes", 6.0, 10.0);
+    mean("half-time changes", 0.2, 1.4);
     let mut share = |name: &str, part: &str, whole: &str, low: f64, high: f64| {
         within(&t, name, t.share(part, whole), low, high, &mut misses);
     };
@@ -69,6 +70,35 @@ fn a_match_looks_like_a_real_one() {
         0.6,
     );
     share("assisted goals", "assisted", "goals", 0.55, 0.85);
+    share("goals of strikers", "goals of strikers", "goals", 0.3, 0.5);
+    share(
+        "goals of defenders",
+        "goals of defenders",
+        "goals",
+        0.07,
+        0.16,
+    );
+    share(
+        "goals of wide players",
+        "goals of wide players",
+        "goals",
+        0.15,
+        0.35,
+    );
+    share(
+        "goals of midfielders",
+        "goals of midfielders",
+        "goals",
+        0.12,
+        0.3,
+    );
+    share(
+        "minutes of a starter",
+        "starter minutes",
+        "starters",
+        76.0,
+        84.0,
+    );
     share("mean rating", "ratings", "lines", 6.3, 7.0);
     let hours = t.matches * 22.0 * 1.5;
     let injuries = t.sum("injuries") / hours * 1000.0;

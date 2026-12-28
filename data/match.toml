@@ -83,6 +83,7 @@ run_odds = 0.19
 offside_margin = 0.8
 offside_error = 4.0
 support_pull = 0.35
+arrival = 1.0
 mark_radius = 14
 tired_stretch = 4.0
 mark_pull = 0.8
@@ -100,7 +101,7 @@ clear_run = 0.12
 noise = 0.25
 noise_step = 0.012
 caution = 2.0
-crowded = 0.7
+crowded = 0.95
 shot_bias = 0.97
 carry_bias = 0.95
 carry_odds = 0.3
@@ -126,11 +127,11 @@ speed_per_metre = 0.2
 long_speed = 22.0
 reach = 0.8
 reach_speed = 4.5
-cut = 0.5
+cut = 0.9
 error = 0.15
 out = 0.95
-control = 3.8
-control_pressure = 1.8
+control = 3.9
+control_pressure = 3.8
 through_lead = 9.0
 clearance = 32.0
 
@@ -150,7 +151,7 @@ aerial_foul = 0.08
 aerial_kept = 0.45
 
 [shot]
-spread = 0.5
+spread = 0.47
 header = 0.28
 pressure = 0.35
 block = 0.45
@@ -158,7 +159,7 @@ on_target = 0.3
 woodwork = 0.03
 held = 0.6
 parried_out = 0.65
-blocked_out = 0.45
+blocked_out = 0.52
 free_kick = 0.06
 free_kick_range = 28.0
 free_kick_direct = 0.7
@@ -169,7 +170,7 @@ delivery = 0.5
 corner_delivery = 0.6
 free_kick = 0.6
 claim = 0.12
-cleared_out = 0.25
+cleared_out = 0.32
 near = 5.0
 far = 13.0
 
@@ -231,6 +232,7 @@ max_days = 260
 first_minute = 58.0
 spacing = 11.0
 gain = -0.02
+half_time_gain = 0.16
 chase_minute = 62.0
 chase_push = 0.3
 
@@ -267,9 +269,9 @@ beaten = 0.04
 # Buts d'écart par match que vaut chaque cause, pour expliquer un résultat ; mesurés par simulation de
 # masse (`the_worth_of_each_cause_matches_the_engine`).
 [explain]
-level = 0.42
-ground = 0.28
-missing = 1.6
+level = 0.35
+ground = 0.25
+missing = 1.28
 
 # Entre deux matchs : part de l'énergie manquante qui revient chaque jour.
 [recovery]

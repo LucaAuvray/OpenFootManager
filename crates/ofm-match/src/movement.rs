@@ -119,6 +119,8 @@ impl Engine {
         let width = WIDTH * (r.attack_width + r.width_step * plan.width);
         let dribbler = matches!(s.ball, Ball::Held) && !s.from_restart;
         let slide = (by - MIDDLE) * r.slide_attack;
+        // the ball in the last third: midfielders and wingers make for the area
+        let last_third = ((bx - 58.0) / 18.0).clamp(0.0, 1.0) * r.arrival;
         for p in team * SIDE + 1..team * SIDE + SLOTS {
             // the carrier goes where he decided to
             if !s.on[p] || (dribbler && p == s.carrier) {
@@ -138,6 +140,14 @@ impl Engine {
                 x += dx * pull;
                 y += dy * pull;
             }
+            let called = last_third * ((s.depth[p] - 0.25) / 0.25).clamp(0.0, 1.0);
+            let spot = if s.running[p] > 0.0 {
+                94.0
+            } else {
+                78.0 + 14.0 * s.depth[p]
+            };
+            x += (spot - x).max(0.0) * called;
+            y += (MIDDLE + (s.side[p] - 0.5) * 20.0 - y) * called;
             let timing = r.offside_error * (1.3 - s.skills[p].support / 20.0);
             let onside = line - r.offside_margin + s.stray_x[p] / (r.roam + 0.1) * timing;
             x = x.min(onside).clamp(2.0, LENGTH - 4.0);

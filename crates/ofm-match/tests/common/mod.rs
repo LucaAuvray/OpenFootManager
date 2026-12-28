@@ -5,7 +5,8 @@ use std::path::Path;
 
 use ofm_core::Rng;
 use ofm_match::{
-    Engine, Kind, MatchInput, PlayerInput, Report, ShotEnd, TeamInput, Trace, Weather, pass, shot,
+    Engine, Kind, MatchInput, PlayerInput, Report, ShotEnd, SubReason, TeamInput, Trace, Weather,
+    pass, shot,
 };
 use ofm_rules::{Attr, ELEVEN, Orders, Position, RuleSet, Tendencies};
 
@@ -130,7 +131,7 @@ impl Totals {
         self.sum(part) / self.sum(whole)
     }
 
-    pub fn record(&mut self, trace: &Trace, report: &Report) {
+    pub fn record(&mut self, input: &MatchInput, trace: &Trace, report: &Report) {
         self.matches += 1.0;
         let (h, a) = report.score.regulation;
         self.add("goals", f64::from(h + a));
@@ -173,6 +174,18 @@ impl Totals {
         self.add("length", f64::from(report.length) / 120.0);
         self.add("events", trace.events().len() as f64);
         for g in &report.goals {
+            let scorer = usize::from(g.scorer);
+            let side = &input.teams[scorer / ofm_match::MAX_SQUAD];
+            let own = side.players[scorer % ofm_match::MAX_SQUAD].positions;
+            self.add(
+                match Position::ALL.into_iter().find(|p| own[*p as usize] == 20) {
+                    Some(Position::Striker) => "goals of strikers",
+                    Some(Position::CentreBack | Position::FullBack) => "goals of defenders",
+                    Some(Position::Winger | Position::WideMid) => "goals of wide players",
+                    _ => "goals of midfielders",
+                },
+                1.0,
+            );
             self.add("second half goals", f64::from(u8::from(g.period == 2)));
             let flag = |f: u8| f64::from(u8::from(g.flags & f != 0));
             self.add("headed goals", flag(shot::HEADER));
@@ -199,6 +212,10 @@ impl Totals {
             self.add("clearances", line.clearances.into());
             self.add("aerials", line.aerials_won.into());
             self.add("miscontrols", line.miscontrols.into());
+            if line.started && i % ofm_match::MAX_SQUAD != 0 {
+                self.add("starters", 1.0);
+                self.add("starter minutes", line.minutes.into());
+            }
             if line.started && line.minutes >= 90 {
                 self.add("full games", 1.0);
                 self.add("energy left", f64::from(line.energy) / 1000.0);
@@ -213,6 +230,9 @@ impl Totals {
                 }
             }
         }
+        let first_half = (trace.events().iter())
+            .find(|e| e.kind == Kind::PeriodStart && e.value == 2)
+            .map_or(0, |e| e.clock);
         for e in trace.events() {
             let own = |home, away| if e.team() == 0 { home } else { away };
             let seen = |x: u8| f64::from(if e.team() == 0 { x } else { 210 - x.min(210) }) / 2.0;
@@ -252,6 +272,9 @@ impl Totals {
                         self.add("penalties in", f64::from(u8::from(end == ShotEnd::Goal)));
                     }
                 }
+                Kind::Substitution(SubReason::Tired) if e.clock <= first_half => {
+                    self.add("half-time changes", 1.0);
+                }
                 Kind::Recovery | Kind::Interception | Kind::Challenge(_) => {
                     self.add(own("home wins of the ball", "away wins of the ball"), 1.0);
                     self.add(own("home win metres", "away win metres"), seen(e.from.0));
@@ -276,9 +299,10 @@ pub fn mass(rules: &RuleSet, count: u64, make: impl Fn(u64) -> MatchInput + Sync
                     let mut engine = Engine::new(&rules.matches);
                     let mut totals = Totals::default();
                     for seed in (t..count).step_by(threads as usize) {
-                        let trace = engine.play(&make(seed));
+                        let input = make(seed);
+                        let trace = engine.play(&input);
                         let report = Report::new(trace, &rules.matches);
-                        totals.record(trace, &report);
+                        totals.record(&input, trace, &report);
                     }
                     totals
                 })

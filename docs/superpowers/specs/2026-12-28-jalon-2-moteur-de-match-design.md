@@ -68,7 +68,8 @@ changements, blessures, cartons), prolongation de 2 × 15 min, tirs au but joueu
 d'un joueur dépend du ballon, de la phase (possession ou non), des consignes et de son rôle. Vitesse
 et accélération viennent des attributs et de l'énergie. En défense : un ou deux joueurs pressent, les
 autres tiennent le bloc et serrent l'adversaire de leur zone. En attaque : appuis, largeur, appels
-limités par la ligne du hors-jeu.
+limités par la ligne du hors-jeu. Quand le ballon arrive dans le dernier tiers, milieux et ailiers
+entrent dans la surface (`arrival`) : sans cela, les avants-centres marquaient 80 % des buts.
 
 **Porteur.** À chaque prise de décision, il compare passe à chaque coéquipier, conduite, tir,
 centre, dégagement. Utilité = probabilité de réussite × valeur de la zone atteinte − risque ; un
@@ -88,7 +89,7 @@ second jaune, rouge direct, coup franc, penalty, hors-jeu, corner, touche, sorti
 sept joueurs : match arrêté, perdu 0-3 (loi 3).
 
 **Changements.** Cinq en trois arrêts, plus la mi-temps ; un changement et un arrêt de plus en
-prolongation (loi 3). L'IA remplace le blessé, le plus fatigué, et change de visage selon le score.
+prolongation (loi 3). L'IA remplace le blessé et le plus fatigué ; à la mi-temps, seulement qui est nettement dépassé.
 Gardien blessé ou exclu : gardien du banc, sinon un joueur de champ prend les gants.
 
 **Adaptation.** Selon le score, le temps restant et le nombre de joueurs, l'équipe monte ou recule
@@ -159,8 +160,10 @@ l'action, distance, chances de marquer.
 Ordres de grandeur publics des grands championnats, par match : buts 2,4 à 3,0 ; tirs 21 à 29 ; tirs
 cadrés 7 à 10,5 ; corners 8 à 12 (réel : 178 par équipe et par saison en 2024-25) ; fautes 18 à 28 ;
 jaunes 3 à 5 ; rouges 0,1 à 0,35 ; penaltys 0,2 à 0,4, marqués à 72-82 % (réel : 76 à 79 %) ; hors-jeu
-2,5 à 5,5 ; passes tentées 750 à 1 100, réussies à 75-88 % ; ballon en jeu 50 à 62 min ; 52 à 60 % des
-buts en seconde mi-temps ; 15 à 40 blessures pour 1 000 heures de jeu. Résultats du monde : les
+2,5 à 5,5 ; passes tentées 750 à 1 100, réussies à 75-88 % ; ballon en jeu 50 à 62 min ; 51 à 60 % des
+buts en seconde mi-temps ; buts des avants-centres 30 à 50 % (un à deux par formation), des joueurs de
+côté 15 à 35 %, des milieux 12 à 30 %, des défenseurs 7 à 16 % ; un titulaire joue 76 à 84 min en
+moyenne ; 15 à 40 blessures pour 1 000 heures de jeu. Résultats du monde : les
 cibles existantes de `calibration_targets_hold` et de `nation_levels_are_calibrated`
 restent la loi. Exploits en coupe sur un match : 18 à 33 % contre une équipe d'une division au-dessus,
 7 à 23 % à partir de deux divisions dans le monde ; 4,5 à 15 % pour trois divisions d'écart sur le banc

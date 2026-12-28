@@ -1,6 +1,7 @@
 //! `ofm`: headless command line for OpenFootManager.
 
 mod continental;
+mod matches;
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -21,6 +22,8 @@ const USAGE: &str = "usage :
   ofm simuler <fichier> [--jours <n> | --jusqu-au <AAAA-MM-JJ> | --saisons <n>]
   ofm classement <fichier> [--competition <nom>]
   ofm calendrier <fichier> --club <nom> [--nation <nom>]
+  ofm match <fichier> --club <nom> [--nation <nom>] [--date <AAAA-MM-JJ>]
+  ofm joueurs <fichier> [--competition <nom> | --club <nom> [--nation <nom>]]
   ofm palmares <fichier> [--nation <nom>]
   ofm coefficients <fichier> [--clubs]
   ofm qualification <fichier> --club <nom> [--nation <nom>]
@@ -34,6 +37,15 @@ enum Span {
     Until(Date),
     /// Until every nation has closed this many more seasons.
     Seasons(u32),
+}
+
+/// Whose statistics `joueurs` shows.
+#[derive(Debug, PartialEq, Eq)]
+enum Players {
+    /// The best of a competition, the first league by default.
+    Competition(Option<String>),
+    /// Club, nation.
+    Club(String, Option<String>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -57,6 +69,17 @@ enum Command {
         club: String,
         /// Tells apart clubs of the same name in different nations.
         nation: Option<String>,
+    },
+    Match {
+        path: PathBuf,
+        club: String,
+        nation: Option<String>,
+        /// The last match played when absent.
+        date: Option<Date>,
+    },
+    Players {
+        path: PathBuf,
+        of: Players,
     },
     Honours {
         path: PathBuf,
@@ -126,6 +149,10 @@ fn parse_date(value: &str) -> Option<Date> {
     Date::from_ymd(y.parse().ok()?, m.parse().ok()?, d.parse().ok()?)
 }
 
+fn day(name: &str, value: &str) -> Result<Date, String> {
+    parse_date(value).ok_or_else(|| format!("{name} : date AAAA-MM-JJ attendue, pas « {value} »"))
+}
+
 /// `args` without the program name.
 fn parse(args: &[String]) -> Result<Command, String> {
     let (command, rest) = args.split_first().ok_or("commande manquante")?;
@@ -169,9 +196,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
             let span = match options[..] {
                 [] => Span::Days(1),
                 [("--jours", n)] => Span::Days(count("--jours", n)?),
-                [("--jusqu-au", date)] => Span::Until(parse_date(date).ok_or_else(|| {
-                    format!("--jusqu-au : date AAAA-MM-JJ attendue, pas « {date} »")
-                })?),
+                [("--jusqu-au", date)] => Span::Until(day("--jusqu-au", date)?),
                 [("--saisons", n)] => match count("--saisons", n)? {
                     0 => return Err("--saisons : au moins une saison".into()),
                     n => Span::Seasons(n),
@@ -196,6 +221,32 @@ fn parse(args: &[String]) -> Result<Command, String> {
             let (path, options) = file_and_options("calendrier", rest)?;
             let (club, nation) = club_and_nation("calendrier", &options)?;
             Ok(Command::Fixtures { path, club, nation })
+        }
+        "match" => {
+            let (path, mut options) = file_and_options("match", rest)?;
+            let date = match options.iter().position(|(name, _)| *name == "--date") {
+                Some(i) => Some(day("--date", options.remove(i).1)?),
+                None => None,
+            };
+            let (club, nation) = club_and_nation("match", &options)?;
+            Ok(Command::Match {
+                path,
+                club,
+                nation,
+                date,
+            })
+        }
+        "joueurs" => {
+            let (path, options) = file_and_options("joueurs", rest)?;
+            let of = match options[..] {
+                [] => Players::Competition(None),
+                [("--competition", name)] => Players::Competition(Some(name.to_owned())),
+                _ => {
+                    let (club, nation) = club_and_nation("joueurs", &options)?;
+                    Players::Club(club, nation)
+                }
+            };
+            Ok(Command::Players { path, of })
         }
         "qualification" => {
             let (path, options) = file_and_options("qualification", rest)?;
@@ -253,6 +304,13 @@ fn main() -> ExitCode {
         Command::Simulate { path, span } => simulate(&path, span),
         Command::Table { path, competition } => table(&path, competition.as_deref()),
         Command::Fixtures { path, club, nation } => fixtures(&path, &club, nation.as_deref()),
+        Command::Match {
+            path,
+            club,
+            nation,
+            date,
+        } => show_match(&path, &club, nation.as_deref(), date),
+        Command::Players { path, of } => players(&path, &of),
         Command::Honours { path, nation } => honours(&path, nation.as_deref()),
         Command::Coefficients { path, clubs } => coefficients(&path, clubs),
         Command::Qualification { path, club, nation } => {
@@ -670,38 +728,55 @@ fn simulate(path: &Path, span: Span) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn table(path: &Path, competition: Option<&str>) -> Result<(), Box<dyn Error>> {
-    let (w, named) = (load(path)?, competition.is_some());
-    let ranked = |kinds: &'static [CompetitionKind]| {
-        (0..w.competitions.len())
-            .map(CompetitionId::from_index)
-            .filter(|c| kinds.contains(&w.competitions[c.index()].kind))
-    };
-    let competition = match competition {
+/// The competition of one of these `kinds` named `query`, the first top division without a name.
+fn find_competition(
+    w: &World,
+    query: Option<&str>,
+    kinds: &[CompetitionKind],
+) -> Result<CompetitionId, String> {
+    let ids = || (0..w.competitions.len()).map(CompetitionId::from_index);
+    let of = |c: CompetitionId| &w.competitions[c.index()];
+    match query {
         Some(query) => find_by_name(
-            ranked(&[CompetitionKind::League, CompetitionKind::Continental])
-                .map(|c| (c, name_of(&w, w.competitions[c.index()].name).to_owned())),
+            ids()
+                .filter(|&c| kinds.contains(&of(c).kind))
+                .map(|c| (c, name_of(w, of(c).name).to_owned())),
             query,
-        )?,
-        None => ranked(&[CompetitionKind::League])
-            .find(|c| w.competitions[c.index()].tier == 1)
-            .ok_or("aucun championnat dans ce monde")?,
-    };
-    let c = &w.competitions[competition.index()];
-    let season = match c.nation {
-        Some(nation) => current_season(&w, nation),
+        ),
+        None => ids()
+            .find(|&c| of(c).kind == CompetitionKind::League && of(c).tier == 1)
+            .ok_or_else(|| "aucun championnat dans ce monde".into()),
+    }
+}
+
+/// The edition of a competition for the season under way.
+fn edition_under_way(w: &World, competition: CompetitionId) -> Result<EditionId, String> {
+    let season = match w.competitions[competition.index()].nation {
+        Some(nation) => current_season(w, nation),
         None => w.continental_seasons().last().copied(),
     }
     .ok_or("aucune saison en cours")?;
-    let edition = w
-        .edition_of(competition, season)
-        .ok_or("cette compétition ne se joue pas cette saison")?;
-    println!(
-        "{} — saison {}",
-        name_of(&w, c.name),
+    w.edition_of(competition, season)
+        .ok_or_else(|| "cette compétition ne se joue pas cette saison".into())
+}
+
+/// "Name — saison 2026-27".
+fn edition_title(w: &World, edition: EditionId) -> String {
+    let season = w.editions[edition.index()].season;
+    let name = name_of(w, competition_of(w, edition).name);
+    format!(
+        "{name} — saison {}",
         season_label(&w.seasons[season.index()])
-    );
-    let lines = match c.nation {
+    )
+}
+
+fn table(path: &Path, competition: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let (w, named) = (load(path)?, competition.is_some());
+    let kinds = [CompetitionKind::League, CompetitionKind::Continental];
+    let competition = find_competition(&w, competition, &kinds)?;
+    let edition = edition_under_way(&w, competition)?;
+    println!("{}", edition_title(&w, edition));
+    let lines = match w.competitions[competition.index()].nation {
         Some(_) => table_lines(&w, edition),
         None => continental::edition_lines(&w, edition),
     };
@@ -778,6 +853,41 @@ fn fixtures(path: &Path, club: &str, nation: Option<&str>) -> Result<(), Box<dyn
     for line in fixture_lines(&w, team) {
         println!("{line}");
     }
+    println!("\nbuts, statistiques et explication d'un match : ofm match, --date <AAAA-MM-JJ>");
+    Ok(())
+}
+
+fn show_match(
+    path: &Path,
+    club: &str,
+    nation: Option<&str>,
+    date: Option<Date>,
+) -> Result<(), Box<dyn Error>> {
+    let w = load(path)?;
+    let fixture = matches::find_match(&w, find_team(&w, club, nation)?, date)?;
+    for line in matches::match_lines(&w, fixture) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+fn players(path: &Path, of: &Players) -> Result<(), Box<dyn Error>> {
+    let w = load(path)?;
+    let lines = match of {
+        Players::Club(club, nation) => {
+            matches::squad_lines(&w, find_team(&w, club, nation.as_deref())?)
+        }
+        Players::Competition(name) => {
+            let kinds = [
+                CompetitionKind::League,
+                CompetitionKind::Cup,
+                CompetitionKind::Continental,
+            ];
+            let competition = find_competition(&w, name.as_deref(), &kinds)?;
+            matches::ranking_lines(&w, edition_under_way(&w, competition)?)
+        }
+    };
+    lines.iter().for_each(|line| println!("{line}"));
     Ok(())
 }
 
@@ -970,6 +1080,31 @@ pub(crate) mod tests {
             })
         );
         assert_eq!(
+            parse(&args(
+                "match m.ofm --date 2026-11-28 --club Orsk --nation Vellaria"
+            )),
+            Ok(Command::Match {
+                path: "m.ofm".into(),
+                club: "Orsk".into(),
+                nation: Some("Vellaria".into()),
+                date: Date::from_ymd(2026, 11, 28),
+            })
+        );
+        assert_eq!(
+            parse(&args("joueurs m.ofm --competition Coupe")),
+            Ok(Command::Players {
+                path: "m.ofm".into(),
+                of: Players::Competition(Some("Coupe".into())),
+            })
+        );
+        assert_eq!(
+            parse(&args("joueurs m.ofm --club Orsk")),
+            Ok(Command::Players {
+                path: "m.ofm".into(),
+                of: Players::Club("Orsk".into(), None),
+            })
+        );
+        assert_eq!(
             parse(&args("palmares m.ofm --nation Orsk")),
             Ok(Command::Honours {
                 path: "m.ofm".into(),
@@ -986,6 +1121,11 @@ pub(crate) mod tests {
     #[test]
     fn rejects_bad_new_commands() {
         for bad in [
+            "match m.ofm",
+            "match m.ofm --club Orsk --date 2027-02-30",
+            "joueurs",
+            "joueurs m.ofm --club Orsk --competition Coupe",
+            "joueurs m.ofm --nation Vellaria",
             "simuler",
             "simuler m.ofm --jours 2 --saisons 1",
             "simuler m.ofm --jusqu-au 2027-02-30",

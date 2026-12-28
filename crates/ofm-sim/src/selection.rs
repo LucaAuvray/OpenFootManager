@@ -272,6 +272,7 @@ mod tests {
     use ofm_world::{Ban, BanReason, EditionId, GenParams, WorldSize};
 
     /// A demo world where the cup has started, with a league match still to play and its home team.
+    /// Nobody is suspended.
     fn match_ahead() -> (World, FixtureId, TeamId) {
         let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
         let in_cup = |w: &World| {
@@ -281,7 +282,8 @@ mod tests {
         while !in_cup(sim.world()) {
             sim.advance_day();
         }
-        let w = sim.into_world();
+        let mut w = sim.into_world();
+        w.bans.clear();
         let f = (0..w.fixtures.len())
             .map(FixtureId::from_index)
             .find(|f| {

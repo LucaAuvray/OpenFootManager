@@ -68,6 +68,11 @@ impl Engine {
         // the last stop takes all the changes left
         let last_stop = !free_stop && self.s.stops_left[team] == 1;
         let most = if last_stop { 3 } else { 2 };
+        let bar = if free_stop {
+            self.rules.bench.half_time_gain
+        } else {
+            self.rules.bench.gain
+        };
         let mut made = 0;
         while made < most && self.s.changes_left[team] > 0 {
             let mut best = None;
@@ -83,7 +88,7 @@ impl Engine {
                 let now = if self.booked(p) { now * 0.97 } else { now };
                 if let Some((i, fresh)) = self.best_on_bench(team, self.s.position[p]) {
                     let gain = fresh / now.max(0.1) - 1.0;
-                    if gain > self.rules.bench.gain && best.is_none_or(|(g, _, _)| gain > g) {
+                    if gain > bar && best.is_none_or(|(g, _, _)| gain > g) {
                         best = Some((gain, p, i));
                     }
                 }
