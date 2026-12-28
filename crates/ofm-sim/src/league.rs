@@ -284,13 +284,20 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
     }
 }
 
-/// Closes a league not closed yet, then opens the play-offs when it was the season's last.
+/// Closes a league not closed yet, once its deciders are all played (rest may put one back), then
+/// opens the play-offs when it was the season's last.
 fn close(sim: &mut Simulation, league: EditionId) {
-    if !sim.world.outcomes_of(league).is_empty() {
+    let w = &sim.world;
+    let season = w.editions[league.index()].season;
+    let deciders = decider_of(w, season)
+        .1
+        .map_or(&[][..], |e| w.fixtures_of(e));
+    let waiting = (deciders.iter().map(|f| &w.fixtures[f.index()]))
+        .any(|f| f.score.is_none() && w.teams_in_edition(league).any(|t| t == f.home));
+    if waiting || !w.outcomes_of(league).is_empty() {
         return;
     }
     close_league(sim, league);
-    let season = sim.world.editions[league.index()].season;
     open_playoffs(sim, season);
 }
 
@@ -507,6 +514,61 @@ mod tests {
                 .unwrap();
             assert!(ret.date > leg.date);
         }
+    }
+
+    /// Two pairs level on decisive lines, and a decider that rest puts back: the league waits for
+    /// both, and draws neither again.
+    #[test]
+    fn a_league_waits_for_all_its_deciders() {
+        let mut r = rules();
+        r.profiles.retain(|p| p.name == "broad"); // last resort: a decider
+        let mut w = new_game(&GenParams::preset(WorldSize::Demo), r, 7)
+            .unwrap()
+            .into_world();
+        let season = w.season_at(NationId(0), w.meta.today).unwrap();
+        let top = leagues_of(&w, season)[0];
+        let mut teams: Vec<TeamId> = w.teams_in_edition(top).collect();
+        teams.sort_unstable();
+        // The first two and the last two of the table are level, unless a line between them does
+        // not count: take the pairs on both sides of two decisive lines.
+        let profile = usize::from(w.nations[0].profile);
+        let down = u32::from(w.rules.boundary(profile, 0).down);
+        let size = teams.len() as u32;
+        let level = |i: usize| i == 0 || i as u32 == size - down - 1;
+        for f in w.fixtures_of(top).to_vec() {
+            let fx = &mut w.fixtures[f.index()];
+            let rank = |t: TeamId| teams.iter().position(|&x| x == t).unwrap();
+            let (h, a) = (rank(fx.home), rank(fx.away));
+            let (home, away) = if h.abs_diff(a) == 1 && level(h.min(a)) {
+                (0, 0)
+            } else if h < a {
+                (1, 0)
+            } else {
+                (0, 1)
+            };
+            fx.score = Some(Score {
+                home,
+                away,
+                extra: None,
+                penalties: None,
+            });
+        }
+        let mut sim = Simulation::new(w);
+        league::close_league(&mut sim, top);
+        let decider = edition_of_kind(sim.world(), season, CompetitionKind::Decider);
+        let deciders = sim.world().fixtures_of(decider).to_vec();
+        assert_eq!(deciders.len(), 2);
+        // The second is played two days after the first.
+        let day = sim.world.fixtures[deciders[1].index()].date.add_days(2);
+        sim.world.move_fixture(deciders[1], day);
+        let mut sim = Simulation::new(sim.world);
+        sim.advance_until(day);
+        assert!(sim.world().outcomes_of(top).is_empty());
+        sim.advance_day();
+        let w = sim.world();
+        assert_eq!(w.fixtures_of(decider), deciders);
+        assert_eq!(w.outcomes_of(top).len(), teams.len());
+        assert_eq!(w.outcomes_of(decider).len(), 4);
     }
 
     #[test]

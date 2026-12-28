@@ -45,7 +45,12 @@ fn make_room(w: &World, new: FixtureId, other: FixtureId) -> Vec<(FixtureId, Dat
     };
     let mut first = [other, new];
     first.sort_by_key(|&f| continental(f)); // stable: the older match first
-    for reach in [Reach::Near, Reach::Postponed, Reach::Reserved] {
+    for reach in [
+        Reach::Near,
+        Reach::Postponed,
+        Reach::Reserved,
+        Reach::PostponedReserved,
+    ] {
         for chain in 0..=MAX_CHAIN {
             for f in first {
                 let mut moves = Vec::new();
@@ -74,6 +79,8 @@ enum Reach {
     Postponed,
     /// Around the first date, reserved days included.
     Reserved,
+    /// Later in the season, reserved days included.
+    PostponedReserved,
 }
 
 /// Finds a day for `f` clear of every other match of its teams, moving up to `chain` of them.
@@ -163,8 +170,9 @@ fn days(w: &World, f: FixtureId, reach: Reach) -> Vec<Date> {
     if c.kind == CompetitionKind::ContinentalSupercup {
         return vec![fx.date];
     }
+    let postponed = matches!(reach, Reach::Postponed | Reach::PostponedReserved);
     if c.kind == CompetitionKind::Continental {
-        if reach == Reach::Postponed {
+        if postponed {
             return Vec::new();
         }
         let conf = w.rules.continental.as_ref().expect("checked on load");
@@ -189,7 +197,7 @@ fn days(w: &World, f: FixtureId, reach: Reach) -> Vec<Date> {
             }
         }
         // The table is final after the last round.
-        CompetitionKind::League if reach == Reach::Postponed => {
+        CompetitionKind::League if postponed => {
             let rounds = w.fixtures_of(fx.edition).iter();
             let planned = rounds.map(|g| &w.fixtures[g.index()]);
             let end = planned.map(|g| g.moved_from.unwrap_or(g.date)).max();
@@ -199,8 +207,10 @@ fn days(w: &World, f: FixtureId, reach: Reach) -> Vec<Date> {
     }
     // The play-offs wait for a postponed decider or play-off match (`knockout::playoff_round`).
     let followed = matches!(c.kind, CompetitionKind::Decider | CompetitionKind::Playoff);
-    let ignored = c.kind == CompetitionKind::Supercup || followed && reach == Reach::Postponed;
-    if reach != Reach::Reserved && !ignored {
+    let ignored = matches!(reach, Reach::Reserved | Reach::PostponedReserved)
+        || c.kind == CompetitionKind::Supercup
+        || followed && postponed;
+    if !ignored {
         let tier = match c.kind {
             CompetitionKind::League => usize::from(c.tier) - 1,
             _ => 0,
@@ -214,7 +224,7 @@ fn days(w: &World, f: FixtureId, reach: Reach) -> Vec<Date> {
             && !taken.iter().any(|&(a, b)| (a..=b).contains(&day))
             && kept.iter().all(|k| (k.days() - day.days()).abs() >= rest)
     };
-    if reach == Reach::Postponed {
+    if postponed {
         return (first.days() + 1..=last.days())
             .map(Date::from_days)
             .filter(|&day| free(day))

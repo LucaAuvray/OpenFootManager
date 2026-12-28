@@ -115,6 +115,26 @@ fn three_continental_seasons_run_without_intervention() {
     assert_eq!(w.validate(), Ok(()));
 }
 
+/// Twenty seasons of standard worlds: the calendar always has room for every match. Seeds 2, 76
+/// and 117 once had none left for a league match in autumn, on the calendar year.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "mesuré en --release")]
+fn long_games_always_find_a_day_for_every_match() {
+    let seeds: Vec<u64> = [2, 76, 117].into_iter().chain(200..221).collect();
+    for chunk in seeds.chunks(8) {
+        std::thread::scope(|s| {
+            for &seed in chunk {
+                s.spawn(move || {
+                    let params = GenParams::preset(WorldSize::Standard);
+                    let mut sim = new_game(&params, rules(), seed).unwrap();
+                    sim.advance_until(d(2046, 12, 31));
+                    assert_rested(sim.world());
+                });
+            }
+        });
+    }
+}
+
 #[test]
 #[cfg_attr(debug_assertions, ignore = "calibrage mesuré en --release")]
 fn nation_levels_are_calibrated() {
