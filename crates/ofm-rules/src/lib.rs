@@ -1,3 +1,4 @@
+mod access;
 mod bracket;
 mod calendar;
 mod coefficient;
@@ -8,6 +9,7 @@ mod ranking;
 mod rules;
 mod schedule;
 
+pub use access::{Allocated, Berth, Place, Via, allocate, berth_order, domestic_berths};
 pub use bracket::bracket_size;
 pub use calendar::{
     PlanError, RoundSlot, SeasonDates, assign_days, blocked_ranges, plan_league, season_dates,

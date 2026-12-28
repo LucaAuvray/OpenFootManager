@@ -219,7 +219,8 @@ d'élite ou sa coupe après l'ouverture continentale.
    avant Q3, avant Q2, avant Q1.
 2. Chaque club ne prend qu'une place, la meilleure à laquelle il a droit : place de tenant du
    titre, place du vainqueur de coupe, place de sa position en championnat. À valeur égale, il
-   prend d'abord la place de tenant, puis celle de la coupe.
+   garde sa place de championnat, puis celle de la coupe : une place de tenant inutile est libérée
+   (point 5).
 3. Une place de coupe ou de championnat inutilisée **passe au championnat** : les places restantes
    vont, de la meilleure à la moins bonne, aux clubs les mieux classés de l'élite qui ne sont pas
    encore qualifiés. Exemple réel : vainqueur de coupe déjà 3e, sa place de C2 va au 6e et la place
@@ -230,6 +231,9 @@ d'élite ou sa coupe après l'ouverture continentale.
    libérée dans sa compétition et comblée par rééquilibrage (§5.7) : le meilleur club au
    coefficient de la voie des champions monte pour le tenant de C1, le meilleur de la voie de la
    ligue pour celui de C2.
+6. Un **tenant qui entre par son titre** perd sa place nationale moins bonne, et personne n'en
+   hérite. Exemple réel : en 2021, le vainqueur de C2 avait fini 7e de son championnat ; il est
+   entré en C1 et sa nation n'a eu aucun club en C3.
 
 Tenants du titre : le vainqueur de C1 entre en phase de ligue de C1, celui de C2 aussi, celui de
 C3 en phase de ligue de C2. Le vainqueur de coupe peut venir d'une division inférieure, comme dans
