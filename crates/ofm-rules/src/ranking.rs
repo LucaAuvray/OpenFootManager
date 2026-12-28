@@ -49,6 +49,7 @@ struct Ctx<'a> {
     points: Points,
     criteria: &'a [Criterion],
     decided: &'a [(u32, u32)],
+    coefficients: &'a [(u32, u32)],
     rows: &'a [Row], // sorted by team id
     rng: &'a mut Rng,
 }
@@ -81,6 +82,18 @@ impl Ctx<'_> {
                     (i32::from(f), i32::from(a))
                 })
         };
+        // Rows of the opponents met, once per match.
+        let met = || {
+            self.games.iter().filter_map(|g| {
+                let other = match (g.home == team, g.away == team) {
+                    (true, false) => g.away,
+                    (false, true) => g.home,
+                    _ => return None,
+                };
+                let i = self.rows.binary_search_by_key(&other, |r| r.team).ok()?;
+                Some(&self.rows[i])
+            })
+        };
         match criterion {
             Criterion::GoalDifference => i32::from(row.goals_for) - i32::from(row.goals_against),
             Criterion::GoalsFor => i32::from(row.goals_for),
@@ -108,6 +121,18 @@ impl Ctx<'_> {
                 .sum(),
             Criterion::HeadToHeadGoalDifference => mini().map(|(f, a)| f - a).sum(),
             Criterion::HeadToHeadGoalsFor => mini().map(|(f, _)| f).sum(),
+            Criterion::OpponentsPoints => met().map(|r| i32::from(r.points)).sum(),
+            Criterion::OpponentsGoalDifference => met()
+                .map(|r| i32::from(r.goals_for) - i32::from(r.goals_against))
+                .sum(),
+            Criterion::OpponentsGoalsFor => met().map(|r| i32::from(r.goals_for)).sum(),
+            // shortcut: no cards before the match engine, compute it at milestone 2.
+            Criterion::Discipline => 0,
+            Criterion::Coefficient => self
+                .coefficients
+                .iter()
+                .find(|(t, _)| *t == team)
+                .map_or(0, |&(_, value)| value as i32),
         }
     }
 
@@ -185,6 +210,7 @@ impl Ctx<'_> {
 
 /// League table: points, then `criteria` in order (head-to-head ones computed among the tied
 /// sub-group only), then decider matches `(winner, loser)`, then drawing of lots with `rng`.
+/// `coefficients` are `(team, value)`; a team without one counts as 0.
 /// The order of `teams` does not matter.
 pub fn rank(
     teams: &[u32],
@@ -192,6 +218,7 @@ pub fn rank(
     points: Points,
     criteria: &[Criterion],
     decided: &[(u32, u32)],
+    coefficients: &[(u32, u32)],
     rng: &mut Rng,
 ) -> Ranking {
     let mut rows: Vec<Row> = teams
@@ -238,6 +265,7 @@ pub fn rank(
         points,
         criteria,
         decided,
+        coefficients,
         rows: &rows,
         rng,
     };
@@ -288,6 +316,7 @@ mod tests {
             PTS,
             &[Criterion::GoalDifference],
             &[],
+            &[],
             &mut Rng::from_seed(0),
         );
         assert_eq!(order(&r), [1, 3, 2]);
@@ -332,6 +361,7 @@ mod tests {
             PTS,
             &h2h,
             &[],
+            &[],
             &mut Rng::from_seed(0),
         );
         assert_eq!(&order(&r)[..2], [2, 1]);
@@ -345,6 +375,7 @@ mod tests {
             PTS,
             &[Criterion::GoalDifference],
             &[],
+            &[],
             &mut Rng::from_seed(0),
         );
         assert_eq!(&order(&gd_first)[..2], [1, 2]);
@@ -354,10 +385,26 @@ mod tests {
     fn lots_break_complete_ties_deterministically() {
         let games = [p(1, 2, 1, 1), p(2, 1, 1, 1)];
         let crit = [Criterion::GoalDifference, Criterion::HeadToHeadPoints];
-        let a = rank(&[1, 2], &games, PTS, &crit, &[], &mut Rng::from_seed(5));
+        let a = rank(
+            &[1, 2],
+            &games,
+            PTS,
+            &crit,
+            &[],
+            &[],
+            &mut Rng::from_seed(5),
+        );
         assert_eq!(
             a,
-            rank(&[2, 1], &games, PTS, &crit, &[], &mut Rng::from_seed(5))
+            rank(
+                &[2, 1],
+                &games,
+                PTS,
+                &crit,
+                &[],
+                &[],
+                &mut Rng::from_seed(5)
+            )
         );
         assert_eq!(a.splits[0].by, Separator::Lots);
         let d = rank(
@@ -366,6 +413,7 @@ mod tests {
             PTS,
             &crit,
             &[(2, 1)],
+            &[],
             &mut Rng::from_seed(5),
         );
         assert_eq!(
@@ -387,6 +435,7 @@ mod tests {
             },
             &[],
             &[],
+            &[],
             &mut Rng::from_seed(0),
         );
         assert_eq!(r.rows[0].points, 2);
@@ -400,7 +449,15 @@ mod tests {
         // 1 and 2 level; the head-to-head among those two only then ranks 1 above 2.
         let games = [p(1, 2, 2, 0), p(2, 3, 1, 0), p(3, 1, 3, 0)];
         let crit = [Criterion::GoalDifference, Criterion::HeadToHeadPoints];
-        let r = rank(&[1, 2, 3], &games, PTS, &crit, &[], &mut Rng::from_seed(0));
+        let r = rank(
+            &[1, 2, 3],
+            &games,
+            PTS,
+            &crit,
+            &[],
+            &[],
+            &mut Rng::from_seed(0),
+        );
         assert_eq!(order(&r), [3, 1, 2]);
         assert_eq!(r.splits.len(), 2);
         assert_eq!(r.splits[0].values, (2, -1));
@@ -417,6 +474,7 @@ mod tests {
             &games,
             PTS,
             &[Criterion::AwayWins],
+            &[],
             &[],
             &mut Rng::from_seed(0),
         );
@@ -437,6 +495,7 @@ mod tests {
             &games,
             PTS,
             &[Criterion::AwayWins, Criterion::AwayGoalsFor],
+            &[],
             &[],
             &mut Rng::from_seed(0),
         );
@@ -471,6 +530,7 @@ mod tests {
                 PTS,
                 &crit,
                 decided,
+                &[],
                 &mut Rng::from_seed(seed),
             );
             (order(&r), r)
@@ -487,5 +547,52 @@ mod tests {
             seen_orders.insert(a[2..5].to_vec());
         }
         assert!(seen_orders.len() > 1, "lots should vary with the seed");
+    }
+
+    #[test]
+    fn opponents_split_a_tie() {
+        // 1 and 2 are level on their own results: 1 beat 3, who then drew 2-2; 2 beat 4, who
+        // then lost 0-3.
+        let games = [
+            p(1, 3, 1, 0),
+            p(2, 4, 1, 0),
+            p(4, 5, 0, 3),
+            p(5, 6, 1, 0),
+            p(3, 6, 2, 2),
+        ];
+        for (criterion, values) in [
+            (Criterion::OpponentsPoints, (1, 0)),
+            (Criterion::OpponentsGoalDifference, (-1, -4)),
+            (Criterion::OpponentsGoalsFor, (2, 0)),
+        ] {
+            let teams = [1, 2, 3, 4, 5, 6];
+            let mut rng = Rng::from_seed(0);
+            let r = rank(&teams, &games, PTS, &[criterion], &[], &[], &mut rng);
+            assert_eq!(order(&r)[..3], [5, 1, 2]);
+            assert_eq!(
+                r.splits[0],
+                Split {
+                    upper: 1,
+                    by: Separator::Criterion(criterion),
+                    values
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn coefficient_splits_a_perfect_tie() {
+        let r = rank(
+            &[1, 2, 3],
+            &[],
+            PTS,
+            &[Criterion::Discipline, Criterion::Coefficient],
+            &[],
+            &[(1, 500), (2, 900)],
+            &mut Rng::from_seed(0),
+        );
+        assert_eq!(order(&r), [2, 1, 3]);
+        assert_eq!(r.splits[0].values, (900, 500));
+        assert_eq!(r.splits[1].values, (500, 0));
     }
 }

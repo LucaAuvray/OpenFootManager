@@ -53,6 +53,7 @@ pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
         profile.points(),
         &profile.tie_breakers,
         &decided,
+        &[],
         &mut rng,
     )
 }

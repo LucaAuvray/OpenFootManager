@@ -3,7 +3,7 @@
 name = "Coupe des Étoiles"
 tier = 1
 league_phase = { size = 36, pots = 4, per_pot = 2 }
-tie_breakers = ["goal_difference", "goals_for", "away_goals_for", "wins", "away_wins"]
+tie_breakers = ["goal_difference", "goals_for", "away_goals_for", "wins", "away_wins", "opponents_points", "opponents_goal_difference", "opponents_goals_for", "discipline", "coefficient"]
 bonus = { participation = 6000, step_low = 250, step_high = 250, knockout_round = 1500 }
 
 [[stages]]

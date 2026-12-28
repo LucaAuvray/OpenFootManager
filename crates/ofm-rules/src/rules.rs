@@ -44,6 +44,14 @@ pub enum Criterion {
     Wins,
     AwayWins,
     AwayGoalsFor,
+    /// Points of the opponents met, over the whole table.
+    OpponentsPoints,
+    OpponentsGoalDifference,
+    OpponentsGoalsFor,
+    /// Fewer cards first.
+    Discipline,
+    /// Club coefficient.
+    Coefficient,
 }
 
 /// What separates teams still level after every criterion.

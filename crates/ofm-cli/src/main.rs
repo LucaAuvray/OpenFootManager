@@ -324,6 +324,11 @@ fn separator_text(by: Separator, (a, b): (i32, i32)) -> String {
             Criterion::Wins => ("victoires", false),
             Criterion::AwayWins => ("victoires à l'extérieur", false),
             Criterion::AwayGoalsFor => ("buts marqués à l'extérieur", false),
+            Criterion::OpponentsPoints => ("points des adversaires", false),
+            Criterion::OpponentsGoalDifference => ("différence de buts des adversaires", true),
+            Criterion::OpponentsGoalsFor => ("buts des adversaires", false),
+            Criterion::Discipline => ("discipline", false),
+            Criterion::Coefficient => ("coefficient", false),
         },
     };
     if show_sign {
