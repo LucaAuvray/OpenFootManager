@@ -6,6 +6,7 @@ use ofm_rules::RuleSet;
 use serde::{Deserialize, Serialize};
 
 use crate::continental::*;
+use crate::economy::{Account, Clause, Payment, Sanction, Talk};
 use crate::ids::*;
 use crate::matches::{Ban, MatchSheet, PlayerSeason};
 use crate::model::*;
@@ -50,6 +51,12 @@ pub struct World {
     pub player_seasons: Vec<PlayerSeason>,
     /// Suspensions to serve, by player.
     pub bans: Vec<Ban>,
+    pub clauses: Vec<Clause>,
+    pub payments: Vec<Payment>,
+    pub accounts: Vec<Account>,
+    pub sanctions: Vec<Sanction>,
+    /// The talks of the last days, in order.
+    pub talks: Vec<Talk>,
     pub(crate) index: Indexes,
 }
 
@@ -57,11 +64,12 @@ pub struct World {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Indexes {
     teams_by_club: GroupIndex<TeamId>,
-    contracts_by_team: GroupIndex<ContractId>,
-    contracts_by_person: GroupIndex<ContractId>,
     referees_by_nation: GroupIndex<PersonId>,
     pub(crate) competitions_by_nation: GroupIndex<CompetitionId>,
     // Tables below grow during play: `World::add_*` push to these in step with the rows.
+    pub(crate) contracts_by_team: Vec<Vec<ContractId>>,
+    pub(crate) contracts_by_person: Vec<Vec<ContractId>>,
+    pub(crate) accounts_by_club: Vec<Vec<AccountId>>,
     pub(crate) seasons_by_nation: Vec<Vec<SeasonId>>,
     pub(crate) editions_by_season: Vec<Vec<EditionId>>,
     pub(crate) editions_by_competition: Vec<Vec<EditionId>>,
@@ -102,15 +110,20 @@ impl World {
                     .enumerate()
                     .map(|(i, t)| (t.club.index(), TeamId::from_index(i))),
             ),
-            contracts_by_team: GroupIndex::build(
+            contracts_by_team: group(
                 self.teams.len(),
                 contracts
                     .clone()
                     .map(|(i, c)| (c.team.index(), ContractId::from_index(i))),
             ),
-            contracts_by_person: GroupIndex::build(
+            contracts_by_person: group(
                 self.persons.len(),
                 contracts.map(|(i, c)| (c.person.index(), ContractId::from_index(i))),
+            ),
+            accounts_by_club: group(
+                self.clubs.len(),
+                (self.accounts.iter().enumerate())
+                    .map(|(i, a)| (a.club.index(), AccountId::from_index(i))),
             ),
             referees_by_nation: GroupIndex::build(
                 self.nations.len(),
@@ -217,11 +230,11 @@ impl World {
     }
 
     pub fn contracts_of_team(&self, team: TeamId) -> &[ContractId] {
-        self.index.contracts_by_team.get(team.index())
+        &self.index.contracts_by_team[team.index()]
     }
 
     pub fn contracts_of_person(&self, person: PersonId) -> &[ContractId] {
-        self.index.contracts_by_person.get(person.index())
+        &self.index.contracts_by_person[person.index()]
     }
 
     pub fn referees_of(&self, nation: NationId) -> &[PersonId] {
@@ -240,11 +253,14 @@ impl World {
             .filter(move |c| self.contract_runs(*c, on))
     }
 
+    /// Who can play for the team: its players on loan elsewhere are out, those it borrowed are in.
     pub fn squad_at(&self, team: TeamId, on: Date) -> impl Iterator<Item = PersonId> + '_ {
         self.contracts_of_team(team)
             .iter()
             .filter(move |c| self.contract_runs(**c, on))
-            .map(|c| self.contracts[c.index()].person)
+            .map(|c| &self.contracts[c.index()])
+            .filter(move |c| c.kind == ContractKind::Loan || self.loan_of(c.person, on).is_none())
+            .map(|c| c.person)
     }
 
     fn contract_runs(&self, id: ContractId, on: Date) -> bool {
@@ -275,6 +291,12 @@ impl World {
             + table(&self.sheets)
             + table(&self.player_seasons)
             + table(&self.bans)
+            + table(&self.clauses)
+            + table(&self.payments)
+            + table(&self.accounts)
+            + table(&self.sanctions)
+            + table(&self.talks)
+            + groups(&i.accounts_by_club)
             + groups(&i.player_seasons_by_person)
             + groups(&i.player_seasons_by_edition)
             + i.competitions_by_nation.heap_bytes()
@@ -303,8 +325,8 @@ impl World {
             + table(&self.contracts)
             + self.names.heap_bytes()
             + i.teams_by_club.heap_bytes()
-            + i.contracts_by_team.heap_bytes()
-            + i.contracts_by_person.heap_bytes()
+            + groups(&i.contracts_by_team)
+            + groups(&i.contracts_by_person)
             + i.referees_by_nation.heap_bytes()
     }
 }
@@ -535,6 +557,7 @@ impl World {
         }
         self.validate_competitions()?;
         self.validate_continental()?;
+        self.validate_economy()?;
         self.validate_matches()
     }
 
@@ -784,6 +807,8 @@ pub(crate) fn tiny_world() -> World {
             start,
             end: Date::from_ymd(2028, 6, 30).unwrap(),
             weekly_wage: 5_000,
+            kind: ContractKind::Permanent,
+            fee: 0,
         }],
         rules: test_rules(),
         ..World::default()
@@ -968,6 +993,8 @@ mod tests {
             start: d(2027, 7, 1),
             end: d(2029, 6, 30),
             weekly_wage: 1,
+            kind: ContractKind::Permanent,
+            fee: 0,
         });
         w.rebuild_indexes();
         let at = |day| w.contracts_at(PersonId(0), day).collect::<Vec<_>>();

@@ -1,0 +1,34 @@
+# Argent des clubs, en unités entières ; les parts sont en millièmes. Une courbe est une suite de points
+# [x, valeur] reliés par des droites. « Niveau » : celui de la division, en dixièmes de niveau.
+
+# Revenu moyen d'un club de la division, puis parts de la diffusion et de la billetterie (le reste est
+# commercial), puis parts du revenu prévu dépensées en salaires chargés et en fonctionnement.
+revenue = [[50, 60_000], [60, 120_000], [70, 250_000], [80, 450_000], [90, 800_000], [100, 1_500_000], [110, 2_800_000], [120, 4_500_000], [130, 7_000_000], [140, 12_000_000], [150, 22_000_000], [160, 60_000_000], [165, 130_000_000], [170, 330_000_000], [180, 600_000_000]]
+broadcast = [[80, 30], [100, 60], [120, 100], [140, 200], [150, 300], [160, 400], [170, 500]]
+matchday = [[80, 400], [120, 350], [140, 270], [150, 220], [160, 180], [170, 150]]
+wages = [[80, 650], [120, 720], [140, 780], [155, 800], [160, 740], [165, 680], [170, 620]]
+running = [[80, 300], [120, 260], [140, 240], [155, 230], [160, 220], [170, 250]]
+
+# Affluence moyenne en championnat. Le prix du billet en découle.
+crowd = [[60, 150], [70, 250], [80, 400], [90, 700], [100, 1_200], [110, 2_000], [120, 3_000], [130, 5_000], [140, 9_000], [150, 14_000], [160, 25_000], [170, 40_000], [180, 50_000]]
+
+# Poids d'un club selon sa place par réputation dans sa division : 0 pour le premier, 100 pour le dernier.
+commercial_by_place = [[0, 2_800], [10, 2_000], [25, 1_300], [50, 700], [75, 450], [100, 350]]
+crowd_by_place = [[0, 1_500], [30, 1_150], [70, 850], [100, 650]]
+
+# Droits de diffusion : parts égales, au classement final, à l'audience.
+broadcast_split = [500, 250, 250]
+# Fonctionnement : stade, centre de formation ; le reste va au personnel et aux bureaux.
+running_split = [350, 250]
+charges = 200
+interest = 80
+opening_cash = 200
+reserve = 100
+spend = 500
+sale_share = 800
+owner = 250
+# Droits de la division quittée, versés les saisons qui suivent une descente.
+parachute = [500, 350]
+relegation_cut = 350
+promotion_raise = 250
+cup = 8

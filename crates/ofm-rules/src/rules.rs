@@ -2,6 +2,7 @@
 //! and validation.
 
 use crate::continental::{Confederation, from_continental_texts};
+use crate::economy::{Control, Finance, Market, Registration, TransferWindow, check_windows};
 use crate::match_rules::MatchRules;
 use crate::tactics::Tactics;
 use crate::{DateRule, Interval};
@@ -110,6 +111,8 @@ pub struct Defaults {
     pub points: Points,
     pub squad: Squad,
     pub discipline: Discipline,
+    pub registration: Registration,
+    pub control: Control,
     /// Days a match sheet is kept: as long, the match can be played again as it was.
     pub match_sheet_days: u16,
     /// Resolved with the calendar year as base.
@@ -151,6 +154,8 @@ pub struct CalendarModel {
     #[serde(default)]
     pub holiday_rounds: Vec<DateRule>,
     pub cup_dates: Vec<DateRule>,
+    /// The first around the start of the season, the second in its middle.
+    pub transfer_windows: Vec<TransferWindow>,
     pub supercup: SupercupDates,
     pub decider_date: DateRule,
     pub playoff_dates: Vec<DateRule>,
@@ -263,6 +268,10 @@ pub struct NationProfile {
     pub squad: Option<Squad>,
     #[serde(default)]
     pub discipline: Option<Discipline>,
+    #[serde(default)]
+    pub registration: Option<Registration>,
+    #[serde(default)]
+    pub control: Option<Control>,
     pub cup: CupRules,
     pub supercup: SupercupRules,
 }
@@ -309,6 +318,8 @@ pub struct RuleSet {
     /// Settings of the match engine.
     pub matches: MatchRules,
     pub tactics: Tactics,
+    pub market: Market,
+    pub finance: Finance,
     pub calendars: Vec<CalendarModel>,
     pub profiles: Vec<NationProfile>,
     /// Continental competitions; `None` when `data/continental/` is absent.
@@ -339,7 +350,17 @@ impl NationProfile {
         self.discipline.expect(RESOLVED)
     }
 
+    pub fn registration(&self) -> Registration {
+        self.registration.expect(RESOLVED)
+    }
+
+    pub fn control(&self) -> Control {
+        self.control.expect(RESOLVED)
+    }
+
     fn inherit(&mut self, defaults: &Defaults) {
+        self.registration.get_or_insert(defaults.registration);
+        self.control.get_or_insert(defaults.control);
         self.squad.get_or_insert(defaults.squad);
         self.discipline.get_or_insert(defaults.discipline);
         self.points.get_or_insert(defaults.points);
@@ -533,6 +554,7 @@ impl CalendarModel {
         check_rules("cup_dates", &self.cup_dates)?;
         check_rules("playoff_dates", &self.playoff_dates)?;
         check_intervals("breaks", &self.breaks)?;
+        check_windows(&self.transfer_windows)?;
         ensure(
             self.season_start.year == 0,
             "season_start",
@@ -609,6 +631,8 @@ impl NationProfile {
     fn check(&self) -> Result<(), RulesError> {
         self.squad().check("squad")?;
         self.discipline().check("discipline")?;
+        self.registration().check("registration")?;
+        self.control().check("control")?;
         for (key, clubs) in [
             ("pyramid.top", self.pyramid.top),
             ("pyramid.lower", self.pyramid.lower),
@@ -719,6 +743,8 @@ impl RuleSet {
             &read_file(dir, "balance.toml")?,
             &read_file(dir, "match.toml")?,
             &read_file(dir, "tactics.toml")?,
+            &read_file(dir, "market.toml")?,
+            &read_file(dir, "finance.toml")?,
             &pairs(&calendars),
             &pairs(&nations),
         )?;
@@ -775,6 +801,8 @@ impl RuleSet {
         self.balance.check().map_err(in_file("balance.toml"))?;
         self.matches.check().map_err(in_file("match.toml"))?;
         self.tactics.check().map_err(in_file("tactics.toml"))?;
+        self.market.check().map_err(in_file("market.toml"))?;
+        self.finance.check().map_err(in_file("finance.toml"))?;
         ensure(!self.calendars.is_empty(), "", "aucun modèle de calendrier")
             .map_err(in_file("calendars/"))?;
         ensure(!self.profiles.is_empty(), "", "aucun profil de nation")
@@ -813,11 +841,14 @@ pub(crate) fn parse<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, Ru
 }
 
 /// `(file name, content)` pairs: the name is the one errors report.
+#[allow(clippy::too_many_arguments)] // one per file
 pub(crate) fn from_texts(
     defaults: &str,
     balance: &str,
     matches: &str,
     tactics: &str,
+    market: &str,
+    finance: &str,
     calendars: &[(&str, &str)],
     nations: &[(&str, &str)],
 ) -> Result<RuleSet, RulesError> {
@@ -829,6 +860,8 @@ pub(crate) fn from_texts(
         balance: parse("balance.toml", balance)?,
         matches: parse("match.toml", matches)?,
         tactics: parse("tactics.toml", tactics)?,
+        market: parse("market.toml", market)?,
+        finance: parse("finance.toml", finance)?,
         calendars: calendars
             .iter()
             .map(|(file, text)| parse(file, text))
@@ -938,6 +971,8 @@ mod tests {
             &read("balance.toml"),
             &read("match.toml"),
             &read("tactics.toml"),
+            &read("market.toml"),
+            &read("finance.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -955,6 +990,8 @@ mod tests {
             &read("balance.toml"),
             &read("match.toml"),
             &read("tactics.toml"),
+            &read("market.toml"),
+            &read("finance.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -994,6 +1031,8 @@ mod tests {
                 &read("balance.toml"),
                 &read("match.toml"),
                 &read("tactics.toml"),
+                &read("market.toml"),
+                &read("finance.toml"),
                 &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
                 &[("nations/x.toml", &nation)],
             )
@@ -1011,6 +1050,8 @@ mod tests {
             &read("balance.toml"),
             &read("match.toml"),
             &read("tactics.toml"),
+            &read("market.toml"),
+            &read("finance.toml"),
             &[("calendars/c.toml", &cal)],
             &[("nations/x.toml", &read("nations/compact.toml"))],
         )
@@ -1064,6 +1105,8 @@ mod tests {
                 &read("balance.toml"),
                 &read("match.toml"),
                 &read("tactics.toml"),
+                &read("market.toml"),
+                &read("finance.toml"),
                 &[("calendars/c.toml", &cal)],
                 &[("nations/x.toml", &nation)],
             )
@@ -1075,6 +1118,8 @@ mod tests {
             &read("balance.toml"),
             &read("match.toml"),
             &read("tactics.toml"),
+            &read("market.toml"),
+            &read("finance.toml"),
             &[("calendars/a.toml", &cal()), ("calendars/b.toml", &cal())],
             &[("nations/x.toml", &nation())],
         )
@@ -1096,6 +1141,8 @@ mod tests {
             &text("balance.toml"),
             &text("match.toml"),
             &text("tactics.toml"),
+            &text("market.toml"),
+            &text("finance.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &text("nations/compact.toml"))],
         )

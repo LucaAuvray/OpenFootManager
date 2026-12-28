@@ -1,6 +1,7 @@
 mod columns;
 mod competition;
 mod continental;
+mod economy;
 pub mod generate;
 mod ids;
 mod matches;
@@ -10,6 +11,10 @@ mod save;
 mod world;
 
 pub use continental::{ClubCoefficient, ContinentalEdition, NationCoefficient, Qualification};
+pub use economy::{
+    Account, Breach, Clause, ClauseKind, Forecast, Interest, Line, Marks, Payment, Penalty,
+    Sanction, Talk, TalkEnd, share,
+};
 pub use generate::{GenParams, WorldSize, generate};
 pub use ids::*;
 pub use matches::{Ban, BanReason, MatchSheet, PlayerSeason, SeasonDetail, TeamSheet};

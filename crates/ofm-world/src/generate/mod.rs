@@ -211,8 +211,10 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
         let previous =
             seasons::invent_previous_season(&mut w, seed, *nation, first_year - 1, tiers);
         let first = w.open_season(*nation, *first_year, tiers, Some(previous));
+        w.open_accounts(first);
         w.meta.today = w.meta.today.min(w.seasons[first.index()].start);
     }
+    people::settle_wages(&mut w);
     let elites: Vec<&[TeamId]> = divisions.iter().map(|tiers| tiers[0].as_slice()).collect();
     continental::invent(&mut w, seed, params.start, &elites);
     w

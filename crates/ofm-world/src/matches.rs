@@ -201,7 +201,8 @@ impl World {
     /// Sheets, seasons and suspensions. Reads no index: it runs before they exist.
     pub(crate) fn validate_matches(&self) -> Result<(), IntegrityError> {
         let player = |p: PersonId| {
-            (self.persons.get(p.index())).is_some_and(|person| person.role == Role::Player)
+            (self.persons.get(p.index()))
+                .is_some_and(|person| matches!(person.role, Role::Player | Role::Retired))
         };
         let played = |f: FixtureId| self.fixtures.get(f.index()).filter(|f| f.score.is_some());
         let mut last = None;

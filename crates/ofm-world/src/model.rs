@@ -184,6 +184,8 @@ pub enum Role {
     Official,
     Journalist,
     Agent,
+    /// A former player: his attributes are gone.
+    Retired,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,15 +233,25 @@ impl Person {
         Position::ALL[best]
     }
 
-    /// Floor of the mean of the goalkeeping attributes for a goalkeeper, of the other 25 otherwise.
+    pub fn is_player(&self) -> bool {
+        self.role == Role::Player
+    }
+
+    /// Mean of the goalkeeping attributes for a goalkeeper, of the other 25 otherwise, in whole
+    /// levels.
     pub fn level(&self) -> u8 {
+        (self.ability() / 10) as u8
+    }
+
+    /// The same, in tenths of a level.
+    pub fn ability(&self) -> i32 {
         let (outfield, keeping) = self.attrs.split_at(Attr::COUNT - Attr::GOALKEEPING.len());
         let used = if self.best_position() == Position::Goalkeeper {
             keeping
         } else {
             outfield
         };
-        (used.iter().map(|&a| u32::from(a)).sum::<u32>() / used.len() as u32) as u8
+        used.iter().map(|&a| i32::from(a)).sum::<i32>() * 10 / used.len() as i32
     }
 }
 
@@ -249,7 +261,19 @@ pub struct Contract {
     pub team: TeamId,
     pub start: Date,
     pub end: Date,
+    /// Of a loan: the part the borrower pays, out of the wage of the owner's contract.
     pub weekly_wage: u32,
+    pub kind: ContractKind,
+    /// Paid to sign him.
+    pub fee: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ContractKind {
+    #[default]
+    Permanent,
+    /// Runs along the contract of the club that owns the player.
+    Loan,
 }
 
 /// Test helper: a player with every attribute at 10 and no familiarity.

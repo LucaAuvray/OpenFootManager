@@ -19,6 +19,10 @@ cup_dates = [
   { month = 10, day = 23, weekday = "thu" },
   { month = 11, day = 1, weekday = "sat" },
 ]
+transfer_windows = [
+  { open = { month = 1, day = 10 }, close = { month = 3, day = 31 } },
+  { open = { month = 7, day = 1 }, close = { month = 7, day = 31 } },
+]
 supercup = { opening = { month = 2, day = 14, weekday = "sat" }, midseason = { month = 11, day = 12, weekday = "wed" } }
 decider_date = { month = 12, day = 1, weekday = "mon" }
 playoff_dates = [

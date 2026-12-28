@@ -4,6 +4,7 @@ mod calendar;
 mod coefficient;
 mod continental;
 mod date_rule;
+mod economy;
 mod format;
 mod league_phase;
 mod match_rules;
@@ -33,6 +34,9 @@ pub use continental::{
     continental_season, continental_weeks, from_continental_texts, leg_days, supercup_day,
 };
 pub use date_rule::{Align, DateRule, Interval};
+pub use economy::{
+    AnswerRules, Control, Curve, Finance, Market, Prizes, Registration, Seller, TransferWindow,
+};
 pub use format::{
     CupShape, check_nation, cup_shape, draw_pairs, draw_seeded_ties, pyramid_sizes, seat_position,
     seeded_pairs,

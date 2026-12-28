@@ -1,6 +1,7 @@
 //! Continental competitions as data: the confederation (access list, coefficient scales,
 //! invented history), each competition (rounds, paths, dates, bonuses) and their dates.
 
+use crate::economy::{Control, Prizes};
 use crate::rules::{
     Criterion, Defaults, Discipline, RESOLVED, RulesError, Squad, ensure, in_file, parse,
 };
@@ -142,6 +143,7 @@ pub struct ContinentalCompetition {
     pub league_phase: LeaguePhase,
     pub tie_breakers: Vec<Criterion>,
     pub bonus: Bonus,
+    pub prizes: Prizes,
     pub stages: Vec<StageRules>,
 }
 
@@ -246,6 +248,8 @@ pub struct Confederation {
     pub squad: Option<Squad>,
     #[serde(default)]
     pub discipline: Option<Discipline>,
+    /// Of the clubs that take part.
+    pub control: Control,
     pub supercup: ContinentalSupercup,
     pub history: History,
     pub access: Vec<AccessLine>,

@@ -9,6 +9,12 @@ squad = { bench = 9, substitutions = 5, windows = 3, extra_time_substitutions = 
 # Matchs de suspension, purgés dans la compétition des cartons : au 5e jaune puis tous les 5, pour un
 # second jaune, et de 1 à 3 pour un rouge direct.
 discipline = { first = 5, step = 5, second_yellow = 1, red = [1, 3] }
+# Joueurs de plus de 21 ans dans un effectif sénior : 25, dont 17 venus d'une autre nation. Six prêtés et six
+# empruntés de plus de 21 ans, trois prêts entre deux clubs, trois clubs par joueur et par saison.
+registration = { squad = 25, free_age = 21, foreigners = 17, loans = 6, loans_per_club = 3, clubs_per_season = 3 }
+# Contrôle financier : pertes permises sur trois saisons, en part du revenu d'une saison ; à la récidive en
+# quatre saisons, avertissement, amende, interdiction de recruter, puis retrait de points.
+control = { loss_limit = 400, seasons = 3, squad_cost = 0, fine = 100, points = 6, memory = 4 }
 # Une feuille de match est gardée ce nombre de jours : le match peut alors être rejoué à l'identique.
 match_sheet_days = 30
 # Sur le modèle du calendrier international 2025-2030 : mars, juin, fin septembre (16 jours), novembre.

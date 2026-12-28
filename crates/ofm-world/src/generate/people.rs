@@ -4,6 +4,7 @@ use ofm_core::{Date, Rng};
 use ofm_rules::{Attr, DateRule, Position};
 
 use super::{KIND_FREE, naming, stream};
+use crate::economy::{division_level, share};
 use crate::ids::*;
 use crate::model::*;
 use crate::names::Names;
@@ -85,8 +86,7 @@ const U19_GAP: i32 = 5;
 /// The club's level in tenths: its division's base, moved by its nation and by its reputation
 /// rank.
 fn club_level_tenths(ctx: &ClubContext) -> i32 {
-    // in tenths, so that a deep pyramid still drops at every division
-    let base = 140 - (ctx.tier * 80 / ctx.tiers) as i32 + ctx.nation_level;
+    let base = division_level(ctx.tier, ctx.tiers) + ctx.nation_level;
     let (rank, last) = (ctx.rank as i32, ctx.clubs as i32 - 1);
     base + (CLUB_SPREAD_TENTHS * (last - 2 * rank))
         .checked_div(last)
@@ -109,20 +109,21 @@ pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
                 let mut p = person(rng, ctx.pools, nation, Role::Player, ages, ctx.start);
                 let own = squad_level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
                 fill_player(&mut p, rng, position, (own + 5).div_euclid(10));
-                let level = u32::from(p.level());
-                let mut wage = level * level * 40 * tier_share(ctx) / 100 + rng.below(100);
+                let mut wage = w.rules.market.wage.at(i64::from(p.ability()));
                 if team == u19 {
                     wage /= 4;
                 }
-                sign(w, rng, p, team, max_years, wage.max(20), ctx);
+                wage = share(wage, rng.range(850, 1_150));
+                sign(w, rng, p, team, max_years, wage, ctx);
             }
         }
     }
     for _ in 0..STAFF_PER_CLUB {
         let nation = club_nationality(rng, ctx);
         let p = person(rng, ctx.pools, nation, Role::Staff, (30, 65), ctx.start);
-        let wage = rng.range(500, 3_000) as u32 * tier_share(ctx) / 100;
-        sign(w, rng, p, senior, 5, wage.max(100), ctx);
+        let of_a_player = w.rules.market.wage.at(i64::from(club_level));
+        let wage = share(of_a_player, rng.range(80, 400));
+        sign(w, rng, p, senior, 5, wage, ctx);
     }
 }
 
@@ -164,9 +165,25 @@ pub(crate) fn add_free_people(
     }
 }
 
-/// Wage share of the club's tier, in percent: 100 for the first tier.
-fn tier_share(ctx: &ClubContext) -> u32 {
-    ((ctx.tiers - ctx.tier) * 100 / ctx.tiers) as u32
+/// Share of the wage budget a new game starts with.
+const OPENING_WAGES: i64 = 950;
+/// Nobody works for less, a week.
+const LEAST_WAGE: i64 = 20;
+
+/// Brings the wages of each club, signed at the reference of the market, to its budget: at equal
+/// ability, a rich club pays more.
+pub(crate) fn settle_wages(w: &mut World) {
+    let mut bills = vec![0i64; w.clubs.len()];
+    for c in &w.contracts {
+        bills[w.teams[c.team.index()].club.index()] += i64::from(c.weekly_wage);
+    }
+    for i in 0..w.contracts.len() {
+        let club = w.club_of(ContractId::from_index(i));
+        let budget = share(w.account(club).wage_budget, OPENING_WAGES);
+        let c = &mut w.contracts[i];
+        let wage = i64::from(c.weekly_wage) * budget / bills[club.index()].max(1);
+        c.weekly_wage = wage.max(LEAST_WAGE) as u32;
+    }
 }
 
 /// The club's nation in most cases, any nation otherwise.
@@ -269,7 +286,7 @@ fn sign(
     p: Person,
     team: TeamId,
     max_years: i32,
-    wage: u32,
+    wage: i64,
     ctx: &ClubContext,
 ) {
     let person = PersonId::from_index(w.persons.len());
@@ -280,7 +297,9 @@ fn sign(
         team,
         start: ctx.season_start,
         end: ctx.season_end.resolve(ctx.first_year + years - 1),
-        weekly_wage: wage,
+        weekly_wage: wage.max(1) as u32,
+        kind: ContractKind::Permanent,
+        fee: 0,
     });
 }
 

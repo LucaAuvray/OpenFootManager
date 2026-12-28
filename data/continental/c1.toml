@@ -5,6 +5,7 @@ tier = 1
 league_phase = { size = 36, pots = 4, per_pot = 2 }
 tie_breakers = ["goal_difference", "goals_for", "away_goals_for", "wins", "away_wins", "opponents_points", "opponents_goal_difference", "opponents_goals_for", "discipline", "coefficient"]
 bonus = { participation = 6000, step_low = 250, step_high = 250, knockout_round = 1500 }
+prizes = { qualifying = 500_000, entry = 18_600_000, win = 2_100_000, draw = 700_000, place = 275_000, top = [2_000_000, 1_000_000], rounds = [1_000_000, 11_000_000, 12_500_000, 15_000_000, 18_500_000], winner = 6_500_000, standing = 850_000_000 }
 
 [[stages]]
 stage = "q1"
