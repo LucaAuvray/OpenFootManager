@@ -48,7 +48,7 @@ Si le code s'écarte de la spec par choix, mettre la spec à jour dans le même 
   réseau ou plateforme.
 - Décisions volontairement ouvertes, à trancher au jalon qui en a besoin (pas avant) : framework
   d'interface (jalon 6), rendu 2D puis 3D optionnelle, format de règles déclaratif, API de
-  greffons (jalon 7), réseau multijoueur (jalon 8). Tranché au jalon 0 : sauvegarde postcard + LZ4 +
+  greffons (jalon 7), réseau multijoueur (jalon 8). Tranché : sauvegarde postcard + zstd +
   CRC-32 (`docs/SAVE-FORMAT.md`).
 
 ## Architecture visée

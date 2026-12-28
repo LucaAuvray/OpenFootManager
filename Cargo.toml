@@ -9,7 +9,7 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 postcard = { version = "1", features = ["alloc"] }
-lz4_flex = "0.14"
+zstd = { version = "0.14", default-features = false }
 crc32fast = "1"
 ofm-core = { path = "crates/ofm-core" }
 ofm-world = { path = "crates/ofm-world" }

@@ -148,10 +148,8 @@ nouveau passage du moteur : elles ne sont pas stockées.
   compteurs d'historique (matchs, minutes, buts, passes décisives, cartons, note).
 - Un match arrêté, une suspension ou une blessure se retrouve dans ces tables, jamais ailleurs.
 - `FORMAT_VERSION = 5`, sans migration (avant la première version publique).
-- **Limite connue** : la sauvegarde du monde complet pèse 46 Mo à la création, 59 Mo après trois
-  saisons (+4,2 Mo par an : 3,4 pour les saisons des joueurs, 1 pour les rencontres). Le budget de
-  50 Mo, vérifié sur le monde standard (6 Mo), y est donc dépassé dès la deuxième saison. Pistes :
-  attributs sur 5 bits, historique rangé par colonnes, compression à codage entropique.
+- La sauvegarde du monde complet pesait 46 Mo à la création et 4,2 Mo de plus par saison : elle dépassait
+  50 Mo dès la deuxième. Corrigé au début du jalon 3 (format 6, `docs/SAVE-FORMAT.md`).
 
 ## 9. Notes et explication
 

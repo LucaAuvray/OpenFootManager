@@ -9,5 +9,5 @@ ofm-core.workspace = true
 ofm-rules.workspace = true
 serde.workspace = true
 postcard.workspace = true
-lz4_flex.workspace = true
+zstd.workspace = true
 crc32fast.workspace = true

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::columns::Columnar;
 use crate::ids::NameId;
 #[cfg(test)]
 use crate::ids::*;
@@ -15,7 +16,7 @@ use crate::names::Names;
 use crate::world::{IntegrityError, World};
 
 pub const MAGIC: [u8; 8] = *b"OFMSAVE\0";
-pub const FORMAT_VERSION: u32 = 5;
+pub const FORMAT_VERSION: u32 = 6;
 /// Largest uncompressed section accepted on load: a forged size never triggers a huge allocation.
 pub const MAX_SECTION_BYTES: usize = 1 << 30;
 /// Largest uncompressed `RULE` or `CEDT` section: they hold `Vec` and `String` inside their rows,
@@ -27,6 +28,9 @@ const MAX_NESTED_BYTES: usize = 1 << 20;
 const MAX_WORLD_BYTES: u64 = 3 << 30;
 /// Each name is also a key of the lookup map; twice the entry size covers the hash table slack.
 const NAME_LOOKUP_BYTES: usize = 2 * size_of::<(String, NameId)>();
+
+/// Of zstd: higher levels take several times longer to save a few percent.
+const COMPRESSION: i32 = 3;
 
 const HEADER_BYTES: usize = 16;
 const SECTION_HEADER_BYTES: usize = 12;
@@ -103,8 +107,22 @@ pub fn to_bytes(world: &World) -> Vec<u8> {
 }
 
 fn encode<T: Serialize + ?Sized>(value: &T) -> Vec<u8> {
-    let raw = postcard::to_allocvec(value).expect("serializing to memory cannot fail");
-    lz4_flex::block::compress_prepend_size(&raw)
+    compress(&postcard::to_allocvec(value).expect("serializing to memory cannot fail"))
+}
+
+/// The number of rows, then their columns.
+fn encode_columns<T: Columnar>(rows: &[T]) -> Vec<u8> {
+    let count = postcard::to_allocvec(&rows.len()).expect("serializing to memory cannot fail");
+    compress(&T::write(rows, count))
+}
+
+/// The size of the raw bytes, then the bytes compressed.
+fn compress(raw: &[u8]) -> Vec<u8> {
+    let size = u32::try_from(raw.len()).expect("section larger than 4 GiB");
+    let mut stored = size.to_le_bytes().to_vec();
+    stored
+        .extend(zstd::bulk::compress(raw, COMPRESSION).expect("compressing to memory cannot fail"));
+    stored
 }
 
 /// Stored bytes of each section, in the order of `TAGS`.
@@ -118,20 +136,20 @@ pub(crate) fn encode_sections(world: &World) -> Vec<([u8; 4], Vec<u8>)> {
         encode(&world.clubs),
         encode(&world.teams),
         encode(&world.competitions),
-        encode(&world.persons),
-        encode(&world.contracts),
+        encode_columns(&world.persons),
+        encode_columns(&world.contracts),
         encode(&world.rules),
         encode(&world.seasons),
         encode(&world.editions),
         encode(&world.entries),
-        encode(&world.fixtures),
+        encode_columns(&world.fixtures),
         encode(&world.outcomes),
         encode(&world.qualifications),
         encode(&world.continental_editions),
         encode(&world.nation_coefficients),
         encode(&world.club_coefficients),
         encode(&world.sheets),
-        encode(&world.player_seasons),
+        encode_columns(&world.player_seasons),
         encode(&world.bans),
     ];
     TAGS.into_iter().zip(stored).collect()
@@ -163,12 +181,15 @@ fn read_u32(bytes: &[u8], at: usize) -> u32 {
 }
 
 fn decompress(section: [u8; 4], stored: &[u8], max: usize) -> Result<Vec<u8>, SaveError> {
-    let (size, compressed) =
-        lz4_flex::block::uncompressed_size(stored).map_err(|_| SaveError::Decode { section })?;
+    let (size, compressed) = (stored.split_first_chunk()).ok_or(SaveError::Decode { section })?;
+    let size = u32::from_le_bytes(*size) as usize;
     if size > max {
         return Err(SaveError::TooLarge { section });
     }
-    lz4_flex::block::decompress(compressed, size).map_err(|_| SaveError::Decode { section })
+    match zstd::bulk::decompress(compressed, size) {
+        Ok(raw) if raw.len() == size => Ok(raw),
+        _ => Err(SaveError::Decode { section }),
+    }
 }
 
 fn decode<T: DeserializeOwned>(
@@ -180,8 +201,25 @@ fn decode<T: DeserializeOwned>(
         .map_err(|_| SaveError::Decode { section })
 }
 
-/// Decodes a table after charging its rows to `budget`: an empty name is one byte on disk
-/// but a few dozen in memory, so the section size alone does not bound the allocation.
+/// The rows a table announces, charged to `budget`, and the bytes after their number: an empty name
+/// is one byte on disk but a few dozen in memory, so the section size alone does not bound the
+/// allocation.
+fn take_count<'a>(
+    section: [u8; 4],
+    raw: &'a [u8],
+    row_bytes: usize,
+    budget: &mut u64,
+) -> Result<(usize, &'a [u8]), SaveError> {
+    // postcard writes a sequence length as the same varint as a u64
+    let (rows, rest): (u64, _) =
+        postcard::take_from_bytes(raw).map_err(|_| SaveError::Decode { section })?;
+    *budget = rows
+        .checked_mul(row_bytes as u64)
+        .and_then(|cost| budget.checked_sub(cost))
+        .ok_or(SaveError::TooLarge { section })?;
+    Ok((rows as usize, rest))
+}
+
 fn decode_table<T: DeserializeOwned>(
     section: [u8; 4],
     stored: &[u8],
@@ -189,15 +227,18 @@ fn decode_table<T: DeserializeOwned>(
     budget: &mut u64,
 ) -> Result<Vec<T>, SaveError> {
     let raw = decompress(section, stored, MAX_SECTION_BYTES)?;
-    // postcard writes a sequence length as the same varint as a u64
-    let (rows, _): (u64, _) =
-        postcard::take_from_bytes(&raw).map_err(|_| SaveError::Decode { section })?;
-    let row_bytes = (size_of::<T>() + extra_row_bytes) as u64;
-    *budget = rows
-        .checked_mul(row_bytes)
-        .and_then(|cost| budget.checked_sub(cost))
-        .ok_or(SaveError::TooLarge { section })?;
+    take_count(section, &raw, size_of::<T>() + extra_row_bytes, budget)?;
     postcard::from_bytes(&raw).map_err(|_| SaveError::Decode { section })
+}
+
+fn decode_columns<T: Columnar>(
+    section: [u8; 4],
+    stored: &[u8],
+    budget: &mut u64,
+) -> Result<Vec<T>, SaveError> {
+    let raw = decompress(section, stored, MAX_SECTION_BYTES)?;
+    let (count, columns) = take_count(section, &raw, size_of::<T>(), budget)?;
+    T::read(count, columns).map_err(|_| SaveError::Decode { section })
 }
 
 /// Reads and checks a save; never panics on bad input.
@@ -254,20 +295,20 @@ pub fn from_bytes(bytes: &[u8]) -> Result<World, SaveError> {
             5 => w.clubs = decode_table(section, stored, 0, b)?,
             6 => w.teams = decode_table(section, stored, 0, b)?,
             7 => w.competitions = decode_table(section, stored, 0, b)?,
-            8 => w.persons = decode_table(section, stored, 0, b)?,
-            9 => w.contracts = decode_table(section, stored, 0, b)?,
+            8 => w.persons = decode_columns(section, stored, b)?,
+            9 => w.contracts = decode_columns(section, stored, b)?,
             10 => w.rules = decode(section, stored, MAX_NESTED_BYTES)?,
             11 => w.seasons = decode_table(section, stored, 0, b)?,
             12 => w.editions = decode_table(section, stored, 0, b)?,
             13 => w.entries = decode_table(section, stored, 0, b)?,
-            14 => w.fixtures = decode_table(section, stored, 0, b)?,
+            14 => w.fixtures = decode_columns(section, stored, b)?,
             15 => w.outcomes = decode_table(section, stored, 0, b)?,
             16 => w.qualifications = decode_table(section, stored, 0, b)?,
             17 => w.continental_editions = decode(section, stored, MAX_NESTED_BYTES)?,
             18 => w.nation_coefficients = decode_table(section, stored, 0, b)?,
             19 => w.club_coefficients = decode_table(section, stored, 0, b)?,
             20 => w.sheets = decode_table(section, stored, 0, b)?,
-            21 => w.player_seasons = decode_table(section, stored, 0, b)?,
+            21 => w.player_seasons = decode_columns(section, stored, b)?,
             _ => w.bans = decode_table(section, stored, 0, b)?,
         }
     }
@@ -406,11 +447,31 @@ mod tests {
         // Une section NAME de quelques octets qui annonce un milliard de noms (vides : 1 octet chacun).
         let mut sections = encode_sections(&demo());
         let rows = postcard::to_allocvec(&1_000_000_000u64).unwrap();
-        sections[1].1 = lz4_flex::block::compress_prepend_size(&rows);
+        sections[1].1 = compress(&rows);
         assert!(matches!(
             from_bytes(&write_container(&sections)),
             Err(SaveError::TooLarge { section }) if section == *b"NAME"
         ));
+    }
+
+    #[test]
+    fn rejects_columns_that_do_not_match_their_row_count() {
+        let persons = |rows: usize, data: &[u8]| {
+            let mut sections = encode_sections(&demo());
+            let mut raw = postcard::to_allocvec(&rows).unwrap();
+            raw.extend_from_slice(data);
+            sections[8].1 = compress(&raw);
+            from_bytes(&write_container(&sections)).unwrap_err()
+        };
+        // more memory than a world may take, then rows without their data
+        for rows in [usize::MAX, 1 << 30] {
+            let e = persons(rows, &[]);
+            assert!(matches!(e, SaveError::TooLarge { section } if section == *b"PERS"));
+        }
+        for data in [&[][..], &[0; 40]] {
+            let e = persons(1_000_000, data);
+            assert!(matches!(e, SaveError::Decode { section } if section == *b"PERS"));
+        }
     }
 
     #[test]
@@ -430,7 +491,7 @@ mod tests {
         // 4 MiB announced, far under MAX_SECTION_BYTES but over the cap for rules: refused before decompressing.
         let mut sections = encode_sections(&demo());
         let k = sections.iter().position(|(t, _)| t == b"RULE").unwrap();
-        sections[k].1 = lz4_flex::block::compress_prepend_size(&vec![0u8; 4 << 20]);
+        sections[k].1 = compress(&vec![0u8; 4 << 20]);
         assert!(matches!(
             from_bytes(&write_container(&sections)),
             Err(SaveError::TooLarge { section }) if section == *b"RULE"
@@ -517,10 +578,7 @@ mod tests {
     fn unknown_section_is_ignored() {
         let w = demo();
         let mut sections = encode_sections(&w);
-        sections.push((
-            *b"XTRA",
-            lz4_flex::block::compress_prepend_size(b"plus tard"),
-        ));
+        sections.push((*b"XTRA", compress(b"plus tard")));
         assert_eq!(from_bytes(&write_container(&sections)).unwrap(), w);
     }
 

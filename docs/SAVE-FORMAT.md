@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **5**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **6**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -25,9 +25,14 @@ Chaque section :
 | 4 | CRC-32 (IEEE) des octets stockés (u32) |
 | longueur | octets stockés |
 
-Octets stockés = `lz4_flex::block::compress_prepend_size(postcard::to_allocvec(&table))` : la
-table est sérialisée en postcard, puis compressée en LZ4 bloc, précédée de sa taille décompressée
-sur 4 octets.
+Octets stockés = taille décompressée (u32), puis une trame zstd (niveau 3). Le contenu décompressé est
+la table sérialisée en postcard.
+
+**Tables en colonnes.** `PERS`, `CONT`, `FIXT` et `PSEA`, les plus lourdes, sont rangées par colonnes :
+le nombre de lignes, puis le premier champ de toutes les lignes, puis le deuxième, etc., dans l'ordre
+donné par `columnar!` (`crates/ofm-world/src/columns.rs`). Des valeurs de même nature côte à côte se
+compressent bien mieux : le monde complet pèse 25 Mo à la création au lieu de 46, et prend 2,4 Mo par
+saison au lieu de 4,2. Un champ oublié dans `columnar!` ne compile pas.
 
 ## Sections
 
@@ -114,6 +119,8 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 6** (jalon 3) : zstd remplace LZ4 ; `PERS`, `CONT`, `FIXT` et `PSEA` sont rangées par
+  colonnes. Le contenu du monde ne change pas.
 - **Version 5** (jalon 2) : ajout des sections `SHEE`, `PSEA` et `BANS` après `CCOE`. `Person` gagne
   `energy`, `played_on` et `fit_from`. `RULE` porte les réglages du moteur de match (`matches`), les
   formations et rôles (`tactics`), les règles d'effectif et de discipline, et `match_sheet_days` ; le
@@ -133,7 +140,7 @@ avec la première version publique.
   `chances_per_level`.
 - **Version 1** (jalon 0) : les dix premières sections.
 
-## Invariants de la version 5
+## Invariants de la version 6
 
 Contrôlés par `World::validate()` avant la reconstruction des index (donc sans les lire) :
 

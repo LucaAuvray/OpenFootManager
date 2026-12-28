@@ -10,7 +10,7 @@ use ofm_core::Date;
 use ofm_rules::{Pyramid, RuleSet, pyramid_sizes};
 use ofm_sim::{Simulation, new_game};
 use ofm_world::generate::PERSONS_PER_CLUB;
-use ofm_world::{CompetitionKind, GenParams, WorldSize, load, save};
+use ofm_world::{CompetitionKind, GenParams, WorldSize, load, save, to_bytes};
 
 /// The cores of the machine the budget of a day is written for.
 const CORES: u32 = 8;
@@ -112,4 +112,33 @@ fn standard_world_after_a_season_meets_save_budgets() {
         "chargement {loaded_in:?}"
     );
     assert!(loaded == world);
+}
+
+/// What a season adds is measured on the standard world, per match played, and carried over to the
+/// matches of a full world: ten seasons played for real would take minutes.
+#[test]
+fn ten_seasons_of_the_full_world_fit_the_file_budget() {
+    let _alone = alone();
+    const SEASONS: u64 = 10;
+    const MATCHES: u64 = 99_000; // of a season of the full world
+    let size = |sim: &Simulation| to_bytes(sim.world()).len() as u64;
+    let start = |size| new_game(&GenParams::preset(size), rules(), 42).unwrap();
+
+    let mut sim = start(WorldSize::Standard);
+    let (before, planned) = (size(&sim), sim.world().fixtures.len());
+    sim.advance_seasons(1);
+    let played = (sim.world().fixtures.iter())
+        .filter(|f| f.score.is_some())
+        .count();
+    assert!(planned > 0 && played > 0);
+    let per_match = (size(&sim) - before) / played as u64;
+
+    let created = size(&start(WorldSize::Full));
+    let grown = created + SEASONS * MATCHES * per_match;
+    eprintln!(
+        "monde complet : {} Mo à la création, {per_match} octets par match, {} Mo après {SEASONS} saisons",
+        created / MB,
+        grown / MB
+    );
+    assert!(grown < 50 * MB, "{} Mo", grown / MB);
 }
