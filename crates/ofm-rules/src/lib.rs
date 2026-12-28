@@ -8,8 +8,11 @@ mod format;
 mod ranking;
 mod rules;
 mod schedule;
+mod stage_plan;
 
-pub use access::{Allocated, Berth, Place, Via, allocate, berth_order, domestic_berths};
+pub use access::{
+    AccessRank, Allocated, Berth, Place, Via, access_rank, allocate, berth_order, domestic_berths,
+};
 pub use bracket::bracket_size;
 pub use calendar::{
     PlanError, RoundSlot, SeasonDates, assign_days, blocked_ranges, plan_league, season_dates,
@@ -20,8 +23,8 @@ pub use coefficient::{
 };
 pub use continental::{
     AccessLine, Bonus, Confederation, ContinentalCompetition, ContinentalSupercup, History,
-    LeaguePhase, Leg, LoserSource, Path, Stage, StageRules, check_continental, continental_weeks,
-    from_continental_texts, leg_days,
+    LeaguePhase, Leg, LoserSource, Path, Rebalance, Stage, StageRules, check_continental,
+    continental_weeks, from_continental_texts, leg_days,
 };
 pub use date_rule::{Align, DateRule, Interval};
 pub use format::{
@@ -34,3 +37,7 @@ pub use rules::{
     SupercupRules, SupercupTiming, Tie, WeekendDay, playoff_winners,
 };
 pub use schedule::round_robin;
+pub use stage_plan::{
+    CompetitionPlan, Filled, PlanInput, StageCount, check_plans, full_places, next_entry, plan_all,
+    plan_competition,
+};

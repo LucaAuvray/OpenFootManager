@@ -403,128 +403,18 @@ fn short_table_leaves_places_empty() {
 
 **Files:**
 - Create: `crates/ofm-rules/src/stage_plan.rs`
+- Modify: `data/continental/confederation.toml` (`rebalance` sur les lignes `titleholder`), `continental.rs` (`Rebalance { Champions, Main, Cup }`), `access.rs` (`AccessRank`, `access_rank`)
 
-**Interfaces:**
-- Consumes: `ContinentalCompetition`, `Confederation`, `Stage`, `Path` (Task 1) ; `Berth`, `domestic_berths` (Task 4).
-- Produces :
-  - `#[derive(Clone, Copy, …, Serialize, Deserialize)] pub struct StageCount { pub stage: Stage, pub path: Path, pub present: u32, pub ties: u32 }` ; `exempt() = present − 2·ties`.
-  - `pub struct PlanInput { pub declared: Vec<(Stage, Path, u32)>, pub direct: u32, pub movable: u32 }` : clubs qui entrent à chaque tour qualificatif (places nationales et repêchés comptés) ; entrants directs en phase de ligue (places, tenants, performance, repêchés en phase de ligue) ; parmi eux, ceux qui peuvent descendre au barrage (places nationales et de performance : connus à l'ouverture, jamais un tenant ni un repêché).
-  - `pub struct CompetitionPlan { pub held: bool, pub size: u32, pub direct: u32, pub moved_down: u32, pub refused: u32, pub stages: Vec<StageCount> }` ; `ties(&self, stage, path) -> u32` (0 si absent).
-  - `pub fn winners_path(c: &ContinentalCompetition, from: Stage, path: Path) -> Option<Path>` : `None` si le tour suivant est la phase de ligue ; sinon `path` si le tour suivant la déclare, sinon `Main`.
-  - `pub fn plan_competition(c: &ContinentalCompetition, conf: &Confederation, input: &PlanInput) -> CompetitionPlan`
-  - `pub fn plan_all(conf: &Confederation, filled: &BTreeMap<Berth, u32>, movable: &[u32]) -> Vec<CompetitionPlan>` : `filled` = places nationales, de performance et de tenant réellement occupées ; `movable[k]` = celles de la compétition k qui peuvent descendre. Compétitions dans l'ordre des rangs ; chaque ligne `losers` ajoute à sa place cible les `ties` du tour source dans le plan déjà calculé (0 si la compétition source n'est pas jouée). Utilisé par l'ouverture (Task 12) et par la validation.
-  - `pub fn default_filled(conf: &Confederation, nations: u8, vacated: &[u8]) -> (BTreeMap<Berth, u32>, Vec<u32>)` : tables pleines pour les rangs 1..=`nations`, performance pour les rangs 1 et 2, places de tenant sauf celles de `vacated`.
-  - `Confederation::check` (Task 1) appelle aussi `check_plans` : pour `nations` de 1 à `ranks` et chaque sous-ensemble des places de tenant libérées, `plan_all(default_filled(…))` ne refuse aucun club ; sinon `RulesError` sur `continental/confederation.toml`, clé `access`, avec le nombre de nations.
+**Interfaces (telles que livrées) :**
+- `AccessRank { rank, cup_rank, performance }`, `access_rank(conf, rank, performance, vacated: &[u8]) -> AccessRank` ; `domestic_berths(conf, access)`, `allocate(conf, access, table, cup, holders)`. Une place de tenant de C3 libérée se connaît après une première attribution : on attribue alors une seconde fois avec `vacated`.
+- `StageCount { stage, path, present, ties }` : `exempt()` montent sans jouer, `leaving()` atteignent le tour suivant.
+- `CompetitionPlan { held, size, direct, moved_down, refused, stages }` ; `count(stage, path)`, `ties(stage, path)`.
+- `next_entry(c, stage, path) -> Option<(Stage, Path)>` (`None` : phase de ligue).
+- `Filled { berths: BTreeMap<Berth, u32>, movable: Vec<u32>, vacated: Vec<u8> }` ; `full_places(conf, nations, vacated)` ; `plan_all(conf, &filled) -> Vec<CompetitionPlan>` ; `check_plans(conf)`, appelé par `Confederation::check` (clé `access`).
 
-Algorithme (code de référence, à suivre) :
+Algorithme : le plan d'un monde plein sert de référence. De haut en bas, chaque voie doit faire monter le nombre de clubs de la référence (plus un par place de tenant libérée dans cette voie) ; un tour joue au plus ses matchs de référence, les clubs en trop montent sans jouer, et le manque descend au tour inférieur jusqu'au tour le plus bas, qui rétrécit. Cas réels testés : saisons 2024-25 et 2025-26.
 
-```text
-total = direct + Σ declared
-size  = min(total, lp.size) / lp.pots * lp.pots
-if size < conf.min_size { return not held }
-ties(s, p) = floor(present(s, p) / 2), tour par tour du bas vers le haut ;
-  present(s, p) = declared(s, p) + Σ (sortants des (s−1, q) dont winners_path(s−1, q) = p)
-  sortants(s, p) = present − ties
-arrivals = direct + Σ sortants(Playoff, *)
-while arrivals > size && movable > 0:   // petit monde seulement (voir annexe B)
-    direct -= 1; movable -= 1; moved_down += 1; declared(Playoff, Main) += 1; recalculer ties = floor(present/2)
-if arrivals > size:                      // aucun entrant direct ne peut plus descendre
-    refused = arrivals - size; direct -= refused
-    // shortcut: les repêchés en trop rentrent chez eux ; check_plans garantit que cela n'arrive pas avec les règles livrées, à revoir si un mod le déclenche
-while arrivals < size:                   // rangs vides, place de tenant libérée, nombre impair
-    (s, p) = tour le plus haut ayant ties > 0, Champions avant Main
-    ties(s, p) -= 1                      // deux clubs de plus montent sans jouer
-    recalculer present et sortants avec les ties fixés
-```
-
-Chaque conversion ajoute exactement un club à l'arrivée, et convertir tous les matchs ferait arriver `total ≥ size` clubs : la seconde boucle se termine toujours. `stages` liste chaque `(stage, path)` déclaré par la compétition, du bas vers le haut, même à 0.
-
-- [ ] **Step 1: Write the failing tests**
-
-```rust
-#[test]
-fn real_counts_give_the_real_plan() {
-    let conf = shipped_conf();
-    let c1 = plan_competition(&conf.competitions[0], &conf, &PlanInput {
-        declared: vec![(Q1, Champions, 32), (Q2, Champions, 8), (Q2, Main, 6), (Q3, Main, 5), (Playoff, Champions, 4)],
-        direct: 29,
-    });
-    assert!(c1.held);
-    assert_eq!(c1.size, 36);
-    let got: Vec<(Stage, Path, u32, u32)> = c1.stages.iter().map(|s| (s.stage, s.path, s.present, s.ties)).collect();
-    assert_eq!(got, [(Q1, Champions, 32, 16), (Q2, Champions, 24, 12), (Q2, Main, 6, 3),
-        (Q3, Champions, 12, 6), (Q3, Main, 8, 4), (Playoff, Champions, 10, 5), (Playoff, Main, 4, 2)]);
-    let c2 = plan_competition(&conf.competitions[1], &conf, &PlanInput {
-        declared: vec![(Q1, Main, 18), (Q2, Main, 7), (Q3, Champions, 12), (Q3, Main, 6), (Playoff, Main, 11)],
-        direct: 24,
-    });
-    assert_eq!((c2.ties(Q3, Champions), c2.ties(Playoff, Main), c2.size), (6, 12, 36));
-    let c3 = plan_competition(&conf.competitions[2], &conf, &PlanInput {
-        declared: vec![(Q1, Main, 58), (Q2, Champions, 16), (Q2, Main, 59), (Q3, Main, 8),
-            (Playoff, Champions, 6), (Playoff, Main, 12)],
-        direct: 12,
-    });
-    assert_eq!((c3.ties(Q2, Main), c3.ties(Q3, Main), c3.ties(Playoff, Main), c3.size), (44, 26, 19, 36));
-}
-
-#[test]
-fn forty_nations_fill_the_league_phase() {
-    let conf = shipped_conf();
-    let c1 = plan_competition(&conf.competitions[0], &conf, &PlanInput {
-        declared: vec![(Q1, Champions, 18), (Q2, Champions, 8), (Q2, Main, 6), (Q3, Main, 5), (Playoff, Champions, 4)],
-        direct: 29,
-    });
-    assert_eq!((c1.size, c1.ties(Q1, Champions), c1.ties(Playoff, Champions)), (36, 9, 4));
-}
-
-#[test]
-fn vacated_titleholder_berth_becomes_an_exemption() {
-    let conf = shipped_conf();
-    let c1 = plan_competition(&conf.competitions[0], &conf, &PlanInput {
-        declared: vec![(Q1, Champions, 32), (Q2, Champions, 8), (Q2, Main, 6), (Q3, Main, 5), (Playoff, Champions, 4)],
-        direct: 28,
-    });
-    assert_eq!(c1.ties(Playoff, Champions), 4);
-    assert_eq!(c1.stages.iter().find(|s| s.stage == Playoff && s.path == Champions).unwrap().exempt(), 2);
-}
-
-#[test]
-fn small_worlds_shrink_or_skip() {
-    let conf = shipped_conf();
-    let c1 = plan_competition(&conf.competitions[0], &conf, &PlanInput {
-        declared: vec![(Q3, Main, 4)], direct: 25,
-    });
-    assert_eq!((c1.held, c1.size), (true, 28));
-    let c3 = plan_competition(&conf.competitions[2], &conf, &PlanInput {
-        declared: vec![(Playoff, Main, 5), (Q2, Main, 3)], direct: 2,
-    });
-    assert!(!c3.held);
-}
-
-#[test]
-fn arrivals_always_equal_size() {
-    // pour toutes les entrées tirées au hasard (graine fixe, 2 000 cas : declared 0..=60 par tour, direct 0..=36,
-    // movable 0..=direct) : held ⇒ direct + Σ sortants(Playoff) == size, size % pots == 0, ties ≤ present / 2
-}
-
-#[test]
-fn shipped_access_list_balances_for_every_world_size() {
-    let conf = shipped_conf();
-    let (filled, movable) = default_filled(&conf, 55, &[]);
-    let plans = plan_all(&conf, &filled, &movable);
-    assert!(plans.iter().all(|p| p.held && p.size == 36 && p.moved_down == 0 && p.refused == 0));
-    assert!(plans.iter().all(|p| p.stages.iter().all(|s| s.present % 2 == 0 && s.exempt() == 0)));
-    for n in 1..=55 {
-        for vacated in [&[][..], &[0], &[1], &[2], &[0, 1], &[0, 2], &[1, 2], &[0, 1, 2]] {
-            let (filled, movable) = default_filled(&conf, n, vacated);
-            for p in plan_all(&conf, &filled, &movable) {
-                assert_eq!(p.refused, 0, "{n} nations, tenants libérés {vacated:?}");
-                assert!(p.size < 36 || p.moved_down == 0, "{n} nations : surplus en régime complet");
-            }
-        }
-    }
-}
-```
+- [ ] **Step 1: Write the failing tests** : voir `stage_plan.rs` (nombres réels d'un monde plein, chaque place de tenant libérée, 40 et 8 nations, 6 000 plans tirés au hasard, liste trop pleine refusée).
 
 - [ ] **Step 2: Run** `cargo test -p ofm-rules stage_plan` → échec.
 - [ ] **Step 3: Implement** `stage_plan.rs`.

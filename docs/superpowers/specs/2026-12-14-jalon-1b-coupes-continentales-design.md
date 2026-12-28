@@ -228,9 +228,11 @@ d'élite ou sa coupe après l'ouverture continentale.
 4. Une **place de performance** ajoute une place de championnat en phase de ligue de C1 (le 5e
    d'une grande nation).
 5. Une **place de tenant inutilisée** (le tenant s'est qualifié en C1 par son championnat) est
-   libérée dans sa compétition et comblée par rééquilibrage (§5.7) : le meilleur club au
-   coefficient de la voie des champions monte pour le tenant de C1, le meilleur de la voie de la
-   ligue pour celui de C2.
+   libérée et comblée par rééquilibrage (§5.7), selon la compétition gagnée : le meilleur club au
+   coefficient de la voie des champions pour le tenant de C1, le meilleur de la voie de la ligue
+   pour celui de C2, et pour celui de C3 l'**échelle des vainqueurs de coupe** : chaque nation
+   classée après les places directes de coupe lit la ligne de coupe du rang juste au-dessus (la
+   8e nation prend la place directe, la 34e passe de C3 en C2).
 6. Un **tenant qui entre par son titre** perd sa place nationale moins bonne, et personne n'en
    hérite. Exemple réel : en 2021, le vainqueur de C2 avait fini 7e de son championnat ; il est
    entré en C1 et sa nation n'a eu aucun club en C3.
@@ -245,14 +247,15 @@ Les compétitions se planifient à l'ouverture, dans l'ordre C1, C2, C3 : le nom
 C1 envoie à chaque tour de C2 et de C3 découle du plan de C1.
 
 Le plan compte, pour chaque tour et chaque voie (champions, ligue ou principale), combien de
-clubs jouent et combien montent sans jouer. Il part du bas : à chaque tour, tous les clubs
-présents jouent, et un nombre impair laisse le mieux classé monter sans jouer. Quand les comptes
-ne tombent pas juste, il se rééquilibre **comme l'instance réelle** :
+clubs jouent et combien montent sans jouer. La **référence** est la liste d'accès d'un monde plein
+(annexe B). Quand il manque des clubs, le plan se rééquilibre **comme l'instance réelle** :
 
-- s'il manque des clubs en phase de ligue (rangs vides, place de tenant libérée), des matchs du
-  tour le plus haut deviennent des **exemptions** : ses mieux classés au coefficient montent sans
-  jouer (« le meilleur club monte »), en commençant par la voie des champions, puis le tour
-  au-dessous si cela ne suffit pas ;
+- les tours gardent leur nombre de matchs de référence en partant du haut ; à chaque tour, les
+  mieux classés au coefficient montent sans jouer pour combler le tour du dessus, et c'est le
+  **tour le plus bas de la voie qui rétrécit**. Exemple réel (2024-25, tenant de C1 déjà qualifié) :
+  un champion du barrage monte en phase de ligue, un champion de Q2 en barrage, deux champions de
+  Q1 en Q2 ; seul Q1 perd un match ;
+- un tour d'une compétition inférieure qui reçoit moins de repêchés se comble de la même façon ;
 - s'il y a trop de clubs (seulement dans un petit monde, quand la phase de ligue rétrécit), les
   entrants directs les moins bien classés descendent au dernier tour de la voie principale.
 
@@ -437,7 +440,7 @@ Tests attendus, en plus du critère :
 
 - unitaires : attribution des places (vainqueur de coupe déjà qualifié, tenant qualifié par son
   championnat, place de performance, cascade de places) ; plan des tours avec rangs vides
-  (exemptions, nombre impair, descente des entrants directs dans un petit monde) ; tirage de la phase de ligue (contraintes
+  (exemptions, tour du bas qui rétrécit, descente des entrants directs dans un petit monde) ; tirage de la phase de ligue (contraintes
   vérifiées sur de nombreuses graines, aboutit toujours) ; journées (une fois par journée, pas
   trois matchs de suite au même endroit, villes) ; critères de classement ; tableau final (paires,
   moitiés, retour chez le mieux placé) ; barèmes de coefficient sur des cas calculés à la main ;

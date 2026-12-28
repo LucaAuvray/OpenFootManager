@@ -44,10 +44,12 @@ place = 4
 competition = "c1"
 stage = "league"
 titleholder = "c1"
+rebalance = "champions"
 [[access]]
 competition = "c1"
 stage = "league"
 titleholder = "c2"
+rebalance = "main"
 [[access]]
 competition = "c1"
 stage = "league"
@@ -104,6 +106,7 @@ place = 4
 competition = "c2"
 stage = "league"
 titleholder = "c3"
+rebalance = "cup"
 [[access]]
 competition = "c2"
 stage = "league"

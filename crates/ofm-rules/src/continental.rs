@@ -2,7 +2,7 @@
 //! invented history), each competition (rounds, paths, dates, bonuses) and their dates.
 
 use crate::rules::{Criterion, Defaults, RulesError, ensure, in_file, parse};
-use crate::{DateRule, Interval};
+use crate::{DateRule, Interval, check_plans};
 use ofm_core::{Date, Weekday};
 use serde::{Deserialize, Serialize};
 
@@ -143,6 +143,18 @@ impl ContinentalCompetition {
     }
 }
 
+/// Who moves up when a titleholder does not need its berth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rebalance {
+    /// The best club of the champions path.
+    Champions,
+    /// The best club of the main path.
+    Main,
+    /// Every cup winner whose nation ranks below the direct cup places, by one rank.
+    Cup,
+}
+
 /// Losers of a round of another competition.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -174,6 +186,9 @@ pub struct AccessLine {
     /// The holder of this competition.
     #[serde(default)]
     pub titleholder: Option<String>,
+    /// With `titleholder`: who takes the berth when the holder does not need it.
+    #[serde(default)]
+    pub rebalance: Option<Rebalance>,
     /// Places given to the nations with the best coefficient of the last season.
     #[serde(default)]
     pub performance: Option<u8>,
@@ -272,6 +287,9 @@ impl Confederation {
             self.check_line(&format!("access[{i}]"), line)
                 .map_err(in_file(CONF))?;
         }
+        check_plans(self)
+            .or_else(|p| ensure(false, "access", p))
+            .map_err(in_file(CONF))?;
         check_continental(self, defaults, FIRST_CHECKED_YEAR, CHECKED_SEASONS).map_err(|p| {
             RulesError {
                 file: "continental/".into(),
@@ -306,6 +324,11 @@ impl Confederation {
                 format!("[{a}, {b}] : rangs de 1 à {}, croissants", self.ranks),
             )?;
         }
+        ensure(
+            line.titleholder.is_some() == line.rebalance.is_some(),
+            &format!("{key}.rebalance"),
+            "rebalance accompagne titleholder, et lui seul",
+        )?;
         ensure(line.place != Some(0), &format!("{key}.place"), "position 0")?;
         ensure(
             line.performance != Some(0),
