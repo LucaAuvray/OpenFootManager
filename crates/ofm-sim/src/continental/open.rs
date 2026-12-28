@@ -13,6 +13,7 @@ use ofm_world::{
     Qualification, Season, SeasonId, StadiumId, TeamId, World,
 };
 
+use super::coefficient::close;
 use super::{club_coefficient, confederation, nation_ranking, nation_season_value, winner};
 use crate::knockout::{add_match, competition};
 use crate::{Due, Simulation};
@@ -20,8 +21,14 @@ use crate::{Due, Simulation};
 /// The final is played in one of this many biggest stadiums.
 const FINAL_VENUES: usize = 10;
 
-/// Opens the continental season starting in `year` and schedules the next opening.
+/// Closes the continental season before, opens the one starting in `year` and schedules the next
+/// opening.
 pub(crate) fn open(sim: &mut Simulation, year: i32) {
+    if let Some(&last) = sim.world.continental_seasons().last()
+        && !sim.world.seasons[last.index()].closed
+    {
+        close(&mut sim.world, last);
+    }
     let conf = confederation(&sim.world).clone();
     let holders = titleholders(&sim.world);
     let (berths, vacated) = qualified(&sim.world, &conf, year, &holders);

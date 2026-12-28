@@ -18,7 +18,8 @@ use ofm_world::generate::clubs_per_nation;
 use ofm_world::{ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId, World, generate};
 
 pub use continental::{
-    club_coefficient, league_phase_ranking, nation_coefficient, nation_ranking, nation_season_value,
+    SeasonPoints, club_coefficient, league_phase_ranking, nation_coefficient, nation_ranking,
+    nation_season_value, season_points,
 };
 pub use league::league_ranking;
 pub use plan::{check_feasibility, national_continental_weeks};

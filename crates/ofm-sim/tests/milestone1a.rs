@@ -18,7 +18,7 @@ use ofm_world::{
 // Windows. Si un changement voulu du générateur, de la simulation, du format ou des données (les
 // règles de `data/`, dont balance.toml, sont sauvegardées dans le monde) la modifie, la mettre à
 // jour dans le même commit, comme `DEMO_FINGERPRINT` (ofm-world/tests/milestone0.rs).
-const DEMO_SEASON_FINGERPRINT: u32 = 788_448_531;
+const DEMO_SEASON_FINGERPRINT: u32 = 428_912_548;
 
 const MB: u64 = 1024 * 1024;
 
