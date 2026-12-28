@@ -17,7 +17,9 @@ use ofm_rules::{RuleSet, RulesError, Stage, check_continental};
 use ofm_world::generate::clubs_per_nation;
 use ofm_world::{ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId, World, generate};
 
-pub use continental::{club_coefficient, nation_coefficient, nation_ranking, nation_season_value};
+pub use continental::{
+    club_coefficient, league_phase_ranking, nation_coefficient, nation_ranking, nation_season_value,
+};
 pub use league::league_ranking;
 pub use plan::{check_feasibility, national_continental_weeks};
 use result::play_fixture;
@@ -323,6 +325,16 @@ pub(crate) mod test_support {
             };
             let mut sim = new_game(&params, rules(), 42).unwrap();
             sim.advance_until(Date::from_ymd(2026, 8, 28).unwrap());
+            sim.into_world()
+        });
+        Simulation::new(WORLD.clone())
+    }
+
+    /// The same world once the three league phases are over.
+    pub fn forty_ranked() -> Simulation {
+        static WORLD: std::sync::LazyLock<World> = std::sync::LazyLock::new(|| {
+            let mut sim = forty_qualified();
+            sim.advance_until(Date::from_ymd(2027, 1, 29).unwrap());
             sim.into_world()
         });
         Simulation::new(WORLD.clone())

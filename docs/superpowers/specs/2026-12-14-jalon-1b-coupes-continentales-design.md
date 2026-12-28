@@ -299,7 +299,8 @@ de la compétition inférieure que la liste d'accès désigne, ou sort.
 
 **Journées** : 8 (6 en C3). Chaque club joue une fois par journée. Un club ne joue pas trois fois
 de suite à domicile ou à l'extérieur, et joue une fois de chaque côté sur les deux premières et
-les deux dernières journées. Deux clubs d'une même ville ne reçoivent pas le même soir.
+les deux dernières journées. Le tirage ne fait pas recevoir le même soir deux clubs d'une même
+ville ; un match déplacé ensuite pour le repos peut l'enfreindre.
 Jours réels : en C1, la 1re journée s'étale du mardi au jeudi, les suivantes sur le mardi et le
 mercredi, et la dernière se joue tout entière le mercredi ; en C2, la 1re journée se joue le
 mercredi et le jeudi, les suivantes le jeudi ; la C3 joue le jeudi.

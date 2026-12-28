@@ -6,7 +6,7 @@ use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{LpTeam, Path, RoundSlot, Stage, Via, assign_days, draw_seeded_ties, leg_days};
 use ofm_world::{EditionId, Entry, FixtureId, Outcome, Qualification, Reason, TeamId};
 
-use super::{alive, club_coefficient, confederation, path_at, rules_of, year_of};
+use super::{alive, club_coefficient, confederation, path_at, rules_of, shuffle, year_of};
 use crate::Simulation;
 use crate::knockout::{other, tie_winner, ties};
 
@@ -41,9 +41,7 @@ pub(crate) fn draw(sim: &mut Simulation, edition: EditionId, stage: Stage) {
         let (seeded, unseeded) = playing.split_at(count.ties as usize);
         pairs.extend(draw_seeded_ties(seeded, unseeded, &mut rng));
     }
-    for i in (1..pairs.len()).rev() {
-        pairs.swap(i, rng.below(i as u32 + 1) as usize);
-    }
+    shuffle(&mut pairs, &mut rng);
     for (a, b) in &mut pairs {
         if rng.below(2) == 0 {
             std::mem::swap(a, b); // who hosts the first leg
@@ -139,24 +137,15 @@ mod tests {
     use ofm_core::Date;
     use ofm_rules::{Stage, Via, leg_days};
     use ofm_world::{
-        CompetitionKind, EditionId, Fixture, GenParams, Reason, TeamId, World, WorldSize,
-        from_bytes, to_bytes,
+        EditionId, Fixture, GenParams, Reason, TeamId, World, WorldSize, from_bytes, to_bytes,
     };
 
-    use crate::knockout::competition;
+    use crate::continental::competitions;
     use crate::test_support::{forty_qualified, rules};
     use crate::{Simulation, new_game};
 
     fn d(y: i32, m: u8, day: u8) -> Date {
         Date::from_ymd(y, m, day).unwrap()
-    }
-
-    /// Editions of the competitions of the season being played, by tier.
-    fn editions(w: &World) -> Vec<EditionId> {
-        let season = *w.continental_seasons().last().unwrap();
-        (w.editions_of_season(season).iter().copied())
-            .filter(|&e| competition(w, e).kind == CompetitionKind::Continental)
-            .collect()
     }
 
     fn matches(w: &World, e: EditionId, stage: Stage) -> Vec<&Fixture> {
@@ -170,7 +159,7 @@ mod tests {
     fn qualifying_rounds_follow_the_plan() {
         let sim = forty_qualified();
         let w = sim.world();
-        let editions = editions(w);
+        let editions = competitions(w);
         assert_eq!(editions.len(), 3);
         let conf = w.rules.continental.as_ref().unwrap();
         for (&e, c) in editions.iter().zip(&conf.competitions) {
@@ -206,7 +195,7 @@ mod tests {
     fn losers_drop_where_the_access_list_says() {
         let sim = forty_qualified();
         let w = sim.world();
-        let editions = editions(w);
+        let editions = competitions(w);
         let mut dropped = 0;
         for &e in &editions {
             for &entry in w.entries_of(e) {
@@ -236,7 +225,7 @@ mod tests {
         let sim = forty_qualified();
         let w = sim.world();
         let mut alive: BTreeMap<TeamId, usize> = BTreeMap::new();
-        for e in editions(w) {
+        for e in competitions(w) {
             let out: BTreeSet<TeamId> = (w.outcomes_of(e).iter())
                 .map(|o| w.outcomes[o.index()].team)
                 .collect();
@@ -253,7 +242,7 @@ mod tests {
         let mut sim = new_game(&GenParams::preset(WorldSize::Standard), rules(), 42).unwrap();
         sim.advance_until(d(2026, 8, 28));
         let w = sim.world();
-        let editions = editions(w);
+        let editions = competitions(w);
         assert_eq!(editions.len(), 2); // no third competition
         assert!(!w.outcomes_of(editions[1]).is_empty());
         let alive = |e| w.entries_of(e).len() - w.outcomes_of(e).len();

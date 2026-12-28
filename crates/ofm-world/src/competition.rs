@@ -138,9 +138,12 @@ impl World {
         self.clubs[self.teams[team.index()].club.index()].stadium
     }
 
+    pub fn city_of_team(&self, team: TeamId) -> CityId {
+        self.clubs[self.teams[team.index()].club.index()].city
+    }
+
     pub fn nation_of_team(&self, team: TeamId) -> NationId {
-        let club = &self.clubs[self.teams[team.index()].club.index()];
-        self.cities[club.city.index()].nation
+        self.cities[self.city_of_team(team).index()].nation
     }
 
     /// Opens the season of `nation` starting in `year`: one edition per competition, in the order

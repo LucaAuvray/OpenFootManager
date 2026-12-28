@@ -373,6 +373,20 @@ pub(crate) fn add_match(
     (home, away): (TeamId, TeamId),
     venue: StadiumId,
 ) {
+    let f = create_match(sim, edition, (round, leg), date, (home, away), venue);
+    ensure_rest(sim, &[f]);
+}
+
+/// Creates a match and puts it on the agenda; its rest is up to the caller, once every match of
+/// the round exists.
+pub(crate) fn create_match(
+    sim: &mut Simulation,
+    edition: EditionId,
+    (round, leg): (u8, u8),
+    date: Date,
+    (home, away): (TeamId, TeamId),
+    venue: StadiumId,
+) -> FixtureId {
     let f = sim.world.add_fixture(Fixture {
         edition,
         round,
@@ -385,7 +399,7 @@ pub(crate) fn add_match(
         moved_from: None,
     });
     sim.agenda.push(date, Due::Fixture(f));
-    ensure_rest(sim, &[f]);
+    f
 }
 
 fn pair(f: &Fixture) -> (TeamId, TeamId) {
