@@ -15,12 +15,12 @@ use crate::names::Names;
 use crate::world::{IntegrityError, World};
 
 pub const MAGIC: [u8; 8] = *b"OFMSAVE\0";
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 /// Largest uncompressed section accepted on load: a forged size never triggers a huge allocation.
 pub const MAX_SECTION_BYTES: usize = 1 << 30;
-/// Largest uncompressed `RULE` section: a rule set is a tree of `Vec` and `String`, whose memory
-/// cost per row is not bounded by the table budget, so its size is capped instead.
-const MAX_RULE_BYTES: usize = 1 << 20;
+/// Largest uncompressed `RULE` or `CEDT` section: they hold `Vec` and `String` inside their rows,
+/// whose memory cost is not bounded by the table budget, so their size is capped instead.
+const MAX_NESTED_BYTES: usize = 1 << 20;
 /// Largest world accepted on load, counted as table rows times their in-memory size before
 /// decoding: the SPEC memory target for a full world (< 3 Go). Name text is bounded by the
 /// section limit instead.
@@ -30,9 +30,10 @@ const NAME_LOOKUP_BYTES: usize = 2 * size_of::<(String, NameId)>();
 
 const HEADER_BYTES: usize = 16;
 const SECTION_HEADER_BYTES: usize = 12;
-const TAGS: [[u8; 4]; 16] = [
+const TAGS: [[u8; 4]; 20] = [
     *b"META", *b"NAME", *b"NATN", *b"CITY", *b"STAD", *b"CLUB", *b"TEAM", *b"COMP", *b"PERS",
-    *b"CONT", *b"RULE", *b"SEAS", *b"EDIT", *b"ENTR", *b"FIXT", *b"OUTC",
+    *b"CONT", *b"RULE", *b"SEAS", *b"EDIT", *b"ENTR", *b"FIXT", *b"OUTC", *b"QUAL", *b"CEDT",
+    *b"NCOE", *b"CCOE",
 ];
 
 #[derive(Debug)]
@@ -125,6 +126,10 @@ pub(crate) fn encode_sections(world: &World) -> Vec<([u8; 4], Vec<u8>)> {
         encode(&world.entries),
         encode(&world.fixtures),
         encode(&world.outcomes),
+        encode(&world.qualifications),
+        encode(&world.continental_editions),
+        encode(&world.nation_coefficients),
+        encode(&world.club_coefficients),
     ];
     TAGS.into_iter().zip(stored).collect()
 }
@@ -248,12 +253,16 @@ pub fn from_bytes(bytes: &[u8]) -> Result<World, SaveError> {
             7 => w.competitions = decode_table(section, stored, 0, b)?,
             8 => w.persons = decode_table(section, stored, 0, b)?,
             9 => w.contracts = decode_table(section, stored, 0, b)?,
-            10 => w.rules = decode(section, stored, MAX_RULE_BYTES)?,
+            10 => w.rules = decode(section, stored, MAX_NESTED_BYTES)?,
             11 => w.seasons = decode_table(section, stored, 0, b)?,
             12 => w.editions = decode_table(section, stored, 0, b)?,
             13 => w.entries = decode_table(section, stored, 0, b)?,
             14 => w.fixtures = decode_table(section, stored, 0, b)?,
-            _ => w.outcomes = decode_table(section, stored, 0, b)?,
+            15 => w.outcomes = decode_table(section, stored, 0, b)?,
+            16 => w.qualifications = decode_table(section, stored, 0, b)?,
+            17 => w.continental_editions = decode(section, stored, MAX_NESTED_BYTES)?,
+            18 => w.nation_coefficients = decode_table(section, stored, 0, b)?,
+            _ => w.club_coefficients = decode_table(section, stored, 0, b)?,
         }
     }
     if let Some(k) = seen.iter().position(|s| !s) {
@@ -426,7 +435,7 @@ mod tests {
     fn shipped_rules_stay_far_under_the_rule_cap() {
         let raw = postcard::to_allocvec(&crate::world::test_rules()).unwrap();
         assert!(raw.len() < 64 << 10, "{} octets", raw.len());
-        const { assert!(64 << 10 < MAX_RULE_BYTES) };
+        const { assert!(64 << 10 < MAX_NESTED_BYTES) };
     }
 
     #[test]
@@ -453,7 +462,7 @@ mod tests {
         });
         w.rebuild_indexes();
         let s = w.add_season(Season {
-            nation: NationId(0),
+            nation: Some(NationId(0)),
             start: d(7, 1),
             end: Date::from_ymd(2027, 6, 30).unwrap(),
             closed: false,
@@ -486,6 +495,7 @@ mod tests {
                 extra: Some((1, 0)),
                 penalties: Some((4, 3)),
             }),
+            moved_from: None,
         });
         w.add_outcome(Outcome {
             team: TeamId(0),

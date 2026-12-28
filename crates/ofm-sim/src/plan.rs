@@ -26,7 +26,7 @@ pub fn national_continental_weeks(rules: &RuleSet, start: Date, end: Date) -> Ve
 /// The dates division `tier` (0 = top) of a season keeps free of league rounds.
 pub(crate) fn specials(world: &World, season: SeasonId, tier: usize) -> Vec<Date> {
     let s = &world.seasons[season.index()];
-    let nation = &world.nations[s.nation.index()];
+    let nation = &world.nations[world.season_nation(season).index()];
     let dates = season_dates(
         &world.rules.calendars[usize::from(nation.calendar)],
         s.start.ymd().0,
@@ -106,7 +106,7 @@ fn league_rounds(teams: usize, legs: u8) -> usize {
 pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
     let w = &sim.world;
     let s = &w.seasons[season.index()];
-    let nation = &w.nations[s.nation.index()];
+    let nation = &w.nations[w.season_nation(season).index()];
     let (profile, calendar) = (usize::from(nation.profile), usize::from(nation.calendar));
     let year = s.start.ymd().0;
     let legs = w.rules.profiles[profile].legs();
@@ -153,6 +153,7 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
                     away,
                     venue: sim.world.home_stadium(home),
                     score: None,
+                    moved_from: None,
                 });
                 sim.agenda.push(date, Due::Fixture(f));
             }
@@ -353,12 +354,12 @@ mod tests {
             );
         }
         for f in &w.fixtures {
-            let season = &w.seasons[w.editions[f.edition.index()].season.index()];
-            let nation = &w.nations[season.nation.index()];
+            let season = w.editions[f.edition.index()].season;
+            let nation = &w.nations[w.season_nation(season).index()];
             let blocked = blocked_ranges(
                 &w.rules.calendars[nation.calendar as usize],
                 &w.rules.defaults,
-                season.start.ymd().0,
+                w.seasons[season.index()].start.ymd().0,
             );
             assert!(
                 !blocked.iter().any(|&(a, b)| a <= f.date && f.date <= b),

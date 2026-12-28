@@ -120,6 +120,7 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
             name_style: style,
             profile: u16::try_from(profile).expect("at most 65 536 profiles"),
             calendar: u16::try_from(calendar).expect("at most 65 536 calendars"),
+            strength: u8::try_from(n + 1).unwrap_or(u8::MAX),
         });
 
         let first_city = w.cities.len();
@@ -215,7 +216,7 @@ fn add_competitions(w: &mut World, nation: NationId, name: &str, profile: usize,
     let mut add = |label: String, kind, tier: usize| {
         w.competitions.push(Competition {
             name: w.names.intern(&label),
-            nation,
+            nation: Some(nation),
             kind,
             tier: u8::try_from(tier).expect("at most 255 tiers per nation"),
         });

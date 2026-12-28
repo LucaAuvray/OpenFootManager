@@ -41,7 +41,7 @@ pub(crate) fn invent_previous_season(
         competition(CompetitionKind::Cup),
     );
     let season = w.add_season(Season {
-        nation,
+        nation: Some(nation),
         start,
         end,
         closed: true,

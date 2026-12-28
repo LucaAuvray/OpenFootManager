@@ -15,7 +15,10 @@ impl World {
 
     pub fn add_season(&mut self, s: Season) -> SeasonId {
         let id = SeasonId::from_index(self.seasons.len());
-        self.index.seasons_by_nation[s.nation.index()].push(id);
+        match s.nation {
+            Some(nation) => self.index.seasons_by_nation[nation.index()].push(id),
+            None => self.index.continental_seasons.push(id),
+        }
         self.index.editions_by_season.push(Vec::new());
         self.seasons.push(s);
         id
@@ -43,6 +46,8 @@ impl World {
     pub fn add_fixture(&mut self, f: Fixture) -> FixtureId {
         let id = FixtureId::from_index(self.fixtures.len());
         self.index.fixtures_by_edition[f.edition.index()].push(id);
+        self.index.fixtures_by_team[f.home.index()].push(id);
+        self.index.fixtures_by_team[f.away.index()].push(id);
         self.fixtures.push(f);
         id
     }
@@ -56,6 +61,13 @@ impl World {
 
     pub fn competitions_of(&self, nation: NationId) -> &[CompetitionId] {
         self.index.competitions_by_nation.get(nation.index())
+    }
+
+    /// Nation of a national season. Panics on a continental one.
+    pub fn season_nation(&self, season: SeasonId) -> NationId {
+        self.seasons[season.index()]
+            .nation
+            .expect("a national season")
     }
 
     pub fn seasons_of(&self, nation: NationId) -> &[SeasonId] {
@@ -156,7 +168,7 @@ impl World {
             supercup_teams(&league, &cup, profile.supercup.format)
         });
         let season = self.add_season(Season {
-            nation,
+            nation: Some(nation),
             start,
             end,
             closed: false,
@@ -295,7 +307,7 @@ mod tests {
 
     fn season(w: &mut World, start: Date, end: Date) -> SeasonId {
         w.add_season(Season {
-            nation: NationId(0),
+            nation: Some(NationId(0)),
             start,
             end,
             closed: false,
@@ -415,6 +427,7 @@ mod tests {
                 away: TeamId(0),
                 venue: StadiumId(0),
                 score,
+                moved_from: None,
             });
         };
         let played = Some(Score {
@@ -473,6 +486,7 @@ mod tests {
             away: TeamId(1),
             venue: StadiumId(0),
             score: None,
+            moved_from: None,
         });
         assert_eq!(
             w.validate().unwrap_err().problem,
@@ -486,7 +500,7 @@ mod tests {
         let s = season(&mut w, d(2026, 7, 1), d(2027, 6, 30));
         w.nations.push(w.nations[0].clone());
         w.competitions.push(Competition {
-            nation: NationId(1),
+            nation: Some(NationId(1)),
             ..w.competitions[0].clone()
         });
         w.rebuild_indexes();

@@ -68,7 +68,7 @@ pub(crate) fn close_season(sim: &mut Simulation, season: SeasonId) {
     }
     let tiers = next_tiers(w, season);
     let s = &w.seasons[season.index()];
-    let (nation, year) = (s.nation, s.start.ymd().0);
+    let (nation, year) = (w.season_nation(season), s.start.ymd().0);
     let next = sim
         .world
         .open_season(nation, year + 1, &tiers, Some(season));

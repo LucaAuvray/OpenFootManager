@@ -12,6 +12,8 @@ pub struct Nation {
     pub profile: u16,
     /// Index into the calendars of `World::rules`.
     pub calendar: u16,
+    /// 1 for the strongest nation of the world.
+    pub strength: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,12 +59,26 @@ pub enum CompetitionKind {
     Supercup,
     Playoff,
     Decider,
+    /// A league phase between qualifying rounds and a bracket, for clubs of every nation.
+    Continental,
+    /// One match between the winners of the first two continental competitions.
+    ContinentalSupercup,
+}
+
+impl CompetitionKind {
+    pub fn is_continental(self) -> bool {
+        matches!(
+            self,
+            CompetitionKind::Continental | CompetitionKind::ContinentalSupercup
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Competition {
     pub name: NameId,
-    pub nation: NationId,
+    /// `None` for a continental competition.
+    pub nation: Option<NationId>,
     pub kind: CompetitionKind,
     /// Division (1 = top) for a league, top division involved for a play-off, 0 otherwise.
     pub tier: u8,
@@ -71,7 +87,8 @@ pub struct Competition {
 /// One national season; rows are kept forever, so past seasons stay queryable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Season {
-    pub nation: NationId,
+    /// `None` for a continental season.
+    pub nation: Option<NationId>,
     pub start: Date,
     pub end: Date,
     pub closed: bool,
@@ -125,6 +142,8 @@ pub struct Fixture {
     pub venue: StadiumId,
     /// Present exactly when `date` is before `Meta::today`.
     pub score: Option<Score>,
+    /// First date of a match moved to give its teams enough rest.
+    pub moved_from: Option<Date>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

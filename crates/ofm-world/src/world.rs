@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::fmt;
 
 use ofm_core::{Date, GroupIndex};
 use ofm_rules::RuleSet;
 use serde::{Deserialize, Serialize};
 
+use crate::continental::*;
 use crate::ids::*;
 use crate::model::*;
 use crate::names::Names;
@@ -36,6 +38,10 @@ pub struct World {
     pub entries: Vec<Entry>,
     pub fixtures: Vec<Fixture>,
     pub outcomes: Vec<Outcome>,
+    pub qualifications: Vec<Qualification>,
+    pub continental_editions: Vec<ContinentalEdition>,
+    pub nation_coefficients: Vec<NationCoefficient>,
+    pub club_coefficients: Vec<ClubCoefficient>,
     pub(crate) index: Indexes,
 }
 
@@ -54,6 +60,14 @@ pub(crate) struct Indexes {
     pub(crate) entries_by_team: Vec<Vec<EntryId>>,
     pub(crate) fixtures_by_edition: Vec<Vec<FixtureId>>,
     pub(crate) outcomes_by_edition: Vec<Vec<OutcomeId>>,
+    pub(crate) fixtures_by_team: Vec<Vec<FixtureId>>,
+    pub(crate) continental_competitions: Vec<CompetitionId>,
+    pub(crate) continental_seasons: Vec<SeasonId>,
+    // Rows of the continental tables.
+    pub(crate) qualification_by_entry: BTreeMap<EntryId, usize>,
+    pub(crate) continental_by_edition: BTreeMap<EditionId, usize>,
+    pub(crate) coefficients_by_nation: Vec<Vec<usize>>,
+    pub(crate) coefficients_by_team: Vec<Vec<usize>>,
 }
 
 /// `rows` grouped by `key`, with one (possibly empty) group per key.
@@ -89,17 +103,13 @@ impl World {
             ),
             competitions_by_nation: GroupIndex::build(
                 self.nations.len(),
-                self.competitions
-                    .iter()
-                    .enumerate()
-                    .map(|(i, c)| (c.nation.index(), CompetitionId::from_index(i))),
+                (self.competitions.iter().enumerate())
+                    .filter_map(|(i, c)| Some((c.nation?.index(), CompetitionId::from_index(i)))),
             ),
             seasons_by_nation: group(
                 self.nations.len(),
-                self.seasons
-                    .iter()
-                    .enumerate()
-                    .map(|(i, s)| (s.nation.index(), SeasonId::from_index(i))),
+                (self.seasons.iter().enumerate())
+                    .filter_map(|(i, s)| Some((s.nation?.index(), SeasonId::from_index(i)))),
             ),
             editions_by_season: group(
                 self.seasons.len(),
@@ -142,6 +152,35 @@ impl World {
                     .iter()
                     .enumerate()
                     .map(|(i, o)| (o.edition.index(), OutcomeId::from_index(i))),
+            ),
+            fixtures_by_team: group(
+                self.teams.len(),
+                self.fixtures.iter().enumerate().flat_map(|(i, f)| {
+                    let id = FixtureId::from_index(i);
+                    [(f.home.index(), id), (f.away.index(), id)]
+                }),
+            ),
+            continental_competitions: (self.competitions.iter().enumerate())
+                .filter(|(_, c)| c.nation.is_none())
+                .map(|(i, _)| CompetitionId::from_index(i))
+                .collect(),
+            continental_seasons: (self.seasons.iter().enumerate())
+                .filter(|(_, s)| s.nation.is_none())
+                .map(|(i, _)| SeasonId::from_index(i))
+                .collect(),
+            qualification_by_entry: (self.qualifications.iter().enumerate())
+                .map(|(i, q)| (q.entry, i))
+                .collect(),
+            continental_by_edition: (self.continental_editions.iter().enumerate())
+                .map(|(i, c)| (c.edition, i))
+                .collect(),
+            coefficients_by_nation: group(
+                self.nations.len(),
+                (self.nation_coefficients.iter().enumerate()).map(|(i, c)| (c.nation.index(), i)),
+            ),
+            coefficients_by_team: group(
+                self.teams.len(),
+                (self.club_coefficients.iter().enumerate()).map(|(i, c)| (c.team.index(), i)),
             ),
         };
     }
@@ -195,6 +234,13 @@ impl World {
             + table(&self.entries)
             + table(&self.fixtures)
             + table(&self.outcomes)
+            + table(&self.qualifications)
+            + table(&self.continental_editions)
+            + (self.continental_editions.iter())
+                .map(|c| table(&c.stages))
+                .sum::<usize>()
+            + table(&self.nation_coefficients)
+            + table(&self.club_coefficients)
             + i.competitions_by_nation.heap_bytes()
             + groups(&i.seasons_by_nation)
             + groups(&i.editions_by_season)
@@ -203,6 +249,14 @@ impl World {
             + groups(&i.entries_by_team)
             + groups(&i.fixtures_by_edition)
             + groups(&i.outcomes_by_edition)
+            + groups(&i.fixtures_by_team)
+            + groups(&i.coefficients_by_nation)
+            + groups(&i.coefficients_by_team)
+            + table(&i.continental_competitions)
+            + table(&i.continental_seasons)
+            // a B-tree keeps its nodes at least half full
+            + 2 * size_of::<(EntryId, usize)>()
+                * (i.qualification_by_entry.len() + i.continental_by_edition.len())
             + table(&self.nations)
             + table(&self.cities)
             + table(&self.stadiums)
@@ -272,6 +326,10 @@ impl World {
             ("entries", self.entries.len()),
             ("fixtures", self.fixtures.len()),
             ("outcomes", self.outcomes.len()),
+            ("qualifications", self.qualifications.len()),
+            ("continental_editions", self.continental_editions.len()),
+            ("nation_coefficients", self.nation_coefficients.len()),
+            ("club_coefficients", self.club_coefficients.len()),
         ];
         for (table, len) in tables {
             ensure(len <= u32::MAX as usize, table, len, "table trop grande")?;
@@ -349,10 +407,27 @@ impl World {
         for (i, c) in self.competitions.iter().enumerate() {
             ensure(name(c.name), "competitions", i, "nom inconnu")?;
             ensure(
-                c.nation.index() < self.nations.len(),
+                c.nation.is_none_or(|n| n.index() < self.nations.len()),
                 "competitions",
                 i,
                 "nation inconnue",
+            )?;
+            ensure(
+                c.nation.is_none() == c.kind.is_continental(),
+                "competitions",
+                i,
+                "nation d'une compétition continentale",
+            )?;
+            let tiers = (self.rules.continental.as_ref()).map_or(0, |conf| conf.competitions.len());
+            ensure(
+                match c.kind {
+                    CompetitionKind::Continental => (1..=tiers).contains(&usize::from(c.tier)),
+                    CompetitionKind::ContinentalSupercup => tiers > 0,
+                    _ => true,
+                },
+                "competitions",
+                i,
+                "rang continental inconnu",
             )?;
         }
         for (i, p) in self.persons.iter().enumerate() {
@@ -417,7 +492,8 @@ impl World {
             )?;
             ensure(c.start <= c.end, "contracts", i, "fin avant le début")?;
         }
-        self.validate_competitions()
+        self.validate_competitions()?;
+        self.validate_continental()
     }
 
     /// Seasons, editions, entries, fixtures and outcomes. Reads no index: it runs before they exist.
@@ -426,7 +502,7 @@ impl World {
         let edition = |e: EditionId| e.index() < self.editions.len();
         for (i, s) in self.seasons.iter().enumerate() {
             ensure(
-                s.nation.index() < self.nations.len(),
+                s.nation.is_none_or(|n| n.index() < self.nations.len()),
                 "seasons",
                 i,
                 "nation inconnue",
@@ -483,6 +559,12 @@ impl World {
                 "date hors saison",
             )?;
             ensure(
+                (f.moved_from).is_none_or(|d| season.start <= d && d <= season.end),
+                "fixtures",
+                i,
+                "date d'origine hors saison",
+            )?;
+            ensure(
                 f.score.is_some() == (f.date < self.meta.today),
                 "fixtures",
                 i,
@@ -501,6 +583,79 @@ impl World {
                 "outcomes",
                 i,
                 "rencontre inconnue",
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl World {
+    /// Continental tables. Runs after `validate_competitions`: editions, entries and seasons
+    /// hold valid references.
+    fn validate_continental(&self) -> Result<(), IntegrityError> {
+        let kind =
+            |e: EditionId| self.competitions[self.editions[e.index()].competition.index()].kind;
+        let mut seen = std::collections::BTreeSet::new();
+        for (i, q) in self.qualifications.iter().enumerate() {
+            let entry = self.entries.get(q.entry.index());
+            let table = "qualifications";
+            ensure(entry.is_some(), table, i, "participation inconnue")?;
+            ensure(
+                entry.is_some_and(|e| kind(e.edition) == CompetitionKind::Continental),
+                table,
+                i,
+                "participation à une compétition nationale",
+            )?;
+            ensure(
+                seen.insert(q.entry),
+                table,
+                i,
+                "participation déjà qualifiée",
+            )?;
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (i, c) in self.continental_editions.iter().enumerate() {
+            let table = "continental_editions";
+            ensure(
+                c.edition.index() < self.editions.len(),
+                table,
+                i,
+                "édition inconnue",
+            )?;
+            ensure(
+                kind(c.edition).is_continental(),
+                table,
+                i,
+                "édition nationale",
+            )?;
+            ensure(seen.insert(c.edition), table, i, "édition déjà décrite")?;
+            ensure(
+                c.final_venue.index() < self.stadiums.len(),
+                table,
+                i,
+                "stade inconnu",
+            )?;
+            ensure(
+                c.stages.iter().all(|s| s.ties <= s.present / 2),
+                table,
+                i,
+                "plus de matchs que de clubs",
+            )?;
+        }
+        for (i, c) in self.nation_coefficients.iter().enumerate() {
+            ensure(
+                c.nation.index() < self.nations.len(),
+                "nation_coefficients",
+                i,
+                "nation inconnue",
+            )?;
+        }
+        for (i, c) in self.club_coefficients.iter().enumerate() {
+            ensure(
+                c.team.index() < self.teams.len(),
+                "club_coefficients",
+                i,
+                "équipe inconnue",
             )?;
         }
         Ok(())
@@ -551,6 +706,7 @@ pub(crate) fn tiny_world() -> World {
             name_style: 0,
             profile: 0,
             calendar: 0,
+            strength: 1,
         }],
         cities: vec![City {
             name: city,
@@ -575,7 +731,7 @@ pub(crate) fn tiny_world() -> World {
         }],
         competitions: vec![Competition {
             name: league,
-            nation: NationId(0),
+            nation: Some(NationId(0)),
             kind: CompetitionKind::League,
             tier: 1,
         }],

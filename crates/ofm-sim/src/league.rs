@@ -296,7 +296,7 @@ fn close(sim: &mut Simulation, league: EditionId) {
 
 /// The decider competition of the season's nation, and its edition of the season once created.
 fn decider_of(world: &World, season: SeasonId) -> (CompetitionId, Option<EditionId>) {
-    let nation = world.seasons[season.index()].nation;
+    let nation = world.season_nation(season);
     let competition = *(world.competitions_of(nation).iter())
         .find(|c| world.competitions[c.index()].kind == CompetitionKind::Decider)
         .expect("every nation has a decider competition");

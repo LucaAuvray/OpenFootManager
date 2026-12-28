@@ -469,7 +469,7 @@ fn movements(
     season: SeasonId,
 ) -> (BTreeMap<u8, Vec<String>>, BTreeMap<u8, Vec<String>>) {
     let (mut up, mut down) = (BTreeMap::new(), BTreeMap::new());
-    let nation = w.seasons[season.index()].nation;
+    let nation = w.season_nation(season);
     let seasons = w.seasons_of(nation);
     let Some(next) = seasons
         .iter()
@@ -640,7 +640,9 @@ fn table(path: &Path, competition: Option<&str>) -> Result<(), Box<dyn Error>> {
             .ok_or("aucun championnat dans ce monde")?,
     };
     let c = &w.competitions[competition.index()];
-    let season = current_season(&w, c.nation).ok_or("aucune saison en cours")?;
+    let season = (c.nation)
+        .and_then(|nation| current_season(&w, nation))
+        .ok_or("aucune saison en cours")?;
     let edition = w
         .edition_of(competition, season)
         .ok_or("pas de championnat cette saison")?;
@@ -1000,7 +1002,7 @@ mod tests {
     fn season_labels() {
         let d = |y, m, day| Date::from_ymd(y, m, day).unwrap();
         let mut season = Season {
-            nation: NationId(0),
+            nation: Some(NationId(0)),
             start: d(2026, 8, 1),
             end: d(2027, 5, 30),
             closed: false,

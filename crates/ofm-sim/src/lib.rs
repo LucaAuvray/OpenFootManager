@@ -65,13 +65,14 @@ pub fn new_game(params: &GenParams, rules: RuleSet, seed: u64) -> Result<Simulat
         .collect();
     for &s in &first_seasons {
         let season = &world.seasons[s.index()];
-        let nation = &world.nations[season.nation.index()];
+        let nation_id = world.season_nation(s);
+        let nation = &world.nations[nation_id.index()];
         let (profile, calendar) = (usize::from(nation.profile), usize::from(nation.calendar));
         check_feasibility(
             &rules,
             profile,
             calendar,
-            clubs[season.nation.index()],
+            clubs[nation_id.index()],
             season.start.ymd().0,
             plan::FEASIBILITY_SEASONS,
         )
@@ -214,8 +215,10 @@ impl Simulation {
         let mut days = 0;
         while left.iter().any(|&l| l > 0) {
             for s in self.advance_day().seasons_closed {
-                let l = &mut left[self.world.seasons[s.index()].nation.index()];
-                *l = l.saturating_sub(1);
+                if let Some(nation) = self.world.seasons[s.index()].nation {
+                    let l = &mut left[nation.index()];
+                    *l = l.saturating_sub(1);
+                }
             }
             days += 1;
         }
@@ -316,6 +319,7 @@ mod tests {
             away: teams[1],
             venue: w.home_stadium(teams[0]),
             score: None,
+            moved_from: None,
         });
         let mut sim = Simulation::new(w);
         assert_eq!(sim.advance_day().fixtures, 1);
@@ -356,6 +360,7 @@ mod tests {
                 away: teams[1],
                 venue,
                 score: None,
+                moved_from: None,
             })
         };
         let (early, late) = (fixture(2), fixture(10));

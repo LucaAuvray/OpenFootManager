@@ -1,4 +1,5 @@
 mod competition;
+mod continental;
 pub mod generate;
 mod ids;
 mod model;
@@ -6,6 +7,7 @@ mod names;
 mod save;
 mod world;
 
+pub use continental::{ClubCoefficient, ContinentalEdition, NationCoefficient, Qualification};
 pub use generate::{GenParams, WorldSize, generate};
 pub use ids::*;
 pub use model::*;

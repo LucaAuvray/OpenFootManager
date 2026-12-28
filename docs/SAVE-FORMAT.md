@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **2**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **4**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -46,11 +46,15 @@ sur 4 octets.
 | `PERS` | `Vec<Person>` |
 | `CONT` | `Vec<Contract>` |
 | `RULE` | `RuleSet` : le jeu de règles résolu, stocké dans la partie (pas une table) |
-| `SEAS` | `Vec<Season>` : saisons nationales |
+| `SEAS` | `Vec<Season>` : saisons nationales, et saisons continentales (sans nation) |
 | `EDIT` | `Vec<Edition>` : une compétition pendant une saison |
 | `ENTR` | `Vec<Entry>` : participations des équipes aux éditions |
 | `FIXT` | `Vec<Fixture>` : rencontres, avec leur score une fois jouées |
 | `OUTC` | `Vec<Outcome>` : bilan de chaque équipe dans une édition |
+| `QUAL` | `Vec<Qualification>` : pourquoi une équipe participe à une coupe continentale |
+| `CEDT` | `Vec<ContinentalEdition>` : stade de la finale, taille et tours d'une édition continentale |
+| `NCOE` | `Vec<NationCoefficient>` : valeur d'une saison continentale pour une nation |
+| `CCOE` | `Vec<ClubCoefficient>` : valeur d'une saison continentale pour une équipe |
 
 L'identifiant d'une ligne est son indice dans sa table.
 
@@ -69,9 +73,9 @@ dans cet ordre.
    - tag connu déjà lu → `Decode` ;
    - taille décompressée annoncée supérieure à `MAX_SECTION_BYTES` (1 Gio) → `TooLarge`, avant
      toute allocation ;
-   - pour `RULE`, taille décompressée annoncée supérieure à `MAX_RULE_BYTES` (1 Mio) → `TooLarge`,
-     avant toute allocation : le jeu de règles est un arbre de `Vec` et de `String` dont le coût en
-     mémoire ne se déduit pas d'un nombre de lignes, donc la taille seule le borne ;
+   - pour `RULE` et `CEDT`, taille décompressée annoncée supérieure à `MAX_NESTED_BYTES` (1 Mio) →
+     `TooLarge`, avant toute allocation : leurs lignes contiennent des `Vec` et des `String` dont le
+     coût en mémoire ne se déduit pas d'un nombre de lignes, donc la taille seule le borne ;
    - échec de décompression → `Decode` ;
    - pour une table, nombre de lignes annoncé × taille d'une ligne en mémoire, cumulé sur toutes les
      tables, supérieur à 3 Gio (la cible mémoire de la SPEC pour un monde complet) → `TooLarge`,
@@ -107,9 +111,14 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 4** (jalon 1b) : ajout des sections `QUAL`, `CEDT`, `NCOE` et `CCOE` après `OUTC`. La
+  nation d'une `Competition` et d'une `Season` devient facultative : absente, la ligne est
+  continentale. `Nation` gagne `strength`, `Fixture` gagne `moved_from` (première date d'un match
+  déplacé), `CompetitionKind` gagne `Continental` et `ContinentalSupercup`. `RULE` porte les règles
+  des coupes continentales (`continental`).
 - **Version 2** (jalon 1a) : ajout des sections `RULE`, `SEAS`, `EDIT`, `ENTR`, `FIXT`, `OUTC` après
   `CONT`, et des champs `profile` et `calendar` dans `Nation`. `RULE` n'est pas une table : elle est
-  bornée par sa taille décompressée (`MAX_RULE_BYTES`, 1 Mio) ; les cinq autres suivent le même
+  bornée par sa taille décompressée (`MAX_NESTED_BYTES`, 1 Mio) ; les cinq autres suivent le même
   contrôle de budget que les autres tables. Le champ `league` de `Team` est retiré : le championnat
   d'une équipe se lit dans ses participations datées (`ENTR`). `CompetitionKind` gagne `Cup`,
   `Supercup`, `Playoff` et `Decider` après `League`.
@@ -117,14 +126,18 @@ avec la première version publique.
   `chances_per_level`.
 - **Version 1** (jalon 0) : les dix premières sections.
 
-## Invariants de la version 2
+## Invariants de la version 4
 
 Contrôlés par `World::validate()` avant la reconstruction des index (donc sans les lire) :
 
 - une rencontre porte un score si et seulement si sa date est antérieure à `meta.today` (prochain
   jour à simuler) : `score.is_some() == (date < meta.today)` ;
 - une rencontre a lieu pendant la saison de son édition, entre deux équipes inscrites à cette édition ;
-- une édition relie une compétition et une saison de la même nation.
+- une édition relie une compétition et une saison de la même nation, ou toutes deux continentales ;
+- une compétition est sans nation si et seulement si elle est continentale, et son rang existe dans
+  les règles ;
+- une participation a au plus une ligne `QUAL`, et seulement dans une coupe continentale ; une
+  édition a au plus une ligne `CEDT`, et seulement si elle est continentale.
 
 L'agenda des échéances n'est pas sauvegardé : il se reconstruit au chargement, comme les index, à
 partir des tables et de `today` : rencontres non jouées, tirages de coupe en attente, fins de

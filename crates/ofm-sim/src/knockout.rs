@@ -124,7 +124,8 @@ pub(crate) fn tie_rule(world: &World, edition: EditionId, round: u8) -> Tie {
                 .boundary(profile_index(world, edition), usize::from(c.tier) - 1);
             boundary.playoff[usize::from(round) - 1].tie()
         }
-        CompetitionKind::Decider => Tie::ExtraTimeThenPenalties,
+        CompetitionKind::Decider | CompetitionKind::Continental => Tie::ExtraTimeThenPenalties,
+        CompetitionKind::ContinentalSupercup => Tie::Penalties,
         CompetitionKind::League => unreachable!("a league has no knockout tie"),
     }
 }
@@ -369,6 +370,7 @@ pub(crate) fn add_match(
         away,
         venue,
         score: None,
+        moved_from: None,
     });
     sim.agenda.push(date, Due::Fixture(f));
 }
@@ -404,7 +406,7 @@ pub(crate) fn competition(world: &World, edition: EditionId) -> &Competition {
 }
 
 pub(crate) fn profile_index(world: &World, edition: EditionId) -> usize {
-    let nation = world.seasons[season_of(world, edition).index()].nation;
+    let nation = world.season_nation(season_of(world, edition));
     usize::from(world.nations[nation.index()].profile)
 }
 
@@ -413,8 +415,9 @@ fn profile(world: &World, edition: EditionId) -> &NationProfile {
 }
 
 pub(crate) fn dates_of(world: &World, edition: EditionId) -> SeasonDates {
-    let season = &world.seasons[season_of(world, edition).index()];
-    let calendar = world.nations[season.nation.index()].calendar;
+    let id = season_of(world, edition);
+    let season = &world.seasons[id.index()];
+    let calendar = world.nations[world.season_nation(id).index()].calendar;
     season_dates(
         &world.rules.calendars[usize::from(calendar)],
         season.start.ymd().0,
@@ -422,7 +425,7 @@ pub(crate) fn dates_of(world: &World, edition: EditionId) -> SeasonDates {
 }
 
 pub(crate) fn national_stadium(world: &World, edition: EditionId) -> StadiumId {
-    world.national_stadium(world.seasons[season_of(world, edition).index()].nation)
+    world.national_stadium(world.season_nation(season_of(world, edition)))
 }
 
 #[cfg(test)]
@@ -467,6 +470,7 @@ mod tests {
                 away,
                 venue,
                 score,
+                moved_from: None,
             })
         };
         let first = leg(other, best, None);

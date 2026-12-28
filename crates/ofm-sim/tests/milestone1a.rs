@@ -18,7 +18,7 @@ use ofm_world::{
 // Windows. Si un changement voulu du générateur, de la simulation, du format ou des données (les
 // règles de `data/`, dont balance.toml, sont sauvegardées dans le monde) la modifie, la mettre à
 // jour dans le même commit, comme `DEMO_FINGERPRINT` (ofm-world/tests/milestone0.rs).
-const DEMO_SEASON_FINGERPRINT: u32 = 597_133_882;
+const DEMO_SEASON_FINGERPRINT: u32 = 1_214_929_995;
 
 const MB: u64 = 1024 * 1024;
 
@@ -83,7 +83,7 @@ fn every_team_plays_its_full_league_schedule() {
     let sim = first_season();
     let w = sim.world();
     for season in first_seasons(w) {
-        let nation = w.seasons[season.index()].nation;
+        let nation = w.season_nation(season);
         let legs =
             usize::from(w.rules.profiles[usize::from(w.nations[nation.index()].profile)].legs());
         let leagues = leagues(w, season);
@@ -161,7 +161,7 @@ fn calendar_rules_hold() {
     }
     for f in &w.fixtures {
         let season = &w.seasons[w.editions[f.edition.index()].season.index()];
-        let calendar = w.nations[season.nation.index()].calendar;
+        let calendar = w.nations[season.nation.unwrap().index()].calendar;
         let model = &w.rules.calendars[usize::from(calendar)];
         let year = season.start.ymd().0;
         let blocked = blocked_ranges(model, &w.rules.defaults, year);
@@ -194,7 +194,7 @@ fn first_season_was_already_running_for_calendar_year_nations() {
     let w = sim.world();
     let mut calendar_year = 0;
     for season in first_seasons(w) {
-        let nation = &w.nations[w.seasons[season.index()].nation.index()];
+        let nation = &w.nations[w.season_nation(season).index()];
         if w.rules.calendars[usize::from(nation.calendar)].name == "calendar-year" {
             calendar_year += 1;
             let first = (w.editions_of_season(season).iter())
@@ -217,7 +217,7 @@ fn seasons_roll_over() {
     let sim = first_season();
     let w = sim.world();
     for season in first_seasons(w) {
-        let nation = w.seasons[season.index()].nation;
+        let nation = w.season_nation(season);
         let profile = usize::from(w.nations[nation.index()].profile);
         let next = *w.seasons_of(nation).last().unwrap();
         assert!(w.seasons[season.index()].closed);
@@ -366,7 +366,7 @@ fn full_world_busiest_day_under_one_second() {
         total += took;
         days += 1;
         for s in report.seasons_closed {
-            closed[sim.world().seasons[s.index()].nation.index()] = true;
+            closed[sim.world().season_nation(s).index()] = true;
         }
     }
     eprintln!(
