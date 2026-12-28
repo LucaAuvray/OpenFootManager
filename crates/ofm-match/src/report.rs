@@ -1,8 +1,8 @@
 //! Statistics, ratings and goals of a match, read from its trace and nothing else.
 
-use ofm_rules::MatchRules;
+use ofm_rules::{ELEVEN, MatchRules};
 
-use crate::input::MAX_SQUAD;
+use crate::input::{MAX_SQUAD, MatchInput, aptitude};
 use crate::trace::{ChallengeEnd, Event, Kind, NOBODY, ShotEnd, Trace, pass, shot};
 
 /// Players of both squads: the index of a player in a trace is his index here.
@@ -130,7 +130,7 @@ pub struct Goal {
     pub score: (u8, u8),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Report {
     pub score: Score,
     /// The team that could not finish the match, which loses it.
@@ -138,10 +138,30 @@ pub struct Report {
     pub teams: [TeamLine; 2],
     pub players: [PlayerLine; PLAYERS],
     pub goals: Vec<Goal>,
+    /// Players each team missed after a sending-off or an injury, one for a whole match.
+    pub missing: [f32; 2],
     /// Half-seconds with the ball in play, and in all.
     pub in_play: u32,
     pub length: u32,
 }
+
+/// Why a team scored more than the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cause {
+    /// The better eleven.
+    Level,
+    /// Playing at home.
+    Ground,
+    /// Players missing after a red card or an injury.
+    Numbers,
+    /// Chances created beyond what the three causes above explain.
+    Play,
+    /// Goals scored beyond the odds of the chances.
+    Finishing,
+}
+
+/// Half-seconds of a match without stoppage time.
+const NINETY: f32 = 10_800.0;
 
 /// The possession under way.
 #[derive(Clone, Copy)]
@@ -161,10 +181,12 @@ impl Report {
             teams: [TeamLine::default(); 2],
             players: [PlayerLine::default(); PLAYERS],
             goals: Vec::new(),
+            missing: [0.0; 2],
             in_play: 0,
             length: 0,
         };
         report.read(trace);
+        report.count_missing(trace);
         report.rate(rules);
         report
     }
@@ -289,6 +311,52 @@ impl Report {
         }
         self.length = trace.events().last().map_or(0, |e| u32::from(e.clock));
         self.in_play = self.length.saturating_sub(dead);
+    }
+
+    fn count_missing(&mut self, trace: &Trace) {
+        let end = trace.events().last().map_or(0, |e| e.clock);
+        let mut change = |e: &Event, players: f32| {
+            self.missing[e.team()] += players * f32::from(end - e.clock) / NINETY;
+        };
+        for e in trace.events() {
+            match e.kind {
+                Kind::Leaves => change(e, 1.0),
+                Kind::Substitution(_) => change(e, -1.0),
+                _ => {}
+            }
+        }
+    }
+
+    /// What made the goal difference, the heaviest cause first, in goals for the home team.
+    pub fn causes(&self, input: &MatchInput, rules: &MatchRules) -> [(Cause, f32); 5] {
+        let r = &rules.explain;
+        let level = |t: usize| {
+            let side = &input.teams[t];
+            let sum: f32 = (side.players.iter().zip(&side.formation.slots))
+                .map(|(p, slot)| aptitude(&p.attrs, &p.positions, slot.position, rules))
+                .sum();
+            sum / side.players.len().clamp(1, ELEVEN) as f32
+        };
+        let absent =
+            |t: usize| self.missing[t] + ELEVEN.saturating_sub(input.teams[t].players.len()) as f32;
+        let scored = |t: usize| -> u16 {
+            let own = &self.players[t * MAX_SQUAD..][..MAX_SQUAD];
+            own.iter().map(|p| p.goals).sum()
+        };
+        let chances = (self.teams[0].expected as f32 - self.teams[1].expected as f32) / 1000.0;
+        let goals = f32::from(scored(0)) - f32::from(scored(1));
+        let by_level = (level(0) - level(1)) * r.level;
+        let ground = if input.neutral { 0.0 } else { r.ground };
+        let numbers = (absent(1) - absent(0)) * r.missing;
+        let mut causes = [
+            (Cause::Level, by_level),
+            (Cause::Ground, ground),
+            (Cause::Numbers, numbers),
+            (Cause::Play, chances - by_level - ground - numbers),
+            (Cause::Finishing, goals - chances),
+        ];
+        causes.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
+        causes
     }
 
     /// A team that cannot finish loses 0-3, or by the score if it is worse.

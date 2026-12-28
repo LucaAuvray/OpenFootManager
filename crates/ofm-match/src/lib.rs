@@ -6,10 +6,11 @@ mod dead;
 mod engine;
 mod input;
 mod movement;
+mod receivers;
 mod report;
 mod trace;
 
 pub use engine::Engine;
 pub use input::{MAX_SQUAD, MatchInput, PlayerInput, TeamInput, TieInput, Weather, aptitude};
-pub use report::{Goal, PLAYERS, PlayerLine, Rating, Report, Score, TeamLine};
+pub use report::{Cause, Goal, PLAYERS, PlayerLine, Rating, Report, Score, TeamLine};
 pub use trace::{ChallengeEnd, Event, Kind, NOBODY, ShotEnd, SubReason, Trace, pass, shot};

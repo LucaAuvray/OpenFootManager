@@ -127,6 +127,8 @@ settings! {
         energy_per_km: 0.0..=0.2,
         /// Extra cost of a metre run at top speed.
         sprint_cost: 0.0..=5.0,
+        /// Extra energy spent per level of pressing.
+        press_cost: 0.0..=0.4,
         /// Energy regained during half-time.
         half_time_rest: 0.0..=0.5,
     }
@@ -347,6 +349,15 @@ settings! {
         /// Share of skills lost in a position never played.
         unfamiliar_loss: 0.0..=0.9,
     }
+    /// Goals a match each cause of a result is worth, to explain it.
+    ExplainRules {
+        /// Per point of difference between the elevens.
+        level: 0.0..=3.0,
+        /// Playing at home.
+        ground: 0.0..=3.0,
+        /// Per player missing for a whole match.
+        missing: 0.0..=5.0,
+    }
     /// Points of a player's rating out of ten.
     RatingRules {
         base: 1.0..=10.0,
@@ -431,6 +442,7 @@ pub struct MatchRules {
     pub bench: BenchRules,
     pub weather: WeatherRules,
     pub rating: RatingRules,
+    pub explain: ExplainRules,
 }
 
 impl MatchRules {
@@ -461,6 +473,7 @@ impl MatchRules {
         self.injury.check("injury")?;
         self.bench.check("bench")?;
         self.rating.check("rating")?;
+        self.explain.check("explain")?;
         ensure(
             self.severities.iter().any(|s| s.weight > 0),
             "severities",

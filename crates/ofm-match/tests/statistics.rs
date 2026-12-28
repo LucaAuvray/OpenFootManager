@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Totals, fixture, mass, rules};
-use ofm_match::Engine;
+use ofm_match::{Engine, MatchInput};
 
 fn within(totals: &Totals, name: &str, value: f64, low: f64, high: f64, misses: &mut Vec<String>) {
     eprintln!("{name:>30} {value:>9.3}   [{low} ; {high}]");
@@ -102,4 +102,37 @@ fn a_match_stays_within_its_budget() {
     let each = std::iter::repeat_with(round).take(3).min().unwrap();
     eprintln!("{each:?} par match");
     assert!(each.as_millis() < 15, "{each:?}");
+}
+
+/// `[explain]` in `match.toml` says what the engine does.
+#[test]
+fn the_worth_of_each_cause_matches_the_engine() {
+    let rules = rules();
+    let lead = |home: i32, away: i32, change: fn(&mut MatchInput)| {
+        let t = mass(&rules, 1_600, |seed| {
+            let mut input = fixture(&rules, seed, home, away);
+            input.neutral = true;
+            change(&mut input);
+            input
+        });
+        let (h, a) = (t.mean("home expected"), t.mean("away expected"));
+        eprintln!("{home} contre {away} : {h:.2} - {a:.2}");
+        h - a
+    };
+    let level = lead(145, 115, |_| {}) / 3.0;
+    let ground = lead(130, 130, |i| i.neutral = false);
+
+    let missing = lead(130, 130, |i| {
+        i.teams[1].players.truncate(11);
+        i.teams[1].players.pop();
+    });
+    let r = rules.matches.explain;
+    for (name, measured, told) in [
+        ("level", level, r.level),
+        ("ground", ground, r.ground),
+        ("missing", missing, r.missing),
+    ] {
+        eprintln!("explain.{name} : {measured:.2} mesuré, {told} dans les données");
+        assert!((measured / f64::from(told) - 1.0).abs() < 0.25, "{name}");
+    }
 }

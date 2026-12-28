@@ -5,8 +5,8 @@ mod common;
 use common::{fixture, rules, team};
 use ofm_core::Rng;
 use ofm_match::{
-    ChallengeEnd, Engine, Event, Kind, MAX_SQUAD, MatchInput, NOBODY, Report, ShotEnd, TieInput,
-    Trace, Weather, shot,
+    Cause, ChallengeEnd, Engine, Event, Kind, MAX_SQUAD, MatchInput, NOBODY, Report, ShotEnd,
+    TieInput, Trace, Weather, shot,
 };
 use ofm_rules::{MatchRules, RuleSet, Tie};
 
@@ -460,4 +460,46 @@ fn events_say_what_the_ball_did() {
         22 + count(|e| matches!(e.kind, Kind::Substitution(_)))
     );
     assert_eq!(count(|e| e.kind == Kind::PeriodStart), 2);
+}
+
+#[test]
+fn the_causes_of_a_result_add_up_to_the_goal_difference() {
+    let rules = rules();
+    let mut engine = Engine::new(&rules.matches);
+    let value = |causes: &[(Cause, f32)], cause: Cause| {
+        causes
+            .iter()
+            .find(|(c, _)| *c == cause)
+            .map_or(0.0, |(_, v)| *v)
+    };
+    for seed in 0..120u64 {
+        let mut input = fixture(&rules, seed, 160, 110);
+        input.neutral = seed % 2 == 0;
+        if seed % 3 == 0 {
+            input.teams[1].players.truncate(11);
+            input.teams[1].players.pop();
+        }
+        let trace = engine.play(&input);
+        let report = Report::new(trace, &rules.matches);
+        let causes = report.causes(&input, &rules.matches);
+        let sum: f32 = causes.iter().map(|(_, v)| v).sum();
+        let scored = |t: usize| {
+            f32::from(
+                report.players[t * MAX_SQUAD..][..MAX_SQUAD]
+                    .iter()
+                    .map(|p| p.goals)
+                    .sum::<u16>(),
+            )
+        };
+        assert!((sum - (scored(0) - scored(1))).abs() < 0.01, "{causes:?}");
+        assert!(
+            causes.windows(2).all(|w| w[0].1.abs() >= w[1].1.abs()),
+            "the heaviest first"
+        );
+        assert!(value(&causes, Cause::Level) > 1.0);
+        assert_eq!(value(&causes, Cause::Ground) > 0.0, !input.neutral);
+        if seed % 3 == 0 {
+            assert!(value(&causes, Cause::Numbers) > 0.5);
+        }
+    }
 }

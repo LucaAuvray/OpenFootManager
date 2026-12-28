@@ -58,6 +58,7 @@ cruise = 0.6
 with_ball = 0.75
 energy_per_km = 0.022
 sprint_cost = 0.6
+press_cost = 0.07
 half_time_rest = 0.05
 
 [shape]
@@ -74,12 +75,12 @@ slide_defend = 0.4
 height_step = 3.0
 width_step = 0.06
 forward_step = 3.0
-roam = 2.5
-roam_step = 1.5
+roam = 3.0
+roam_step = 3.0
 run_length = 9.0
 run_odds = 0.35
 offside_margin = 0.8
-offside_error = 5.0
+offside_error = 4.0
 support_pull = 0.35
 mark_radius = 14
 tired_stretch = 4.0
@@ -92,13 +93,13 @@ press_step = 5.0
 [choice]
 value_base = 0.006
 value_advance = 0.02
-value_goal = 0.17
+value_goal = 0.158
 value_radius = 11
 noise = 0.25
 noise_step = 0.012
 caution = 2.0
 crowded = 0.7
-shot_bias = 0.9
+shot_bias = 0.97
 carry_bias = 0.95
 carry_odds = 0.3
 carry_space = 0.09
@@ -146,7 +147,7 @@ aerial_foul = 0.08
 aerial_kept = 0.45
 
 [shot]
-spread = 0.45
+spread = 0.48
 header = 0.28
 pressure = 0.35
 block = 0.45
@@ -258,3 +259,10 @@ red = 1.2
 pass = 0.04
 finishing = 0.3
 beaten = 0.04
+
+# Buts d'écart par match que vaut chaque cause, pour expliquer un résultat ; mesurés par simulation de
+# masse (`the_worth_of_each_cause_matches_the_engine`).
+[explain]
+level = 0.3
+ground = 0.23
+missing = 1.6

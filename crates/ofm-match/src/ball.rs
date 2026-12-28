@@ -375,98 +375,91 @@ impl Engine {
                 floor = offer(self, worth * rules.carry_bias, Action::Carry(aim));
             }
         }
-        for j in team * SIDE..team * SIDE + SLOTS {
-            if j == c || !self.s.on[j] {
-                continue;
+        let m = self.receivers(c, noise);
+        let base = team * SIDE;
+        // the best looking first: once the ceiling is under the bar, no other can win
+        let mut left = m.ceiling;
+        loop {
+            let mut j = 0;
+            for i in 1..SIDE {
+                if left[i] > left[j] {
+                    j = i;
+                }
             }
-            // where he will be when the ball arrives, a second from now
-            let (mx, my) = (self.s.to_x[j] - self.s.x[j], self.s.to_y[j] - self.s.y[j]);
-            let far = distance(mx, my) + 1e-3;
-            let lead = (self.s.speed[j] * 1.0).min(far) / far;
-            let aim = (self.s.x[j] + mx * lead, self.s.y[j] + my * lead);
-            let length = distance(aim.0 - from.0, aim.1 - from.1);
-            if !(4.0..=65.0).contains(&length) || (j % SIDE == 0 && length > 40.0) {
-                continue;
+            if left[j] <= floor {
+                break;
             }
-            let (ax, ay) = seen_by(team, aim.0, aim.1);
-            let gain = ((ax - x) / 25.0).clamp(-1.0, 1.5);
-            let direct = (1.0 + rules.direct_step * plan.directness * gain).max(0.1);
-            let worth = self.value(ax, ay) * direct;
-            let lost = self.value(LENGTH - ax, WIDTH - ay) * rules.caution;
-            // best the pass could look with these odds: the costly checks only lower them
-            let ceiling = |odds: f32| {
-                let worth = odds * worth - (1.0 - odds) * lost;
-                worth + worth.abs() * noise
+            left[j] = f32::MIN;
+            let (aim, lost) = ((m.aim_x[j], m.aim_y[j]), m.lost[j]);
+            let speed = self.pass_speed(m.length[j]);
+            let chance = m.odds[j] * self.lane(team, from, aim, speed).open();
+            let pass = Action::Pass {
+                to: base + j,
+                aim,
+                flags: 0,
+                odds: m.odds[j],
+                chance,
             };
-            let given = self.given(c, length, false);
-            let short = length < 42.0 && ceiling(given) > floor;
-            if !short && length <= 28.0 {
-                continue;
-            }
-            let rival = self.nearest(1 - team, aim.0, aim.1, None).1;
-            // a place with an opponent on his back is worth less
-            let worth = worth * (1.0 - rules.crowded * (1.0 - rival / 6.0).max(0.0));
-            let tamed = self.tamed(j, rival);
-            let odds = given * tamed;
-            if short && ceiling(odds) > floor {
+            floor = offer(self, chance * m.worth[j] - (1.0 - chance) * lost, pass);
+            let ahead = self.rules.pass.through_lead;
+            let (ax, ay) = seen_by(team, aim.0, aim.1);
+            if self.s.running[base + j] > 0.0
+                && m.gain[j] > 0.0
+                && ax + ahead < LENGTH - 6.0
+                && self.play.happens(vision)
+            {
+                let j = base + j;
+                let aim = seen_by(team, ax + ahead, ay);
+                let length = distance(aim.0 - from.0, aim.1 - from.1);
+                let time =
+                    distance(aim.0 - self.s.x[j], aim.1 - self.s.y[j]) / (self.s.top[j] + 0.1);
+                let (q, gap) = self.nearest(1 - team, aim.0, aim.1, None);
+                let race = shift(0.5, (gap / (self.s.top[q] + 0.1) - time) * 2.0);
+                let odds = self.given(c, length, false) * race;
                 let speed = self.pass_speed(length);
                 let chance = odds * self.lane(team, from, aim, speed).open();
+                let direct = 1.0 + rules.direct_step * plan.directness * (length / 25.0).min(1.5);
+                let worth = self.value(ax + ahead, ay) * direct.max(0.1);
                 let pass = Action::Pass {
                     to: j,
                     aim,
-                    flags: 0,
+                    flags: pass::THROUGH,
                     odds,
                     chance,
                 };
                 floor = offer(self, chance * worth - (1.0 - chance) * lost, pass);
-                let ahead = self.rules.pass.through_lead;
-                let through = (aim.0 + if team == 0 { ahead } else { -ahead }, aim.1);
-                if self.s.running[j] > 0.0
-                    && gain > 0.0
-                    && ax + ahead < LENGTH - 6.0
-                    && self.play.happens(vision)
-                {
-                    let length = distance(through.0 - from.0, through.1 - from.1);
-                    let time = distance(through.0 - self.s.x[j], through.1 - self.s.y[j])
-                        / (self.s.top[j] + 0.1);
-                    let (q, gap) = self.nearest(1 - team, through.0, through.1, None);
-                    let race = shift(0.5, (gap / (self.s.top[q] + 0.1) - time) * 2.0);
-                    let odds = self.given(c, length, false) * race;
-                    let speed = self.pass_speed(length);
-                    let chance = odds * self.lane(team, from, through, speed).open();
-                    let worth = self.value(ax + ahead, ay) * direct;
-                    let pass = Action::Pass {
-                        to: j,
-                        aim: through,
-                        flags: pass::THROUGH,
-                        odds,
-                        chance,
-                    };
-                    floor = offer(self, chance * worth - (1.0 - chance) * lost, pass);
-                }
             }
-            if length > 28.0 {
-                let contest = if rival < 4.0 {
-                    1.0 - shift(
-                        self.rules.challenge.aerial_defender,
-                        -self.gap(self.skill(j, |s| s.aerial), 10.0),
-                    )
-                } else {
-                    tamed
-                };
-                let odds = self.given(c, length, true);
-                let chance = odds * contest;
-                let bias = (rules.long_bias + rules.direct_step * plan.directness).max(0.05);
-                let pass = Action::Pass {
-                    to: j,
-                    aim,
-                    flags: pass::HIGH,
-                    odds,
-                    chance,
-                };
-                let worth = (chance * worth - (1.0 - chance) * lost * 0.6) * bias;
-                floor = offer(self, worth, pass);
+        }
+        let bias = (rules.long_bias + rules.direct_step * plan.directness).max(0.05);
+        for j in 0..SLOTS {
+            if !Engine::in_the_air(m.length[j]) {
+                continue;
             }
+            let odds = self.given(c, m.length[j], true);
+            let worth =
+                |chance: f32| (chance * m.worth[j] - (1.0 - chance) * m.lost[j] * 0.6) * bias;
+            let ceiling = worth(odds);
+            if ceiling + ceiling.abs() * noise <= floor {
+                continue;
+            }
+            let to = base + j;
+            let contest = if m.rival[j] < 4.0 {
+                1.0 - shift(
+                    self.rules.challenge.aerial_defender,
+                    -self.gap(self.skill(to, |s| s.aerial), 10.0),
+                )
+            } else {
+                m.tamed[j]
+            };
+            let chance = odds * contest;
+            let pass = Action::Pass {
+                to,
+                aim: (m.aim_x[j], m.aim_y[j]),
+                flags: pass::HIGH,
+                odds,
+                chance,
+            };
+            floor = offer(self, worth(chance), pass);
         }
         if restart {
             return best.1;

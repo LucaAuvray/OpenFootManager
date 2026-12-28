@@ -202,13 +202,31 @@ impl Engine {
                 return;
             }
         } else {
-            let forward = self.most_advanced(team);
-            // a defender or a holding midfielder must be replaced
-            if self.s.depth[p] < 0.5 && self.s.on[forward] && self.s.depth[forward] > 0.7 {
-                self.shift_player(input, forward, p);
-            }
+            self.cover(input, p);
         }
         self.after_departure(input, team);
+    }
+
+    /// Outfield place `p` is empty: the second most advanced player drops back into a defensive
+    /// one, the most advanced takes that of a lone forward.
+    pub(crate) fn cover(&mut self, input: &MatchInput, p: usize) {
+        let team = side_of(p);
+        let first = self.most_advanced(team);
+        let second = self.best_of(
+            team,
+            |engine, q| {
+                if q == first { -1.0 } else { engine.s.depth[q] }
+            },
+        );
+        if !self.s.on[first] || !self.s.on[second] || first == second {
+            return;
+        }
+        let depth = |q: usize| self.s.depth[q];
+        if depth(p) < 0.5 && depth(second) > 0.5 {
+            self.shift_player(input, second, p);
+        } else if depth(p) > 0.8 && depth(first) <= 0.8 {
+            self.shift_player(input, first, p);
+        }
     }
 
     fn after_departure(&mut self, input: &MatchInput, team: usize) {

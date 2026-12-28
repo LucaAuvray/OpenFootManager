@@ -158,6 +158,8 @@ pub(crate) struct State {
     pub form: [f32; ALL],
     pub fit: [f32; ALL],
     pub reach: [f32; ALL],
+    /// First touch, as it is now.
+    pub control: [f32; ALL],
     pub skills: [Skills; ALL],
     pub on: [bool; ALL],
     /// Index in the squads: `MAX_SQUAD * team + player`.
@@ -226,6 +228,7 @@ impl State {
             form: [0.0; ALL],
             fit: [0.0; ALL],
             reach: [0.0; ALL],
+            control: [0.0; ALL],
             skills: [Skills::default(); ALL],
             on: [false; ALL],
             who: [NOBODY; ALL],
@@ -395,6 +398,11 @@ impl Engine {
                 self.enter(input, p, slot);
             }
         }
+        for p in team * SIDE + 1..team * SIDE + SLOTS {
+            if !self.s.on[p] {
+                self.cover(input, p);
+            }
+        }
         self.adapt(input, team);
     }
 
@@ -471,6 +479,7 @@ impl Engine {
                 * 0.5
                 * r.duel.skill_weight;
         s.reach[p] = s.reach[p].max(0.2);
+        s.control[p] = skills.control * s.form[p] + s.edge[side_of(p)];
     }
 
     /// A skill as it is now: energy, position and home ground included.
@@ -635,7 +644,9 @@ impl Engine {
                 continue;
             }
             let stamina = 0.5 + self.s.skills[p].stamina / 20.0;
-            let cost = self.s.load[p] / 1000.0 * self.rules.movement.energy_per_km * effort;
+            let r = &self.rules.movement;
+            let pressing = 1.0 + r.press_cost * self.s.plan[side_of(p)].pressing;
+            let cost = self.s.load[p] / 1000.0 * r.energy_per_km * effort * pressing;
             self.s.energy[p] = (self.s.energy[p] - cost / stamina).max(0.05);
             self.s.load[p] = 0.0;
             self.refresh(p);
@@ -669,7 +680,7 @@ impl Engine {
         if lead >= 3 {
             push = push.min(-1.5);
         }
-        push += (own - theirs).clamp(-2.0, 1.0);
+        push += ((own - theirs) * 0.5).clamp(-1.0, 0.5);
         let step = |order: i8, moved: f32| (f32::from(order.clamp(-2, 2)) + moved).clamp(-3.0, 3.0);
         self.s.plan[team] = Plan {
             height: step(orders.height, push),
