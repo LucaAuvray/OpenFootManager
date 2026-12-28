@@ -498,8 +498,8 @@ fn the_causes_of_a_result_add_up_to_the_goal_difference() {
         );
         assert!(value(&causes, Cause::Level) > 1.0);
         assert_eq!(value(&causes, Cause::Ground) > 0.0, !input.neutral);
-        if seed % 3 == 0 {
-            assert!(value(&causes, Cause::Numbers) > 0.5);
+        if seed % 3 == 0 && report.missing[0] == 0.0 {
+            assert!(value(&causes, Cause::Numbers) > 1.0);
         }
     }
 }

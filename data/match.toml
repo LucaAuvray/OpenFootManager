@@ -86,14 +86,14 @@ mark_radius = 14
 tired_stretch = 4.0
 mark_pull = 0.8
 mark_danger = 0.9
-mark_step = 0.1
+mark_step = 0.2
 press_radius = 16.0
 press_step = 5.0
 
 [choice]
 value_base = 0.006
 value_advance = 0.02
-value_goal = 0.158
+value_goal = 0.166
 value_radius = 11
 noise = 0.25
 noise_step = 0.012
@@ -229,6 +229,7 @@ first_minute = 58.0
 spacing = 11.0
 gain = -0.02
 chase_minute = 62.0
+chase_push = 0.3
 
 # Ce que le temps laisse du contrôle et du jeu long, l'effort en plus, et sa fréquence par mois (%).
 [weather]
@@ -263,6 +264,6 @@ beaten = 0.04
 # Buts d'écart par match que vaut chaque cause, pour expliquer un résultat ; mesurés par simulation de
 # masse (`the_worth_of_each_cause_matches_the_engine`).
 [explain]
-level = 0.3
-ground = 0.23
+level = 0.38
+ground = 0.24
 missing = 1.6

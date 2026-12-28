@@ -336,6 +336,8 @@ settings! {
         gain: -0.5..=1.0,
         /// Goals behind or ahead count from this minute.
         chase_minute: 1.0..=90.0,
+        /// How far a team moves its orders with the score, in steps of an order.
+        chase_push: 0.0..=2.0,
     }
     DuelRules {
         /// Log-odds per point of skill between two players.

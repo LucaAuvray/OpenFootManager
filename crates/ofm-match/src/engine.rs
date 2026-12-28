@@ -680,6 +680,7 @@ impl Engine {
         if lead >= 3 {
             push = push.min(-1.5);
         }
+        push *= self.rules.bench.chase_push;
         push += ((own - theirs) * 0.5).clamp(-1.0, 0.5);
         let step = |order: i8, moved: f32| (f32::from(order.clamp(-2, 2)) + moved).clamp(-3.0, 3.0);
         self.s.plan[team] = Plan {

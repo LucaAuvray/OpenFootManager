@@ -176,7 +176,8 @@ impl Engine {
             let man = s.man[p];
             if man != NOBODY && s.on[usize::from(man)] {
                 let (mx, my) = seen_by(team, s.x[usize::from(man)], s.y[usize::from(man)]);
-                let near = distance(mx - x, my - y) < r.mark_radius;
+                let reach = r.mark_radius * (1.0 + r.mark_step * s.marking[p]);
+                let near = distance(mx - x, my - y) < reach;
                 // no one follows his man behind the last line
                 if near && mx > back - 3.0 {
                     let danger = r.mark_danger * (1.0 - mx / 50.0).max(0.0);

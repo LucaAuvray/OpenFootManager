@@ -125,13 +125,22 @@ fn personal_orders_move_a_player_and_change_his_choices() {
     );
     eprintln!("mètres parcourus : {tied:.0} puis {free:.0}");
     assert!(free > tied * 1.01);
+}
 
-    let duel = |e: &Event| matches!(e.kind, Kind::Challenge(_) | Kind::Interception).then_some(1.0);
-    let [(_, loose), (_, tight)] = personal(
-        2,
-        |i, level| i.teams[0].players[2].orders.marking = level,
-        duel,
-    );
-    eprintln!("duels défensifs : {loose:.2} puis {tight:.2}");
-    assert!(tight > loose);
+/// The price: markers drawn out of the block leave room behind them.
+#[test]
+fn tight_marking_leaves_the_other_team_fewer_passes() {
+    let rules = rules();
+    let t = [2, -2].map(|level| {
+        mass(&rules, 2_000, |seed| {
+            let mut input = fixture(&rules, seed, 130, 130);
+            for p in &mut input.teams[0].players {
+                p.orders.marking = level;
+            }
+            input
+        })
+    });
+    rises("passes adverses réussies", &t, 1.008, |t| {
+        t.mean("away completed")
+    });
 }

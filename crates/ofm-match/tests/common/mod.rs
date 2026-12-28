@@ -153,6 +153,7 @@ impl Totals {
             self.add("passes", t.passes.into());
             self.add(own("home passes", "away passes"), t.passes.into());
             self.add("completed", t.completed.into());
+            self.add(own("home completed", "away completed"), t.completed.into());
             self.add("crosses", t.crosses.into());
             self.add("corners", t.corners.into());
             self.add("throw-ins", t.throw_ins.into());
@@ -190,6 +191,10 @@ impl Totals {
             self.add(own("home tackles", "away tackles"), line.tackles.into());
             self.add("dribbles", line.dribbles.into());
             self.add("interceptions", line.interceptions.into());
+            self.add(
+                own("home interceptions", "away interceptions"),
+                line.interceptions.into(),
+            );
             self.add("recoveries", line.recoveries.into());
             self.add("clearances", line.clearances.into());
             self.add("aerials", line.aerials_won.into());
