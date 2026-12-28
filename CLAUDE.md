@@ -8,7 +8,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 1b terminé** (coupes continentales). Prochain : jalon 2 (moteur de match).
+**État : jalon 2 terminé** (moteur de match et statistiques). Prochain : jalon 3 (transferts, contrats,
+finances).
 
 ## Documents de référence (source de vérité)
 
@@ -52,30 +53,36 @@ Si le code s'écarte de la spec par choix, mettre la spec à jour dans le même 
 
 ## Architecture visée
 
-`ofm-core`, `ofm-rules`, `ofm-world`, `ofm-sim` et `ofm-cli` existent ; les autres crates sont à
-venir. Corriger ce bloc quand le code change :
+Les six crates ci-dessous existent. Corriger ce bloc quand le code change :
 
 ```
 crates/
   ofm-core/    dates, RNG par sous-système, index de groupes, agenda d'échéances
-  ofm-world/   entités et identifiants, index dérivés, relations datées, générateur, sauvegarde
+  ofm-world/   entités et identifiants, index dérivés, relations datées, générateur, sauvegarde ;
+               `matches.rs` : feuilles des matchs récents, saison des joueurs, suspensions
   ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, palmares,
                coefficients, qualification, info
-  ofm-rules/   règles en TOML (calendriers, formats, classement, équilibrage, confédération),
+  ofm-rules/   règles en TOML (calendriers, formats, classement, match, tactiques, confédération),
                algorithmes purs (places continentales, phase de ligue, tableau final, coefficients)
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
-               simulé par agenda dérivé, résultats grossiers, prolongation des contrats, coupe,
+               simulé par agenda dérivé, prolongation des contrats, coupe,
                supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
                montées, descentes et saison suivante planifiée ; `continental/` : ouverture, tours
                préliminaires, phase de ligue, phase finale, coefficients ; `rest.rs` : repos de
-               3 jours, matchs décalés ou reportés (reste : marché, finances, IA)
-  ofm-match/   à venir : moteur de match headless → trace d'événements
+               3 jours, matchs décalés ou reportés ; `selection.rs` : onze et consignes de l'IA ;
+               `matchday.rs` : matchs joués en lots parallèles, forme, blessures, cartons,
+               suspensions, statistiques, rejeu d'un match (reste : marché, finances)
+  ofm-match/   moteur de match headless (dépend de core et de rules seulement) : `Engine::play`
+               prend un `MatchInput`, rend une trace ; `Report` en tire score, statistiques,
+               notes, buts et causes du résultat
 data/          règles livrées, lues par `ofm nouveau` puis copiées dans la partie : defaults.toml
-               (points, repos minimum, pauses internationales), calendars/ (modèles de
+               (points, repos minimum, pauses internationales, remplacements, discipline), calendars/ (modèles de
                calendrier), nations/ (profils de nation : pyramide, barrages, départages, coupe,
                supercoupe), continental/ (confédération : liste d'accès, coefficients ; c1 à c3 : tours et
                dates), balance.toml (contrats et niveau des nations, calibrés par
-               calibration_targets_hold et nation_levels_are_calibrated)
+               calibration_targets_hold et nation_levels_are_calibrated), match.toml (réglages du
+               moteur, calibrés par ofm-match/tests/ et les deux tests précédents), tactics.toml
+               (formations et rôles)
 ```
 
 Flux unique : l'interface (ou la CLI, ou un client multijoueur) envoie une **intention** →

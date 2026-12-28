@@ -28,28 +28,28 @@ matchs d'un jour en lots et applique les résultats.
 
 ## Tâches
 
-- [ ] **1. Règles** (`ofm-rules/src/{match_rules,tactics}.rs`, `data/match.toml`, `data/tactics.toml`,
+- [x] **1. Règles** (`ofm-rules/src/{match_rules,tactics}.rs`, `data/match.toml`, `data/tactics.toml`,
   `defaults.toml`, profils, confédération). `MatchRules`, `Tactics { formations, roles }`,
   `Squad { bench, substitutions, windows, extra_time_substitutions }`, `Discipline { first, step,
   second_yellow, red }`. Tests : chargement, héritage, refus de chaque valeur absurde avec sa clé.
-- [ ] **2. Entrées et trace** (`ofm-match/src/{input,trace}.rs`). `MatchInput`, `Event` ≤ 16 octets,
+- [x] **2. Entrées et trace** (`ofm-match/src/{input,trace}.rs`). `MatchInput`, `Event` ≤ 16 octets,
   `Trace`. Tests : taille, empreinte.
-- [ ] **3. Moteur** (`ofm-match/src/{engine,movement,decide,duel,restart,shot,bench,shootout}.rs`).
+- [x] **3. Moteur** (`ofm-match/src/{engine,movement,decide,duel,restart,shot,bench,shootout}.rs`).
   `Engine::new()`, `Engine::play(&mut self, &MatchInput, &MatchRules) -> &Trace`. Tests :
   déterminisme, invariants de trace (score = buts tracés, 11 joueurs au plus, exclus et remplacés
   n'agissent plus, changements dans les limites), infériorité, gardien sans remplaçant, moins de
   sept, prolongation et tirs au but, zéro allocation.
-- [ ] **4. Rapport** (`ofm-match/src/{report,rating,explain}.rs`). `Report::new(&MatchInput, &Trace,
+- [x] **4. Rapport** (`ofm-match/src/{report,rating,explain}.rs`). `Report::new(&MatchInput, &Trace,
   &MatchRules)`. Tests : totaux = trace, composantes = note, buts racontés.
-- [ ] **5. Calibrage du moteur** (`ofm-match/tests/calibration.rs`) : cibles §10, effet de chaque
+- [x] **5. Calibrage du moteur** (`ofm-match/tests/calibration.rs`) : cibles §10, effet de chaque
   consigne et de chaque famille d'attributs, empreinte figée.
-- [ ] **6. Monde** (`ofm-world/src/matches.rs`, `save.rs`, `world.rs`) : tables §8, validation,
+- [x] **6. Monde** (`ofm-world/src/matches.rs`, `save.rs`, `world.rs`) : tables §8, validation,
   `FORMAT_VERSION = 5`, `docs/SAVE-FORMAT.md`. Tests : aller-retour, corruption refusée.
-- [ ] **7. Simulation** (`ofm-sim/src/{selection,matchday,referees}.rs`, `result.rs` retiré) : onze,
+- [x] **7. Simulation** (`ofm-sim/src/{selection,matchday,referees}.rs`, `result.rs` retiré) : onze,
   consignes, lots, application, suspensions, condition, blessures, `with_drawn_scores`. Tests :
   Review Focus, même monde quel que soit le nombre de fils.
-- [ ] **8. CLI** : `match`, `joueurs`, `calendrier` renvoie vers `match`. Tests de rendu.
-- [ ] **9. Calibrage du monde** : `calibration_targets_hold`, surprises de coupe, niveau des nations,
+- [x] **8. CLI** : `match`, `joueurs`, `calendrier` renvoie vers `match`. Tests de rendu.
+- [x] **9. Calibrage du monde** : `calibration_targets_hold`, surprises de coupe, niveau des nations,
   budgets ; empreintes ; durée de la CI.
-- [ ] **10. Critère de sortie** (`ofm-sim/tests/milestone2.rs`), documents (CLAUDE.md, SPEC, SYSTEMS,
+- [x] **10. Critère de sortie** (`ofm-sim/tests/milestone2.rs`), documents (CLAUDE.md, SPEC, SYSTEMS,
   SAVE-FORMAT, conception), relecture finale par un relecteur neuf, corrections.

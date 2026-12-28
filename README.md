@@ -3,8 +3,9 @@
 **Jeu de gestion de football libre, rapide et moddable, écrit en Rust.**
 *Open-source football management game written in Rust. [English summary below](#english-summary).*
 
-> 🚧 **Phase de conception.** Le dépôt contient la spécification du jeu ; il n'y a pas encore de
-> code jouable. C'est le meilleur moment pour discuter des choix de fond.
+> 🚧 **Pas encore jouable.** Le monde, les compétitions et les matchs se simulent en ligne de commande
+> (jalons 0 à 2) ; pas encore de transferts ni d'interface. C'est le meilleur moment pour discuter des
+> choix de fond.
 
 ## Pourquoi
 
@@ -90,8 +91,8 @@ aucun code, nom, visuel, donnée ou valeur numérique d'un jeu existant n'est ut
 ## English summary
 
 OpenFootManager is a free and open-source football (soccer) management game written in Rust. It is
-in the design phase: this repository holds the full game specification (in French), no playable
-code yet.
+not playable yet: worlds, competitions and matches are simulated from the command line; transfers and
+the interface are still to come. The specification is in French.
 
 Goals: a full match day simulated in under a second, a match in under 15 ms, explainable decisions
 everywhere, data-driven moddable rules, a headless deterministic engine, a 2D match view (3D

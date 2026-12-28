@@ -321,7 +321,8 @@ vérité pour les statistiques, le rendu et le replay.
 
 Statistiques d'équipe et de joueur, notes individuelles justifiées, événements, fatigue, blessures,
 cartons, et un résumé lisible. La note d'un joueur doit être décomposable (contribution offensive,
-défensive, discipline, efficacité).
+défensive, discipline, efficacité). L'écart de buts aussi : niveau des onze, terrain, joueurs en moins,
+occasions créées, réussite.
 
 ### 11.4 Déterminisme
 
@@ -339,7 +340,10 @@ optionnelle. Le jeu doit être entièrement jouable sans 3D.
 Une tactique combine : une formation (positions de base), des rôles par poste, des consignes
 collectives (hauteur, pressing, largeur, rythme, construction) et des consignes individuelles
 (marquage, liberté, tirs de loin). Les consignes doivent produire des effets mesurables et
-explicables, pas des placebo.
+explicables, pas des placebo. Aucune ne doit gagner un match à elle seule : chacune a son prix.
+
+Conception, cibles de calibrage et choix du jalon 2 :
+`docs/superpowers/specs/2026-12-28-jalon-2-moteur-de-match-design.md`.
 
 ---
 
