@@ -117,7 +117,7 @@ impl Engine {
         let plan = s.plan[team];
         let back = (bx * r.attack_follow + r.attack_base).clamp(14.0, 62.0);
         let width = WIDTH * (r.attack_width + r.width_step * plan.width);
-        let dribbler = matches!(s.ball, Ball::Held) && !s.from_restart;
+        let dribbler = matches!(s.ball, Ball::Held) && s.restart.is_none();
         let slide = (by - MIDDLE) * r.slide_attack;
         // the ball in the last third: midfielders and wingers make for the area
         let last_third = ((bx - 58.0) / 18.0).clamp(0.0, 1.0) * r.arrival;
@@ -226,7 +226,7 @@ impl Engine {
         match self.s.ball {
             Ball::Held if team == self.s.team => {}
             Ball::Held => {
-                if self.s.from_restart {
+                if self.s.restart.is_some() {
                     return;
                 }
                 let plan = self.s.plan[team];

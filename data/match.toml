@@ -73,7 +73,7 @@ defend_length = 20
 defend_width = 0.48
 slide_attack = 0.15
 slide_defend = 0.4
-height_step = 1.7
+height_step = 1.4
 width_step = 0.06
 forward_step = 3.7
 roam = 3.0
@@ -137,8 +137,9 @@ clearance = 32.0
 
 [challenge]
 range = 1.6
-rate = 0.05
-rate_step = 0.15
+rate = 0.19
+rate_step = 0.11
+forwards = 0.1
 hold_up = 2.2
 take_on = 2.0
 win = 0.6
@@ -147,11 +148,11 @@ out = 0.5
 beaten_ticks = 4.0
 aerial_defender = 0.55
 aerial_range = 3.0
-aerial_foul = 0.08
+aerial_foul = 0.055
 aerial_kept = 0.45
 
 [shot]
-spread = 0.47
+spread = 0.40
 header = 0.28
 pressure = 0.35
 block = 0.45
@@ -175,8 +176,8 @@ near = 5.0
 far = 13.0
 
 [referee]
-foul = 0.2
-foul_in_area = 0.4
+foul = 0.21
+foul_in_area = 0.3
 aggression = 0.04
 stakes = 0.05
 strictness = 0.3
@@ -195,8 +196,8 @@ goal = 55.0
 substitution = 18.0
 injury = 50.0
 card = 25.0
-added_base = 80
-added_share = 0.5
+added_base = 40
+added_share = 1.0
 
 [injury]
 challenge = 0.001
@@ -234,7 +235,7 @@ spacing = 11.0
 gain = -0.02
 half_time_gain = 0.16
 chase_minute = 62.0
-chase_push = 0.3
+chase_push = 0.5
 
 # Ce que le temps laisse du contrôle et du jeu long, l'effort en plus, et sa fréquence par mois (%).
 [weather]
@@ -271,7 +272,7 @@ beaten = 0.04
 [explain]
 level = 0.35
 ground = 0.25
-missing = 1.28
+missing = 1.2
 
 # Entre deux matchs : part de l'énergie manquante qui revient chaque jour.
 [recovery]

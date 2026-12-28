@@ -1162,6 +1162,12 @@ mod tests {
                 "side = 150 }",
                 "formations[0].slots[0]",
             ),
+            (
+                "tactics.toml",
+                "tendencies = { forward = -1, marking = 1 }",
+                "tendencies = { forward = -128, marking = 1 }",
+                "roles[1].tendencies.forward",
+            ),
             ("defaults.toml", "bench = 9", "bench = 2", "squad.bench"),
             ("defaults.toml", "step = 5", "step = 0", "discipline"),
             (

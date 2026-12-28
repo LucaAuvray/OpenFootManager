@@ -72,7 +72,8 @@ pub(crate) fn shift(base: f32, z: f32) -> f32 {
 }
 
 pub(crate) fn permille(odds: f32) -> u16 {
-    (odds.clamp(0.0, 1.0) * 1000.0) as u16
+    // what may happen never reads as impossible
+    ((odds.clamp(0.0, 1.0) * 1000.0) as u16).max(u16::from(odds > 0.0))
 }
 
 pub(crate) fn distance(dx: f32, dy: f32) -> f32 {
@@ -204,8 +205,8 @@ pub(crate) struct State {
     pub last_touch: usize,
     pub decide_at: u32,
     pub strains_at: u32,
-    /// The carrier takes a throw-in, a goal kick or a free kick: no challenge, no offside.
-    pub from_restart: bool,
+    /// How play is about to start again, the ball at the feet of the taker: nobody challenges him.
+    pub restart: Option<Kind>,
     pub pressure: f32,
     pub weather: WeatherEffect,
     pub strictness: f32,
@@ -268,7 +269,7 @@ impl State {
             last_touch: 0,
             decide_at: 0,
             strains_at: 0,
-            from_restart: false,
+            restart: None,
             pressure: 0.0,
             weather: WeatherEffect::default(),
             strictness: 0.0,

@@ -214,6 +214,18 @@ impl Totals {
             self.add("miscontrols", line.miscontrols.into());
             if line.started && i % ofm_match::MAX_SQUAD != 0 {
                 self.add("starters", 1.0);
+                let own = &input.teams[i / ofm_match::MAX_SQUAD].players[i % ofm_match::MAX_SQUAD];
+                let own = (Position::ALL.into_iter()).find(|p| own.positions[*p as usize] == 20);
+                let names = match own {
+                    Some(Position::Striker) => ("strikers", "booked strikers", "striker fouls"),
+                    Some(Position::CentreBack) => {
+                        ("centre-backs", "booked centre-backs", "centre-back fouls")
+                    }
+                    _ => ("other starters", "booked others", "other fouls"),
+                };
+                self.add(names.0, 1.0);
+                self.add(names.1, f64::from(u8::from(line.yellow)));
+                self.add(names.2, line.fouls.into());
                 self.add("starter minutes", line.minutes.into());
             }
             if line.started && line.minutes >= 90 {
@@ -233,6 +245,24 @@ impl Totals {
         let first_half = (trace.events().iter())
             .find(|e| e.kind == Kind::PeriodStart && e.value == 2)
             .map_or(0, |e| e.clock);
+        for e in trace.events() {
+            let chosen = matches!(e.kind, Kind::Substitution(r) if r != SubReason::Injury);
+            if chosen && usize::from(e.actor) % ofm_match::MAX_SQUAD >= ELEVEN {
+                self.add("substitutes taken off", 1.0);
+            }
+        }
+        // from a pass to the next one by its receiver: the flight, then the time on the ball
+        for w in trace.events().windows(2) {
+            let (given, next) = (w[0], w[1]);
+            let links = given.kind == Kind::Pass && next.kind == Kind::Pass;
+            if links && given.team() == 0 && next.actor == given.other {
+                self.add("home links", 1.0);
+                self.add(
+                    "home link seconds",
+                    f64::from(next.clock - given.clock) / 2.0,
+                );
+            }
+        }
         for e in trace.events() {
             let own = |home, away| if e.team() == 0 { home } else { away };
             let seen = |x: u8| f64::from(if e.team() == 0 { x } else { 210 - x.min(210) }) / 2.0;

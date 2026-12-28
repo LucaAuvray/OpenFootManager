@@ -117,7 +117,7 @@ impl Tactics {
             )?;
             for (field, value) in role.tendencies.all() {
                 ensure(
-                    value.abs() <= Tendencies::LIMIT,
+                    (-Tendencies::LIMIT..=Tendencies::LIMIT).contains(&value),
                     &at(&format!("tendencies.{field}")),
                     format!("{value} : entre -2 et 2"),
                 )?;

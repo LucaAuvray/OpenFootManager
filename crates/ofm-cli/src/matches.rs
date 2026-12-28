@@ -214,6 +214,7 @@ fn story_lines(w: &World, fx: &Fixture, sheet: &MatchSheet, again: &Replay) -> V
         [] => lines.push("  aucun".into()),
         ref goals => lines.extend(goals.iter().map(|g| goal_text(g, &who))),
     }
+    lines.extend(shootout_lines(again, &who));
     lines.extend([String::new(), "Faits de match".into()]);
     let mut period = 1;
     for e in again.trace.events() {
@@ -226,6 +227,24 @@ fn story_lines(w: &World, fx: &Fixture, sheet: &MatchSheet, again: &Replay) -> V
         }
     }
     lines
+}
+
+/// The shoot-out, kick by kick, with the running score; nothing without one.
+fn shootout_lines(again: &Replay, who: &impl Fn(u8) -> String) -> Vec<String> {
+    let mut scored = [0u8; 2];
+    let kicks: Vec<String> = (again.trace.events().iter())
+        .filter(|e| e.kind == Kind::ShootoutKick)
+        .map(|e| {
+            scored[Event::team_of(e.actor)] += u8::from(e.flags == 1);
+            let end = if e.flags == 1 { "marqué" } else { "manqué" };
+            format!("  {}-{}  {} : {end}", scored[0], scored[1], who(e.actor))
+        })
+        .collect();
+    if kicks.is_empty() {
+        return kicks;
+    }
+    let title = [String::new(), "Tirs au but".into()];
+    title.into_iter().chain(kicks).collect()
 }
 
 /// What made the goal difference, from the heaviest cause to the lightest.
@@ -555,6 +574,42 @@ mod tests {
                 assert!(players.iter().any(|l| l.contains(&name)), "{name}");
             }
         }
+    }
+
+    #[test]
+    fn a_shootout_is_told_kick_by_kick() {
+        let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
+        let settled = |w: &World| {
+            let mut kept = played(w);
+            kept.find(|f| {
+                (w.fixtures[f.index()].score.as_ref())
+                    .unwrap()
+                    .penalties
+                    .is_some()
+            })
+        };
+        let fixture = loop {
+            let next = sim.world().meta.today.add_days(20);
+            sim.advance_until(next);
+            if let Some(fixture) = settled(sim.world()) {
+                break fixture;
+            }
+        };
+        let w = sim.into_world();
+        let (home, away) = (w.fixtures[fixture.index()].score.as_ref())
+            .and_then(|s| s.penalties)
+            .unwrap();
+        let lines = match_lines(&w, fixture);
+        let kicks = section(&lines, "Tirs au but");
+        let scored = kicks.iter().filter(|l| l.ends_with("marqué")).count();
+        assert_eq!(scored, usize::from(home) + usize::from(away));
+        assert!(
+            kicks
+                .iter()
+                .all(|l| l.ends_with("marqué") || l.ends_with("manqué"))
+        );
+        let last = kicks.last().unwrap().trim_start();
+        assert!(last.starts_with(&format!("{home}-{away}  ")), "{last}");
     }
 
     #[test]

@@ -263,7 +263,7 @@ impl Engine {
         self.stoppage_changes(input);
         self.s.team = team;
         self.s.ball = Ball::Held;
-        self.s.from_restart = true;
+        self.s.restart = Some(Kind::KickOff);
         self.s.ball_x = LENGTH / 2.0;
         self.s.ball_y = MIDDLE;
         self.place_team(0);
@@ -277,8 +277,7 @@ impl Engine {
             }
         }
         let (taker, _) = self.nearest(team, LENGTH / 2.0, MIDDLE, Some(team * SIDE));
-        self.take(taker, LENGTH / 2.0, MIDDLE);
-        self.note(Kind::KickOff, taker, None);
+        self.take(Kind::KickOff, taker, LENGTH / 2.0, MIDDLE);
     }
 
     fn settle(&mut self, p: usize, x: f32, y: f32) {
@@ -289,14 +288,15 @@ impl Engine {
     }
 
     /// `p` has the ball for a restart.
-    fn take(&mut self, p: usize, x: f32, y: f32) {
+    fn take(&mut self, kind: Kind, p: usize, x: f32, y: f32) {
         self.settle(p, x, y);
         self.s.to_x[p] = x;
         self.s.to_y[p] = y;
         self.gain(p);
-        self.s.from_restart = true;
+        self.s.restart = Some(kind);
         self.s.pressure = 0.0;
         self.s.decide_at = self.s.clock + 1;
+        self.note(kind, p, None);
     }
 
     /// Restarts play for `team` at a place of the pitch.
@@ -313,7 +313,7 @@ impl Engine {
         self.stoppage_changes(input);
         self.s.team = team;
         self.s.ball = Ball::Held;
-        self.s.from_restart = true;
+        self.s.restart = Some(kind);
         self.s.ball_x = x;
         self.s.ball_y = y;
         // time enough to get back into place, for most
@@ -345,12 +345,15 @@ impl Engine {
             }
             _ => self.nearest(team, x, y, Some(keeper)).0,
         };
-        self.take(taker, x, y);
-        self.note(kind, taker, None);
-        if kind == Kind::Corner {
-            self.crowd_the_area(team, taker);
-            self.cross(input, taker, pass::SET_PIECE);
-        }
+        self.take(kind, taker, x, y);
+    }
+
+    /// The taker sends the corner in. The match loop calls it, not the restart: a corner may give
+    /// another, without end when the rules say so.
+    pub(crate) fn corner(&mut self, input: &MatchInput, taker: usize) {
+        self.s.restart = None;
+        self.crowd_the_area(side_of(taker), taker);
+        self.cross(input, taker, pass::SET_PIECE);
     }
 
     /// A free kick within reach of the goal: a shot, or a ball into the area. False when it is
@@ -366,17 +369,15 @@ impl Engine {
         let central = (sy - MIDDLE).abs() < 14.0;
         let direct = central && to_goal < self.rules.shot.free_kick_range;
         if direct && self.play.happens(self.rules.shot.free_kick_direct) {
-            self.take(taker, x, y);
-            self.note(Kind::FreeKick, taker, None);
-            self.s.from_restart = false;
+            self.take(Kind::FreeKick, taker, x, y);
+            self.s.restart = None;
             self.shoot(input, taker, sx, sy, shot::FREE_KICK);
             return true;
         }
         if sx > 70.0 && self.play.happens(self.rules.cross.free_kick) {
-            self.take(taker, x, y);
-            self.note(Kind::FreeKick, taker, None);
+            self.take(Kind::FreeKick, taker, x, y);
             self.crowd_the_area(self.s.team, taker);
-            self.s.from_restart = false;
+            self.s.restart = None;
             self.cross(input, taker, pass::SET_PIECE);
             return true;
         }
@@ -446,9 +447,8 @@ impl Engine {
         self.stoppage_changes(input);
         let taker = self.best_of(team, |engine, p| engine.skill(p, |s| s.penalty));
         let (x, y) = seen_by(team, LENGTH - SPOT, MIDDLE);
-        self.take(taker, x, y);
-        self.note(Kind::Penalty, taker, None);
-        self.s.from_restart = false;
+        self.take(Kind::Penalty, taker, x, y);
+        self.s.restart = None;
         self.shoot(input, taker, LENGTH - SPOT, MIDDLE, shot::PENALTY);
     }
 

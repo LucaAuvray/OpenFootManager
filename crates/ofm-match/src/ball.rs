@@ -70,7 +70,7 @@ impl Engine {
         s.last_touch = p;
         s.ball_x = s.x[p].clamp(0.0, LENGTH);
         s.ball_y = s.y[p].clamp(0.0, WIDTH);
-        s.from_restart = false;
+        s.restart = None;
         self.look_again(p);
     }
 
@@ -111,8 +111,13 @@ impl Engine {
         let c = self.s.carrier;
         let (x, y) = (self.s.x[c], self.s.y[c]);
         (self.s.ball_x, self.s.ball_y) = (x, y);
-        if self.s.from_restart {
-            if self.s.clock >= self.s.decide_at {
+        if let Some(kind) = self.s.restart {
+            if self.s.clock < self.s.decide_at {
+                return;
+            }
+            if kind == Kind::Corner {
+                self.corner(input, c);
+            } else {
                 self.decide(input, c);
             }
             return;
@@ -161,10 +166,13 @@ impl Engine {
         };
         let aggression = self.s.skills[d].aggression - 10.0;
         let pressing = self.s.plan[side_of(d)].pressing;
+        let duty = 1.0 - (1.0 - r.forwards) * self.s.depth[d];
         let willing = r.rate
             * (1.0 + r.rate_step * pressing)
             * (1.0 + ref_rules.aggression * 0.5 * aggression)
             * care
+            * duty
+            * duty
             * if faced { r.take_on } else { 1.0 };
         self.s.busy[d] = self.s.clock + 2;
         if !self.duel.happens(willing) {
@@ -255,7 +263,7 @@ impl Engine {
     fn given(&self, c: usize, length: f32, high: bool) -> f32 {
         let r = &self.rules.pass;
         let skill = self.gap(self.skill(c, |s| s.pass), 10.0);
-        let pressed = if self.s.from_restart {
+        let pressed = if self.s.restart.is_some() {
             0.0
         } else {
             r.ease_pressure * self.s.pressure
@@ -298,8 +306,7 @@ impl Engine {
 
     fn decide(&mut self, input: &MatchInput, c: usize) {
         let action = self.choose(c);
-        let restart = self.s.from_restart;
-        self.s.from_restart = false;
+        let restart = self.s.restart.take();
         match action {
             Action::Shoot => {
                 let (x, y) = seen_by(side_of(c), self.s.x[c], self.s.y[c]);
@@ -316,7 +323,9 @@ impl Engine {
                 self.s.to_x[c] = aim.0;
                 self.s.to_y[c] = aim.1;
                 self.s.effort[c] = self.rules.movement.with_ball;
-                self.s.decide_at = self.s.clock + 2 + self.play.below(3);
+                let tempo = 1.0 - self.rules.choice.tempo_step * self.s.plan[side_of(c)].tempo;
+                let run = (2 + self.play.below(3)) as f32 * tempo;
+                self.s.decide_at = self.s.clock + (run + 0.5).max(1.0) as u32;
             }
             Action::Cross => self.cross(input, c, 0),
             Action::Clear => {
@@ -343,7 +352,7 @@ impl Engine {
         let rules = self.rules.choice;
         let team = side_of(c);
         let keeper = c.is_multiple_of(SIDE);
-        let restart = self.s.from_restart;
+        let restart = self.s.restart.is_some();
         let from = (self.s.x[c], self.s.y[c]);
         let (x, y) = seen_by(team, from.0, from.1);
         let plan = self.s.plan[team];
@@ -528,7 +537,7 @@ impl Engine {
         flags: u8,
         odds: f32,
         chance: f32,
-        restart: bool,
+        restart: Option<Kind>,
     ) {
         let team = side_of(c);
         let start = (self.s.x[c], self.s.y[c]);
@@ -540,7 +549,9 @@ impl Engine {
             self.pass_speed(length)
         };
         let (receiver, _) = seen_by(team, self.s.x[to], self.s.y[to]);
-        let offside = !restart && receiver > self.offside_line(team) + 0.1;
+        // law 11 spares these three, not the free kick
+        let spared = matches!(restart, Some(Kind::GoalKick | Kind::ThrowIn | Kind::Corner));
+        let offside = !spared && receiver > self.offside_line(team) + 0.1;
         let mut cut = None;
         if !high {
             let lane = self.lane(team, start, aim, speed);

@@ -47,7 +47,7 @@ impl Engine {
         let weight = self.rules.duel.skill_weight;
         let gap = |d: f32| d * weight;
         let given = r.ease + gap(self.skill(c, |s| s.pass) - 10.0)
-            - if s.from_restart {
+            - if s.restart.is_some() {
                 0.0
             } else {
                 r.ease_pressure * s.pressure

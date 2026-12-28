@@ -52,7 +52,7 @@ remplacement, graine. Le moteur ne connaît ni le monde ni la date.
 - Quatre générateurs dérivés de la graine du match : jeu (décisions, passes, tirs), duels,
   arbitrage, blessures.
 - Calculs en `f32` avec seulement `+ - * /`, comparaisons et `sqrt`, exacts selon IEEE 754 sur
-  toutes les plateformes ; ni `exp`, ni `powf`, ni `mul_add`. Une empreinte de trace figée le vérifie
+  toutes les plateformes ; ni `exp`, ni `powf`, ni `mul_add`. L'empreinte figée de la saison de démonstration le vérifie
   sous Linux et Windows. Les réglages en données sont des décimaux lus en `f32`, bornés au
   chargement (ni NaN ni infini).
 - Zéro allocation pendant le match : `Engine` porte ses tampons, réutilisés de match en match ; un
@@ -76,7 +76,9 @@ centre, dégagement. Utilité = probabilité de réussite × valeur de la zone a
 bruit décroît avec l'attribut Décisions, la vision des passes difficiles croît avec Créativité.
 
 **Duels.** Passe interceptée sur sa trajectoire, contrôle, tacle, dribble, duel aérien, tir contre
-gardien. Probabilité = cote de base × croissance selon l'écart d'attributs. `skill_weight`
+gardien. Probabilité = cote de base × croissance selon l'écart d'attributs. Plus un joueur est placé
+haut dans la formation, moins il tacle (`challenge.forwards`) : un attaquant gêne et oriente. Sans
+cela, les avants-centres étaient les plus fautifs et les plus avertis. `skill_weight`
 règle l'effet du niveau. Un gros écart entre les deux équipes ne se ressent pas en entier (`underdog`) :
 le petit se surpasse, le favori gère. C'est ce qui garde les exploits de coupe. Les deux sont calibrés
 sur les résultats du monde.
@@ -86,10 +88,12 @@ sur les résultats du monde.
 
 **Arbitrage.** Faute (attributs, zone, fatigue, enjeu, sévérité), avantage du terrain léger, jaune,
 second jaune, rouge direct, coup franc, penalty, hors-jeu, corner, touche, sortie de but. Moins de
-sept joueurs : match arrêté, perdu 0-3 (loi 3).
+sept joueurs : match arrêté, perdu 0-3 (loi 3). Hors-jeu possible sur coup franc, jamais sur touche,
+corner ni sortie de but (loi 11).
 
 **Changements.** Cinq en trois arrêts, plus la mi-temps ; un changement et un arrêt de plus en
 prolongation (loi 3). L'IA remplace le blessé et le plus fatigué ; à la mi-temps, seulement qui est nettement dépassé.
+Un remplaçant entré ne ressort que blessé, ou pour faire entrer un gardien après une expulsion.
 Gardien blessé ou exclu : gardien du banc, sinon un joueur de champ prend les gants.
 
 **Adaptation.** Selon le score, le temps restant et le nombre de joueurs, l'équipe monte ou recule
@@ -164,10 +168,12 @@ l'action, distance, chances de marquer.
 Ordres de grandeur publics des grands championnats, par match : buts 2,4 à 3,0 ; tirs 21 à 29 ; tirs
 cadrés 7 à 10,5 ; corners 8 à 12 (réel : 178 par équipe et par saison en 2024-25) ; fautes 18 à 28 ;
 jaunes 3 à 5 ; rouges 0,1 à 0,35 ; penaltys 0,2 à 0,4, marqués à 72-82 % (réel : 76 à 79 %) ; hors-jeu
-2,5 à 5,5 ; passes tentées 750 à 1 100, réussies à 75-88 % ; ballon en jeu 50 à 62 min ; 51 à 60 % des
+2,5 à 5,5 ; passes tentées 750 à 1 200, réussies à 75-88 % ; ballon en jeu 50 à 62 min ; 51 à 60 % des
 buts en seconde mi-temps ; buts des avants-centres 30 à 50 % (un à deux par formation), des joueurs de
 côté 15 à 35 %, des milieux 12 à 30 %, des défenseurs 7 à 16 % ; un titulaire joue 76 à 84 min en
-moyenne ; 15 à 40 blessures pour 1 000 heures de jeu. Résultats du monde : les
+moyenne ; par titulaire, un avant-centre commet 0,4 à 1,5 faute et reçoit un jaune dans 5 à 18 % des
+matchs, un défenseur central dans 10 à 25 %, au moins autant que l'avant-centre (l'ordre vient d'une étude
+de la Ligue des champions 2017-18, les fourchettes sont nos estimations) ; 15 à 40 blessures pour 1 000 heures de jeu. Résultats du monde : les
 cibles existantes de `calibration_targets_hold` et de `nation_levels_are_calibrated`
 restent la loi. Exploits en coupe sur un match : 18 à 33 % contre une équipe d'une division au-dessus,
 7 à 23 % à partir de deux divisions dans le monde ; 4,5 à 15 % pour trois divisions d'écart sur le banc

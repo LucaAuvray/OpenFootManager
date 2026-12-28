@@ -42,6 +42,7 @@ fn a_match_looks_like_a_real_one() {
     mean("in play", 50.0, 62.0);
     mean("changes", 6.0, 10.0);
     mean("half-time changes", 0.2, 1.4);
+    mean("substitutes taken off", 0.0, 0.05);
     let mut share = |name: &str, part: &str, whole: &str, low: f64, high: f64| {
         within(&t, name, t.share(part, whole), low, high, &mut misses);
     };
@@ -100,6 +101,45 @@ fn a_match_looks_like_a_real_one() {
         84.0,
     );
     share("mean rating", "ratings", "lines", 6.3, 7.0);
+    share(
+        "a striker is booked",
+        "booked strikers",
+        "strikers",
+        0.05,
+        0.18,
+    );
+    share("fouls of a striker", "striker fouls", "strikers", 0.4, 1.5);
+    share(
+        "a centre-back is booked",
+        "booked centre-backs",
+        "centre-backs",
+        0.1,
+        0.25,
+    );
+    share(
+        "fouls of a centre-back",
+        "centre-back fouls",
+        "centre-backs",
+        0.4,
+        1.5,
+    );
+    share(
+        "another starter is booked",
+        "booked others",
+        "other starters",
+        0.1,
+        0.25,
+    );
+    let booked = |line: &str, count: &str| t.sum(line) / t.sum(count);
+    let (back, forward) = (
+        booked("booked centre-backs", "centre-backs"),
+        booked("booked strikers", "strikers"),
+    );
+    if back < forward {
+        misses.push(format!(
+            "centre-backs booked {back:.3}, less than strikers {forward:.3}"
+        ));
+    }
     let hours = t.matches * 22.0 * 1.5;
     let injuries = t.sum("injuries") / hours * 1000.0;
     within(

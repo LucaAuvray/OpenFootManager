@@ -55,7 +55,10 @@ fn width_brings_crosses() {
 #[test]
 fn a_high_tempo_shortens_the_time_on_the_ball() {
     let t = both(|o, level| o.tempo = level);
-    rises("passes", &t, 1.05, |t| t.mean("home passes"));
+    // low tempo against high: the time falls, so its inverse rises
+    rises("passes par seconde de possession", &t, 1.1, |t| {
+        t.share("home links", "home link seconds")
+    });
 }
 
 #[test]

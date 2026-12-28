@@ -503,3 +503,42 @@ fn the_causes_of_a_result_add_up_to_the_goal_difference() {
         }
     }
 }
+
+/// Rules at the edges of what is accepted: corner after corner, and the match still ends.
+#[test]
+fn endless_corners_do_not_break_a_match() {
+    let mut rules = rules();
+    let m = &mut rules.matches;
+    (m.cross.cleared_out, m.cross.corner_delivery, m.cross.claim) = (1.0, 0.01, 0.0);
+    (m.challenge.aerial_defender, m.challenge.aerial_foul) = (0.99, 0.0);
+    m.shot.blocked_out = 1.0;
+    let mut engine = Engine::new(&rules.matches);
+    for seed in 0..60 {
+        let trace = engine.play(&fixture(&rules, seed, 130, 130));
+        let ends = (trace.events().iter()).filter(|e| e.kind == Kind::PeriodEnd);
+        assert_eq!(ends.count(), 2);
+    }
+}
+
+/// Law 11: nobody is offside from a goal kick, a throw-in or a corner; from a free kick, yes.
+#[test]
+fn a_free_kick_can_be_offside_but_no_other_restart() {
+    let rules = rules();
+    let mut engine = Engine::new(&rules.matches);
+    let (mut from_free_kicks, mut from_others) = (0, 0);
+    for seed in 0..400 {
+        let trace = engine.play(&fixture(&rules, seed, 130, 130));
+        for w in trace.events().windows(3) {
+            if w[1].kind == Kind::Pass && w[2].kind == Kind::Offside {
+                match w[0].kind {
+                    Kind::FreeKick => from_free_kicks += 1,
+                    Kind::GoalKick | Kind::ThrowIn | Kind::Corner => from_others += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    eprintln!("hors-jeu sur coup franc : {from_free_kicks}");
+    assert!(from_free_kicks > 0);
+    assert_eq!(from_others, 0);
+}

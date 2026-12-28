@@ -241,6 +241,9 @@ settings! {
         range: 0.5..=4.0,
         rate: 0.0..=1.0,
         rate_step: 0.0..=0.5,
+        /// What is left of these odds for a player placed as high as can be: a forward steers the
+        /// carrier more than he tackles him.
+        forwards: 0.0..=1.0,
         /// Metres at which an opponent in the way slows the carrier down, and how much likelier
         /// the challenge then is.
         hold_up: 0.0..=5.0,

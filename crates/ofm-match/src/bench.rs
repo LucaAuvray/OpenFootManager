@@ -81,6 +81,9 @@ impl Engine {
                     continue;
                 }
                 let who = usize::from(self.s.who[p]) % MAX_SQUAD;
+                if who >= SLOTS {
+                    continue; // he came on: no planned change takes him off again
+                }
                 let position = self.s.position[p] as usize;
                 let level = self.s.levels[team][who][position];
                 let now = level * self.s.form[p] / self.s.fit[p].max(0.01);
