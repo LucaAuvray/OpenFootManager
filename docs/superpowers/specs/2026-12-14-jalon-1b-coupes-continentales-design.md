@@ -385,7 +385,10 @@ pour faire de la place, le moins possible. Une rencontre continentale ne change 
 adversaire de championnat attendu le mardi suivant ne peuvent se rencontrer que le dimanche, et le
 second joue donc le mercredi. Un match de championnat qu'aucun jour voisin ne peut accueillir est
 **reporté** au premier jour libre pour ses deux clubs avant la fin du championnat (cas d'un
-finaliste sur l'année civile, qui joue tous les trois jours avant la trêve de juin). Si rien ne convient,
+finaliste sur l'année civile, qui joue tous les trois jours avant la trêve de juin). Un barrage ou
+un match d'appui peut l'être jusqu'à la fin de la saison (cas d'un finaliste continental qui joue sa
+montée ou son maintien) : les manches et les tours suivants le suivent, dans l'ordre, avec trois
+jours de repos. Si rien ne convient,
 c'est un défaut du moteur (panique explicite), que les tests de masse doivent exclure. La rencontre garde sa date d'origine pour l'affichage.
 
 ### 5.12 Niveau des nations et historique inventé
@@ -415,6 +418,13 @@ rang 1 au rang 40. Le calcul du score ne dépend que des écarts de force : l'é
 La courbe de départ est calibrée par simulation de masse pour égaler l'équilibre que le jeu
 atteint de lui-même. Le classement des nations ne doit pas s'effondrer ni s'inverser dès les
 premières saisons.
+
+**Valeurs retenues** (décembre 2026, `nation_levels_are_calibrated` : 40 nations, 4 graines, 10
+saisons) : niveau de +3 (rang 1) à −5 (rang 55) ; historique de 23 points au rang 1, −6 % par rang,
+bruit de 15 %. Mesures : les 5 nations les plus fortes gagnent 34 C1 sur 40 ; la 1re nation vaut 3,4
+fois la 20e ; 38 des 40 nations de force 1 à 10 finissent dans le top 10. Valeur moyenne d'une saison,
+inventée puis jouée : 23,7 et 21,2 au rang 1 ; 12,9 et 15,7 au rang 10 ; 7,1 et 5,9 au rang 20 ; 2,1 et 1,5
+au rang 40. Au-delà de +5, le rapport ne monte plus par le haut.
 
 ### 5.13 Interface en ligne de commande
 

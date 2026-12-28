@@ -13,7 +13,7 @@ use ofm_world::{
     StadiumId, TeamId, World,
 };
 
-use crate::rest::ensure_rest;
+use crate::rest::{ensure_rest, open_day};
 use crate::{Due, Simulation};
 
 /// A cup round is drawn this many days before it is played.
@@ -254,6 +254,7 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
 /// The matches of play-off `round`: the previous round's winners and the round's seats, best
 /// seed against worst. One leg: the better ranked hosts, unless on neutral ground; two legs: the
 /// worse ranked hosts first. Legs are created in order, so the last one by id decides the tie.
+/// After a postponed match, the legs still to come follow it as soon as the rest allows.
 pub(crate) fn playoff_round(sim: &mut Simulation, edition: EditionId, round: u8) {
     let w = &sim.world;
     let upper_tier = usize::from(competition(w, edition).tier) - 1;
@@ -273,14 +274,16 @@ pub(crate) fn playoff_round(sim: &mut Simulation, edition: EditionId, round: u8)
     let teams: Vec<u32> = by_seed.into_iter().map(|(_, t)| t.0).collect();
     let neutral = neutral.then(|| national_stadium(w, edition));
     let mut matches = Vec::new();
+    let rest = i32::from(w.rules.defaults.min_rest_days);
+    let mut earlier = w.meta.today;
     for leg in 1..=legs {
-        let date = dates[earlier_legs + usize::from(leg) - 1];
-        assert!(
-            date > w.meta.today,
-            "barrage prévu le {:?}, déjà passé le {:?}",
-            date.ymd(),
-            w.meta.today.ymd()
+        let planned = dates[earlier_legs + usize::from(leg) - 1];
+        let date = open_day(
+            w,
+            season_of(w, edition),
+            planned.max(earlier.add_days(rest)),
         );
+        earlier = date;
         for &(better, worse) in &seeded_pairs(&teams) {
             let pair = if leg < legs {
                 (TeamId(worse), TeamId(better))
