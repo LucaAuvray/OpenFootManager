@@ -208,7 +208,7 @@ fn double_days(n: usize, pairs: &[Pair], rng: &mut Rng) -> Option<Vec<Vec<Pair>>
         for cycle in cycles(n, |i| round[i]) {
             let flip = rng.below(2) as usize;
             for (k, &home) in cycle.iter().enumerate() {
-                let day = if (k + flip) % 2 == 0 {
+                let day = if (k + flip).is_multiple_of(2) {
                     &mut first
                 } else {
                     &mut second
