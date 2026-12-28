@@ -219,6 +219,8 @@ pub struct Finance {
     pub reserve: u16,
     /// Share of the cash above it handed to the transfer budget.
     pub spend: u16,
+    /// Share of the cash above it added to the yearly wages, or of what is missing taken off.
+    pub wage_spend: u16,
     /// Share of a sale handed to the transfer budget.
     pub sale_share: u16,
     /// Most the owner pays in at the end of a season to cover a debt, as a share of the revenue.
@@ -281,6 +283,8 @@ pub struct Market {
     pub value_by_days: Curve,
     /// Longest contract offered, by age, in years.
     pub years: Curve,
+    /// Longest contract by level of the squad, in tenths: small clubs sign for a season or two.
+    pub years_by_level: Curve,
     /// Players wanted per position in a senior squad.
     pub depth: [u8; Position::COUNT],
     /// Senior players a club never goes under by selling, and over by buying.
@@ -331,9 +335,12 @@ pub struct Seller {
 pub struct AnswerRules {
     /// Raise a player under contract expects to move, in thousandths.
     pub raise: u16,
-    /// Least share of the reference wage a free player accepts, falling this much a month.
+    /// Least share of the reference wage a player under contract accepts.
     pub free: u16,
+    /// Share a free player asks for at first, how much it falls a month, and down to what.
+    pub free_first: u16,
     pub free_step: u16,
+    pub free_least: u16,
     /// Highest and lowest mark of the wage.
     pub wage: u8,
     /// Mark of a place in the eleven over a place on the bench, and of the bench over nothing.
@@ -346,6 +353,11 @@ pub struct AnswerRules {
 }
 
 impl Market {
+    /// Players of a full senior squad.
+    pub fn full_squad(&self) -> usize {
+        self.depth.iter().map(|&d| usize::from(d)).sum()
+    }
+
     pub(crate) fn check(&self) -> Result<(), RulesError> {
         self.wage.check_rising("wage")?;
         self.value.check_rising("value")?;
@@ -353,15 +365,20 @@ impl Market {
             ("promise", &self.promise),
             ("value_by_age", &self.value_by_age),
             ("value_by_days", &self.value_by_days),
-            ("years", &self.years),
         ] {
             curve.check(key)?;
         }
-        ensure(
-            self.years.0.iter().all(|p| (1..=5).contains(&p[1])),
-            "years",
-            "un contrat dure de 1 à 5 ans",
-        )?;
+        for (key, curve) in [
+            ("years", &self.years),
+            ("years_by_level", &self.years_by_level),
+        ] {
+            curve.check(key)?;
+            ensure(
+                curve.0.iter().all(|p| (1..=5).contains(&p[1])),
+                key,
+                "un contrat dure de 1 à 5 ans",
+            )?;
+        }
         let wanted: u32 = self.depth.iter().map(|&d| u32::from(d)).sum();
         ensure(
             self.depth.iter().all(|&d| d >= 1)

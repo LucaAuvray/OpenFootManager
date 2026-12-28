@@ -3,8 +3,10 @@
 
 mod continental;
 mod finance;
+mod generation;
 mod knockout;
 mod league;
+mod market;
 mod matchday;
 mod plan;
 mod rest;
@@ -13,6 +15,7 @@ mod selection;
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{mem, thread};
 
 use ofm_core::{Agenda, Date};
@@ -25,6 +28,7 @@ pub use continental::{
     nation_ranking, nation_season_value, qualifying_season, season_points,
 };
 pub use league::league_ranking;
+pub use market::transfer_window;
 pub use matchday::{Replay, replay};
 pub use plan::{check_feasibility, national_continental_weeks};
 pub use selection::{energy_at, team_strength};
@@ -145,11 +149,47 @@ pub struct DayReport {
     pub seasons_closed: Vec<SeasonId>,
 }
 
+/// `work(state, i)` for every `i` below `count`, on `threads` threads: the results in order,
+/// whatever their number.
+pub(crate) fn in_parallel<S, T: Send>(
+    threads: usize,
+    count: usize,
+    state: impl Fn() -> S + Sync,
+    work: impl Fn(&mut S, usize) -> T + Sync,
+) -> Vec<T> {
+    let next = AtomicUsize::new(0);
+    let run = || {
+        let (mut state, mut done) = (state(), Vec::new());
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= count {
+                return done;
+            }
+            done.push((i, work(&mut state, i)));
+        }
+    };
+    let threads = threads.min(count);
+    let mut done = if threads <= 1 {
+        run()
+    } else {
+        thread::scope(|scope| {
+            let workers: Vec<_> = (0..threads).map(|_| scope.spawn(run)).collect();
+            (workers.into_iter())
+                .flat_map(|w| w.join().expect("a worker does not panic"))
+                .collect()
+        })
+    };
+    done.sort_unstable_by_key(|(i, _)| *i);
+    done.into_iter().map(|(_, result)| result).collect()
+}
+
 pub struct Simulation {
     pub(crate) world: World,
     pub(crate) agenda: Agenda<Due>,
     threads: usize,
     drawn_scores: bool,
+    /// Players to search in, built when the market needs it.
+    scouts: Option<market::Scouting>,
 }
 
 impl Simulation {
@@ -183,6 +223,7 @@ impl Simulation {
             agenda,
             threads: thread::available_parallelism().map_or(1, usize::from),
             drawn_scores: false,
+            scouts: None,
         }
     }
 
@@ -193,8 +234,8 @@ impl Simulation {
         self
     }
 
-    /// Draws the scores by lot instead of playing the matches: for the tests of the calendar over
-    /// dozens of seasons.
+    /// Draws the scores by lot instead of playing the matches, with neither market nor money: for
+    /// the tests of the calendar over dozens of seasons.
     #[doc(hidden)]
     pub fn with_drawn_scores(mut self) -> Simulation {
         self.drawn_scores = true;
@@ -235,11 +276,18 @@ impl Simulation {
                 Due::Payday => {
                     if !self.drawn_scores {
                         finance::payday(&mut self.world);
+                        market::month(self);
+                        match today.ymd().1 {
+                            1 | 7 => generation::retire(self),
+                            6 => generation::grow(self),
+                            _ => {}
+                        }
                     }
                     let next = finance::month_end(today.add_days(1));
                     self.agenda.push(next, Due::Payday);
                 }
-                Due::ContractEnd(c) => self.renew(c),
+                Due::ContractEnd(c) if self.drawn_scores => self.renew(c),
+                Due::ContractEnd(c) => market::contract_ends(self, c),
                 Due::SeasonEnd(s) => {
                     season::close_season(self, s);
                     report.seasons_closed.push(s);
@@ -248,6 +296,9 @@ impl Simulation {
         }
         if !progressed {
             report.fixtures = self.play(matches);
+        }
+        if !self.drawn_scores {
+            market::day(self);
         }
         let kept = i32::from(self.world.rules.defaults.match_sheet_days);
         self.world.forget_sheets_before(today.add_days(1 - kept));
@@ -328,7 +379,8 @@ impl Simulation {
         }
     }
 
-    // shortcut: contracts renew automatically at expiry, until milestone 3 brings negotiations
+    // shortcut: the staff sign again without a word, until their market exists; so does everyone
+    // when scores are drawn by lot
     fn renew(&mut self, c: ContractId) {
         let years = i32::from(self.world.rules.balance.renewal_years);
         let contract = &mut self.world.contracts[c.index()];
@@ -433,7 +485,7 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::*;
     use super::*;
-    use ofm_world::{Fixture, NationId, TeamId};
+    use ofm_world::{Contract, Fixture, NationId, Role, TeamId};
 
     #[test]
     fn a_fixture_is_played_on_its_day() {
@@ -460,17 +512,29 @@ mod tests {
     }
 
     #[test]
-    fn contracts_renew_at_expiry() {
+    fn at_the_end_of_a_contract_the_staff_stay_and_a_player_is_free() {
         let mut w = demo();
         let today = w.meta.today;
-        w.contracts[0].end = today;
+        let of = |staff: bool| {
+            let is_staff = |c: &Contract| w.persons[c.person.index()].role == Role::Staff;
+            w.contracts
+                .iter()
+                .position(|c| is_staff(c) == staff)
+                .unwrap()
+        };
+        let (staff, player) = (of(true), of(false));
+        w.contracts[staff].end = today;
+        w.contracts[player].end = today;
+        let person = w.contracts[player].person;
         let mut sim = Simulation::new(w);
         sim.advance_day();
-        let end = sim.world().contracts[0].end;
+        let w = sim.world();
         assert_eq!(
-            end.ymd().0,
+            w.contracts[staff].end.ymd().0,
             today.ymd().0 + i32::from(rules().balance.renewal_years)
         );
+        assert_eq!(w.contracts[player].end, today);
+        assert_eq!(w.owner_contract(person, w.meta.today), None);
     }
 
     #[test]

@@ -5,6 +5,7 @@ use ofm_core::Date;
 use ofm_rules::Finance;
 use serde::{Deserialize, Serialize};
 
+use crate::generate::club_spread;
 use crate::ids::*;
 use crate::model::*;
 use crate::world::{IntegrityError, World, ensure};
@@ -278,6 +279,23 @@ pub fn forecast(
 }
 
 impl World {
+    pub fn add_person(&mut self, p: Person) -> PersonId {
+        let id = PersonId::from_index(self.persons.len());
+        self.index.contracts_by_person.push(Vec::new());
+        self.index.player_seasons_by_person.push(Vec::new());
+        self.persons.push(p);
+        id
+    }
+
+    /// A player stops: he keeps his name and his history, not his attributes.
+    pub fn retire(&mut self, person: PersonId) {
+        let p = &mut self.persons[person.index()];
+        debug_assert!(p.is_player());
+        p.role = Role::Retired;
+        p.attrs = [0; ofm_rules::Attr::COUNT];
+        p.potential = 0;
+    }
+
     pub fn add_contract(&mut self, c: Contract) -> ContractId {
         let id = ContractId::from_index(self.contracts.len());
         self.index.contracts_by_team[c.team.index()].push(id);
@@ -392,15 +410,26 @@ impl World {
         i64::from(self.division_level(nation, usize::from(c.tier) - 1))
     }
 
+    /// Clubs of a league better known than this one.
+    fn rank_by_reputation(&self, league: EditionId, club: ClubId) -> usize {
+        let fame = |c: ClubId| (self.clubs[c.index()].reputation, c);
+        self.clubs_in(league)
+            .filter(|&c| fame(c) > fame(club))
+            .count()
+    }
+
+    /// Level a club of a league is built around, in tenths.
+    pub fn club_level(&self, league: EditionId, club: ClubId) -> i32 {
+        let rank = self.rank_by_reputation(league, club);
+        self.league_level(league) as i32 + club_spread(rank, self.entries_of(league).len())
+    }
+
     /// What a club can expect from a season in `league`, which it plays in.
     pub fn forecast_of(&self, league: EditionId, club: ClubId) -> Forecast {
         let c = &self.competitions[self.editions[league.index()].competition.index()];
         let nation = &self.nations[c.nation.expect("a league belongs to a nation").index()];
         let legs = self.rules.profiles[usize::from(nation.profile)].legs();
-        let fame = |c: ClubId| (self.clubs[c.index()].reputation, c);
-        let better = (self.teams_in_edition(league))
-            .filter(|t| fame(self.teams[t.index()].club) > fame(club))
-            .count();
+        let better = self.rank_by_reputation(league, club);
         let clubs = self.entries_of(league).len();
         let stadium = self.clubs[club.index()].stadium;
         forecast(
@@ -434,13 +463,21 @@ impl World {
                 let parachute = self.parachute(club, season);
                 let expected = f.total() + parachute;
                 let running = share(expected, rules.running.at(level));
-                let wages = share(expected, rules.wages.at(level));
-                let opening = (self.accounts_of(club).last()).map_or_else(
-                    || share(expected, rules.opening_cash),
-                    |a| self.accounts[a.index()].cash(),
-                );
-                let planned = expected - wages - running;
-                let spare = (opening - share(expected, rules.reserve)).max(0);
+                let opening = match self.accounts_of(club).last().copied() {
+                    None => share(expected, rules.opening_cash),
+                    Some(past) => {
+                        // the plans of a season that is over no longer matter
+                        let past = &mut self.accounts[past.index()];
+                        (past.commercial, past.broadcasting, past.running) = (0, 0, 0);
+                        (past.wage_budget, past.transfer_budget) = (0, 0);
+                        past.cash()
+                    }
+                };
+                let spare = opening - share(expected, rules.reserve);
+                let usual = share(expected, rules.wages.at(level));
+                let wages =
+                    (usual + share(spare, rules.wage_spend)).clamp(usual / 2, usual * 3 / 2);
+                let planned = expected - usual - running;
                 let mut lines = [0; Line::COUNT];
                 lines[Line::Parachute as usize] = parachute;
                 self.add_account(Account {
@@ -455,7 +492,7 @@ impl World {
                     transfer_budget: if opening < 0 {
                         0
                     } else {
-                        (planned + share(spare, rules.spend))
+                        (planned + share(spare.max(0), rules.spend))
                             .min(self.loss_margin(club, expected) + planned)
                             .max(0)
                     },

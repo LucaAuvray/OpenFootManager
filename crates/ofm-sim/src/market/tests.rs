@@ -1,0 +1,511 @@
+use ofm_rules::{Attr, Position};
+use ofm_world::{
+    Breach, ClauseKind, Contract, GenParams, Line, Marks, Penalty, Sanction, WorldSize, to_bytes,
+};
+
+use super::deal::{asking, pay_fee};
+use super::player::{Offer, answer};
+use super::squad::Status;
+use super::*;
+use crate::test_support::{demo, rules};
+use crate::{Simulation, new_game};
+
+const A: ClubId = ClubId(0);
+const B: ClubId = ClubId(1);
+const C: ClubId = ClubId(2);
+
+fn d(y: i32, m: u8, day: u8) -> Date {
+    Date::from_ymd(y, m, day).unwrap()
+}
+
+/// The demo world on a day of its first season.
+fn world_on(day: Date) -> World {
+    let mut w = demo();
+    w.meta.today = day;
+    w
+}
+
+fn squad(w: &World, club: ClubId) -> Squad {
+    Squad::new(w, club, w.meta.today.add_days(1))
+}
+
+/// A player of a club with this status, on a contract that goes on after the season.
+fn player(w: &World, club: ClubId, status: Status) -> Member {
+    let season_end = contract_end(w, NationId(0), w.meta.today, 1);
+    let squad = squad(w, club);
+    let wanted = |m: &&Member| {
+        w.contracts[m.contract.index()].end > season_end
+            && m.position != Position::Goalkeeper
+            && squad.status(w, m.person) == Some(status)
+    };
+    *(squad.members.iter()).find(wanted).expect("such a player")
+}
+
+/// The player signs until 2029 and the club gets rich: nothing but the talks can fail.
+fn buyer(w: &mut World, club: ClubId) {
+    let a = w.account_mut(club);
+    (a.transfer_budget, a.wage_budget) = (1_000_000_000, a.wage_budget * 3);
+}
+
+fn talk(w: &World, club: ClubId, person: PersonId) -> Result<Deal, TalkEnd> {
+    let (squad, p) = (squad(w, club), &w.persons[person.index()]);
+    let need = Need {
+        position: p.best_position(),
+        urgency: 90,
+        range: (0, 200),
+    };
+    let mut rng = Rng::substream(1, Stream::Market, 0);
+    let start = w.meta.today.add_days(1);
+    let when = (Mode::Window, start);
+    negotiate(
+        w,
+        &squad,
+        &need,
+        person,
+        Interest::default(),
+        when,
+        &mut rng,
+    )
+}
+
+fn deal(w: &World, club: ClubId, m: &Member, kind: ContractKind, fee: i64) -> Deal {
+    let start = w.meta.today.add_days(1);
+    Deal {
+        club,
+        person: m.person,
+        from: Some(m.contract),
+        kind,
+        released: false,
+        fee,
+        wage: 1_000,
+        start,
+        end: contract_end(w, NationId(0), start, 1),
+        marks: Marks::default(),
+        interest: Interest::default(),
+    }
+}
+
+#[test]
+fn each_reason_can_turn_an_offer_down() {
+    let mut w = world_on(d(2026, 7, 10));
+    let m = player(&w, A, Status::Key);
+    w.clubs[A.index()].reputation = 5_000;
+    w.clubs[B.index()].reputation = 5_000;
+    let now = i64::from(w.contracts[m.contract.index()].weekly_wage);
+    let offer = |club, wage, place| Offer {
+        club,
+        wage: Some(wage),
+        place,
+    };
+    let ask = |w: &World, o| answer(w, m.person, Some((A, Status::Key)), o, 0, w.meta.today);
+
+    let good = ask(&w, offer(B, now * 3, Status::Key));
+    assert!(good.total() > 0 && good.playing_time == 0 && good.level == 0 && good.home == 0);
+    assert!(ask(&w, offer(B, now / 3, Status::Key)).wage < 0);
+    let bench = ask(&w, offer(B, now * 3, Status::Surplus));
+    assert_eq!(bench.playing_time, -40);
+    w.clubs[B.index()].reputation = 1_000;
+    let small = ask(&w, offer(B, now * 3, Status::Key));
+    assert_eq!(small.level, -30);
+    // on loan the step down weighs less
+    let loan = Offer {
+        club: B,
+        wage: None,
+        place: Status::Key,
+    };
+    assert_eq!(ask(&w, loan).level, -10);
+    // a foreigner without a club would rather stay at home
+    w.persons[m.person.index()].nation = NationId(5);
+    let abroad = answer(
+        &w,
+        m.person,
+        None,
+        offer(B, now, Status::Key),
+        0,
+        w.meta.today,
+    );
+    assert_eq!(abroad.home, -10);
+}
+
+#[test]
+fn a_free_player_asks_for_less_as_months_go_by() {
+    let mut w = world_on(d(2026, 7, 10));
+    let m = player(&w, A, Status::Key);
+    let offer = Offer {
+        club: B,
+        wage: Some(player::reference_wage(&w, m.person)),
+        place: Status::Key,
+    };
+    w.contracts[m.contract.index()].end = d(2026, 6, 30);
+    let mark = |day| answer(&w, m.person, None, offer, 0, day).wage;
+    assert!(mark(d(2026, 7, 10)) < 0);
+    assert!(mark(d(2026, 10, 10)) > 0);
+}
+
+#[test]
+fn minors_sign_for_three_years_at_most_and_stay_in_their_country() {
+    let mut w = world_on(d(2026, 7, 10));
+    let person = player(&w, A, Status::Key).person;
+    let mut born = |year| {
+        w.persons[person.index()].birth = d(year, 1, 1);
+        let on = w.meta.today;
+        (
+            seasons_offered(&w, person, on),
+            too_young(&w, person, NationId(0), on),
+            too_young(&w, person, NationId(1), on),
+        )
+    };
+    assert_eq!(born(2011), (3, true, true), "15 ans");
+    assert_eq!(born(2009), (3, false, true), "17 ans");
+    assert_eq!(born(2008), (5, false, false), "18 ans");
+    assert_eq!(born(1980).0, 0, "46 ans");
+}
+
+#[test]
+fn a_player_too_good_for_his_team_does_not_extend() {
+    let mut w = world_on(d(2027, 5, 31));
+    let m = player(&w, ClubId(23), Status::Key);
+    let end = d(2027, 6, 30);
+    w.contracts[m.contract.index()].end = end;
+    w.persons[m.person.index()].attrs = [20; Attr::COUNT];
+    w.persons[m.person.index()].potential = 20;
+    let mut sim = Simulation::new(w);
+    let nations = nations(&sim.world);
+    renew::renewals(&mut sim, &nations);
+    let w = sim.world();
+    assert_eq!(w.contracts[m.contract.index()].end, end);
+    let talk = w.talks.iter().find(|t| t.person == m.person).unwrap();
+    let TalkEnd::Declined(marks) = talk.end else {
+        panic!("{talk:?}")
+    };
+    assert_eq!(marks.level, -30);
+    // others did
+    assert!(w.contracts.iter().filter(|c| c.end > end).count() > 0);
+}
+
+#[test]
+fn a_release_clause_cannot_be_refused_nor_the_only_keepers_bought() {
+    let mut w = world_on(d(2026, 7, 10));
+    let keeper = squad(&w, A).at(Position::Goalkeeper)[0];
+    // two keepers left
+    let last = squad(&w, A).at(Position::Goalkeeper)[2..].to_vec();
+    for m in last {
+        w.contracts[m.contract.index()].end = w.meta.today.add_days(-1);
+    }
+    let ask = |w: &World| {
+        let (s, on) = (squad(w, A), w.meta.today);
+        asking(w, keeper.person, &s, B, keeper.contract, on)
+    };
+    assert_eq!(ask(&w), (None, false));
+    buyer(&mut w, B);
+    assert_eq!(
+        talk(&w, B, keeper.person).unwrap_err(),
+        TalkEnd::NoReplacement
+    );
+    w.add_clause(keeper.contract, ClauseKind::Release(12_300));
+    assert_eq!(ask(&w), (Some(12_300), true));
+    // the clause of a player who can be replaced counts when it asks for less
+    let m = player(&w, A, Status::Key);
+    let price = |w: &World| asking(w, m.person, &squad(w, A), B, m.contract, w.meta.today);
+    let (asked, free) = price(&w);
+    assert!(asked.unwrap() > 1_000 && !free);
+    w.add_clause(m.contract, ClauseKind::Release(1_000));
+    assert_eq!(price(&w), (Some(1_000), true));
+}
+
+#[test]
+fn the_price_follows_the_status_and_the_rivalry() {
+    let w = world_on(d(2026, 7, 10));
+    let price = |status, to: ClubId| {
+        let m = player(&w, A, status);
+        let (asked, _) = asking(&w, m.person, &squad(&w, A), to, m.contract, w.meta.today);
+        asked.unwrap() * 1_000 / value(&w, m.person, w.meta.today)
+    };
+    let league = |c: ClubId| w.league_at(w.senior_team(c), w.meta.today);
+    let clubs = || (1..w.clubs.len()).map(ClubId::from_index);
+    let rival = clubs().find(|c| league(*c) == league(A)).unwrap();
+    let other = clubs().find(|c| league(*c) != league(A)).unwrap();
+    // amounts are rounded down
+    for (status, part) in [(Status::Key, 1_250), (Status::Rotation, 1_050)] {
+        assert!((part - 10..=part).contains(&price(status, other)));
+        assert!((part + 90..=part + 100).contains(&price(status, rival)));
+    }
+}
+
+#[test]
+fn a_player_in_excess_is_lent_to_a_club_that_cannot_buy() {
+    let mut w = world_on(d(2026, 7, 10));
+    // the best of the bench would play in the weakest club
+    let weakest = ClubId(23);
+    let m = player(&w, A, Status::Rotation);
+    w.persons[m.person.index()].birth = d(2006, 1, 1);
+    buyer(&mut w, weakest);
+    w.account_mut(weakest).transfer_budget = 0;
+    let deal = talk(&w, weakest, m.person).unwrap();
+    assert_eq!((deal.kind, deal.fee), (ContractKind::Loan, 0));
+    assert_eq!(deal.end, d(2027, 6, 30));
+    assert!(deal.wage <= i64::from(w.contracts[m.contract.index()].weekly_wage));
+    assert!(stands(&w, &deal));
+    // he is over 21: his club keeps him or sells him
+    w.persons[m.person.index()].birth = d(2002, 1, 1);
+    let refusal = talk(&w, weakest, m.person).unwrap_err();
+    assert!(
+        matches!(refusal, TalkEnd::TooExpensive { .. }),
+        "{refusal:?}"
+    );
+}
+
+/// Lends a player of A to B until the end of the season, with a clause, and plays its last day.
+fn after_loan(kind: ClauseKind, strong: bool) -> (Simulation, Member) {
+    let mut w = world_on(d(2026, 7, 10));
+    let m = player(&w, A, Status::Rotation);
+    if strong {
+        // he starts for his new club, and it is as famous as his own
+        w.persons[m.person.index()].attrs = [20; Attr::COUNT];
+        w.persons[m.person.index()].birth = d(2002, 1, 1);
+        w.clubs[B.index()].reputation = w.clubs[A.index()].reputation;
+    }
+    buyer(&mut w, B);
+    let mut loan = deal(&w, B, &m, ContractKind::Loan, 0);
+    loan.wage = 0;
+    let mut sim = Simulation::new(w);
+    let team = sim.world.senior_team(B);
+    let id = sign(
+        &mut sim,
+        Contract {
+            person: loan.person,
+            team,
+            start: loan.start,
+            end: d(2027, 6, 30),
+            weekly_wage: 0,
+            kind: ContractKind::Loan,
+            fee: 0,
+        },
+    );
+    sim.world.add_clause(id, kind);
+    sim.world.meta.today = d(2027, 6, 30);
+    assert!(
+        !approachable(&sim.world, m.person),
+        "le dernier jour du prêt"
+    );
+    contract_ends(&mut sim, id);
+    (sim, m)
+}
+
+#[test]
+fn a_loan_ends_in_a_sale_when_it_must_or_when_the_club_wants_it() {
+    let owner = |sim: &Simulation, m: &Member| {
+        let c = sim.world.owner_contract(m.person, d(2027, 7, 1)).unwrap();
+        (sim.world.club_of(c), sim.world.contracts[c.index()].fee)
+    };
+    let (sim, m) = after_loan(ClauseKind::Obligation(50_000), false);
+    assert_eq!(owner(&sim, &m), (B, 50_000));
+    let (sim, m) = after_loan(ClauseKind::Option(50_000), true);
+    assert_eq!(owner(&sim, &m), (B, 50_000));
+    // too dear for what it can spend
+    let (sim, m) = after_loan(ClauseKind::Option(2_000_000_000), true);
+    assert_eq!(owner(&sim, &m).0, A);
+    assert_eq!(sim.world.validate(), Ok(()));
+}
+
+#[test]
+fn a_fee_is_shared_without_a_penny_lost() {
+    let mut w = world_on(d(2026, 7, 10));
+    let m = player(&w, A, Status::Key);
+    w.persons[m.person.index()].birth = d(2004, 1, 1);
+    let first = w.contracts_of_person(m.person)[0];
+    let trained = w.contracts[first.index()].start;
+    // three years at C before
+    w.add_contract(Contract {
+        person: m.person,
+        team: w.senior_team(C),
+        start: trained.add_days(-3 * 365),
+        end: trained.add_days(-1),
+        weekly_wage: 100,
+        kind: ContractKind::Permanent,
+        fee: 0,
+    });
+    w.add_clause(m.contract, ClauseKind::SellOn { share: 200, to: C });
+    let mut sim = Simulation::new(w);
+    let fee = 9_000_001;
+    pay_fee(&mut sim, B, m.contract, m.person, fee);
+    let w = sim.world();
+    let line = |club, line| w.account(club).line(line);
+    let later = |to: ClubId, line| -> i64 {
+        let of = w.payments.iter().filter(|p| p.payer == B && p.payee == to);
+        of.filter(|p| p.line == line)
+            .map(|p| i64::from(p.amount))
+            .sum()
+    };
+    let got = |club, what| line(club, what) + later(club, what);
+    let (sale, part) = (got(A, Line::Sales), got(C, Line::Sales));
+    let solidarity = got(C, Line::Solidarity);
+    assert_eq!(part, 1_800_000);
+    // three years after his 16th birthday: 10 % each of the 5 %
+    assert!((125_000..=135_000).contains(&solidarity), "{solidarity}");
+    assert_eq!(sale + part + solidarity, fee);
+    let paid: i64 = w.payments.iter().map(|p| i64::from(p.amount)).sum();
+    assert_eq!(line(B, Line::Purchases), paid - fee);
+    // a third now, the rest over the next two years
+    assert!((sale / 3 - 1..=sale / 3 + 1).contains(&line(A, Line::Sales)));
+    let dues: Vec<Date> = w.payments.iter().map(|p| p.due).collect();
+    assert!(dues.contains(&d(2027, 7, 31)) && dues.contains(&d(2028, 7, 31)));
+}
+
+#[test]
+fn a_deal_no_longer_stands_once_another_club_has_the_player() {
+    let mut w = world_on(d(2026, 7, 10));
+    buyer(&mut w, B);
+    buyer(&mut w, C);
+    let m = player(&w, A, Status::Rotation);
+    let (first, second) = (
+        deal(&w, B, &m, ContractKind::Permanent, 1_000),
+        deal(&w, C, &m, ContractKind::Permanent, 2_000),
+    );
+    assert!(stands(&w, &first) && stands(&w, &second));
+    let mut sim = Simulation::new(w);
+    conclude(&mut sim, &first);
+    assert!(!stands(&sim.world, &second));
+    let w = sim.world();
+    let new = w.owner_contract(m.person, first.start).unwrap();
+    assert_eq!(w.club_of(new), B);
+    assert_eq!(w.contracts[m.contract.index()].end, w.meta.today);
+    assert!(w.account(B).transfer_budget < 1_000_000_000 - 1_000);
+    assert_eq!(w.validate(), Ok(()));
+    // nor when the buyer may sign no one
+    let mut w = world_on(d(2026, 7, 10));
+    buyer(&mut w, B);
+    w.sanctions.push(Sanction {
+        club: B,
+        season: w.account(B).season,
+        on: w.meta.today,
+        penalty: Penalty::Embargo(w.meta.today),
+        breach: Breach::Losses {
+            lost: 2,
+            allowed: 1,
+        },
+    });
+    assert!(!stands(&w, &first));
+}
+
+#[test]
+fn a_player_changes_club_twice_a_season_at_most() {
+    let mut w = world_on(d(2027, 1, 10));
+    buyer(&mut w, B);
+    let m = player(&w, A, Status::Rotation);
+    let deal = deal(&w, B, &m, ContractKind::Permanent, 1_000);
+    assert!(stands(&w, &deal));
+    let start = w.contracts[m.contract.index()].start;
+    w.contracts[m.contract.index()].start = d(2027, 1, 1);
+    for (club, from, to) in [
+        (C, start, d(2026, 7, 10)),
+        (ClubId(3), d(2026, 7, 11), d(2026, 12, 31)),
+    ] {
+        w.add_contract(Contract {
+            person: m.person,
+            team: w.senior_team(club),
+            start: from,
+            end: to,
+            weekly_wage: 100,
+            kind: ContractKind::Permanent,
+            fee: 0,
+        });
+    }
+    assert!(!stands(&w, &deal), "un quatrième club");
+}
+
+#[test]
+fn a_club_with_too_many_players_lets_the_weakest_go() {
+    let mut w = world_on(d(2026, 8, 31));
+    let free: Vec<PersonId> = (0..w.persons.len())
+        .map(PersonId::from_index)
+        .filter(|p| w.persons[p.index()].is_player())
+        .filter(|p| w.owner_contract(*p, w.meta.today).is_none())
+        .take(12)
+        .collect();
+    for &person in &free {
+        w.persons[person.index()].birth = d(2000, 1, 1);
+        w.add_contract(Contract {
+            person,
+            team: w.senior_team(A),
+            start: d(2026, 8, 1),
+            end: d(2027, 6, 30),
+            weekly_wage: 100,
+            kind: ContractKind::Permanent,
+            fee: 0,
+        });
+    }
+    let count = |w: &World| {
+        let s = squad(w, A);
+        let of = |f: fn(&Member) -> bool| s.members.iter().filter(|m| f(m)).count();
+        (of(|m| m.registered), of(|m| m.foreign))
+    };
+    assert!(count(&w).0 > 25);
+    let mut sim = Simulation::new(w);
+    trim(&mut sim, A);
+    let w = sim.world();
+    let (registered, foreign) = count(w);
+    assert!(registered == 25 && foreign <= 17, "{registered} {foreign}");
+    assert!(w.account(A).line(Line::Severance) < 0);
+    // the best are still there
+    let best = squad(w, A).members.iter().map(|m| m.ability).max();
+    assert_eq!(
+        best,
+        squad(&demo(), A).members.iter().map(|m| m.ability).max()
+    );
+    assert_eq!(w.validate(), Ok(()));
+}
+
+#[test]
+fn wages_follow_the_division_and_a_loan_never_costs_more_than_the_wage() {
+    let mut w = world_on(d(2026, 7, 10));
+    let m = player(&w, A, Status::Rotation);
+    w.contracts[m.contract.index()].weekly_wage = 1_000;
+    let loan = w.add_contract(Contract {
+        person: m.person,
+        team: w.senior_team(B),
+        start: d(2026, 7, 11),
+        end: d(2027, 6, 30),
+        weekly_wage: 900,
+        kind: ContractKind::Loan,
+        fee: 0,
+    });
+    let mut sim = Simulation::new(w);
+    change_wages(&mut sim, A, -300);
+    assert_eq!(sim.world.contracts[m.contract.index()].weekly_wage, 700);
+    assert_eq!(sim.world.contracts[loan.index()].weekly_wage, 700);
+    change_wages(&mut sim, A, 200);
+    assert_eq!(sim.world.contracts[m.contract.index()].weekly_wage, 840);
+}
+
+#[test]
+fn a_window_is_the_same_on_any_number_of_threads_and_after_a_reload() {
+    let start = || new_game(&GenParams::preset(WorldSize::Demo), rules(), 3).unwrap();
+    let (mut one, mut many) = (start().with_threads(1), start().with_threads(8));
+    let middle = d(2026, 7, 25);
+    one.advance_until(middle);
+    many.advance_until(middle);
+    assert_eq!(to_bytes(&one.world), to_bytes(&many.world));
+    let signed = |w: &World| {
+        let new = w.contracts.iter().filter(|c| c.start > d(2026, 7, 1));
+        new.count()
+    };
+    assert!(signed(&one.world) > 5, "{}", signed(&one.world));
+    let mut again = Simulation::new(ofm_world::from_bytes(&to_bytes(&one.world)).unwrap());
+    assert_eq!(again.agenda, one.agenda);
+    // past the end of the window
+    again.advance_until(d(2026, 9, 5));
+    one.advance_until(d(2026, 9, 5));
+    assert_eq!(to_bytes(&again.world), to_bytes(&one.world));
+    assert_eq!(again.agenda, one.agenda);
+    let w = &one.world;
+    assert!(transfer_window(w, NationId(0), w.meta.today).is_none());
+    for c in (0..w.clubs.len()).map(ClubId::from_index) {
+        let (s, limits) = (squad(w, c), profile(w, NationId(0)).registration());
+        let registered = s.members.iter().filter(|m| m.registered).count();
+        assert!(
+            registered <= usize::from(limits.squad),
+            "{c:?} {registered}"
+        );
+    }
+}

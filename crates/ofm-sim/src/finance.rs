@@ -253,6 +253,10 @@ mod tests {
     fn a_season_pays_what_was_expected() {
         let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
         let season = *sim.world().seasons_of(NationId(0)).last().unwrap();
+        sim.advance_until(sim.world().seasons[season.index()].end);
+        // the plans are dropped when the season closes
+        let plans = sim.world().accounts.clone();
+        let plan = |a: &Account| &plans[a.club.index()];
         sim.advance_seasons(1);
         let w = sim.world();
         assert_eq!(w.validate(), Ok(()));
@@ -267,14 +271,18 @@ mod tests {
                 share(f.revenue.at(level), f.broadcast.at(level)) * accounts.len() as i64;
             let paid = sum(&|a| a.line(Line::Broadcasting));
             assert!((paid - broadcast).abs() < 200, "{paid} pour {broadcast}");
-            assert_eq!(sum(&|a| a.line(Line::Commercial)), sum(&|a| a.commercial));
+            assert_eq!(
+                sum(&|a| a.line(Line::Commercial)),
+                sum(&|a| plan(a).commercial)
+            );
             let expected = sum(&|a| a.expected);
             let revenue = sum(&|a| a.revenue());
             let share = revenue * 100 / expected;
             assert!((95..=115).contains(&share), "recettes : {share} % du prévu");
             for a in &accounts {
                 let costs = a.line(Line::Stadium) + a.line(Line::Academy) + a.line(Line::Running);
-                assert!((costs + a.running).abs() <= 2);
+                assert!((costs + plan(a).running).abs() <= 2);
+                assert_eq!((a.club, a.running), (plan(a).club, 0));
                 assert!(a.line(Line::Wages) < 0 && a.line(Line::Tickets) > 0);
             }
         }
@@ -287,7 +295,7 @@ mod tests {
         let merit = |i: usize| {
             let club = w.teams[by_rank[i].team.index()].club;
             let a = &w.accounts[w.accounts_of(club)[0].index()];
-            a.line(Line::Broadcasting) - a.broadcasting
+            a.line(Line::Broadcasting) - plan(a).broadcasting
         };
         assert!(merit(0) > 5 * merit(by_rank.len() - 1) && merit(by_rank.len() - 1) > 0);
         // each account opens with the cash of the one before, and the live agenda is the rebuilt one

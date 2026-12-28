@@ -2,8 +2,6 @@
 //! they leave in the world, one match after the other in a fixed order.
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
 
 use ofm_core::{Rng, Stream, mix64};
 use ofm_match::{Engine, MatchInput, PlayerInput, PlayerLine, Report, TeamInput, TieInput, Trace};
@@ -15,9 +13,9 @@ use ofm_world::{
     SeasonId, TeamSheet, World,
 };
 
-use crate::finance;
 use crate::knockout::{competition, decisive_leg};
 use crate::selection::{Pick, orders, pick, same_discipline};
+use crate::{finance, in_parallel};
 
 /// Most reputed referees of each nation a continental match can call.
 const CONTINENTAL_REFEREES: usize = 4;
@@ -34,32 +32,14 @@ struct Played {
 /// morning alone and the results are applied by fixture: the number of threads changes nothing.
 pub(crate) fn play(world: &mut World, fixtures: &[FixtureId], threads: usize) {
     let referees = appoint(world, fixtures);
-    let next = AtomicUsize::new(0);
     let shared: &World = world;
-    let work = || {
-        let mut engine = Engine::new(&shared.rules.matches);
-        let mut done = Vec::new();
-        loop {
-            let i = next.fetch_add(1, Ordering::Relaxed);
-            let Some(&f) = fixtures.get(i) else {
-                return done;
-            };
-            done.push((i, play_one(shared, f, referees[i], &mut engine)));
-        }
-    };
-    let threads = threads.min(fixtures.len());
-    let mut played = if threads <= 1 {
-        work()
-    } else {
-        thread::scope(|scope| {
-            let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
-            (workers.into_iter())
-                .flat_map(|w| w.join().expect("a match does not panic"))
-                .collect()
-        })
-    };
-    played.sort_unstable_by_key(|(i, _)| *i);
-    for (_, p) in played {
+    let played = in_parallel(
+        threads,
+        fixtures.len(),
+        || Engine::new(&shared.rules.matches),
+        |engine, i| play_one(shared, fixtures[i], referees[i], engine),
+    );
+    for p in played {
         let fixture = p.sheet.fixture;
         apply(world, p);
         finance::gate(world, fixture);
@@ -435,7 +415,11 @@ fn serve(world: &mut World, person: PersonId, f: FixtureId) {
 pub(crate) fn archive(world: &mut World, season: SeasonId) {
     for e in world.editions_of_season(season).to_vec() {
         for row in world.player_seasons_in(e).to_vec() {
-            world.player_seasons[row.index()].detail = None;
+            let row = &mut world.player_seasons[row.index()];
+            row.detail = None;
+            // the mean, in hundredths, is all that history keeps of the ratings
+            let matches = u32::from(row.matches.max(1));
+            row.ratings = (row.ratings + matches / 2) / matches * matches;
         }
     }
 }

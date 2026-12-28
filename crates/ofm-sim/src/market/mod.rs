@@ -1,0 +1,455 @@
+//! The market: players signed, bought, borrowed and kept by the clubs run by the computer. On a
+//! given day each club thinks alone, from the same world, side by side; the deals are then struck
+//! one after the other in a fixed order, each checked again.
+
+mod deal;
+mod player;
+mod renew;
+mod scouting;
+mod squad;
+
+use std::cmp::Reverse;
+use std::mem;
+
+use ofm_core::{Date, Rng, Stream};
+use ofm_rules::{CalendarModel, NationProfile};
+use ofm_world::{
+    ClubId, Contract, ContractId, ContractKind, Interest, NationId, PersonId, Role, Talk, TalkEnd,
+    World, share,
+};
+
+use deal::{
+    Deal, can_be_lent, conclude, embargoed, end_of_loan, negotiate, stands, to_lend, too_young,
+};
+use player::{approachable, seasons_offered, value};
+use squad::{Member, Need, Squad};
+
+pub(crate) use deal::{LEAST_WAGE, release_player};
+pub(crate) use player::last_age;
+pub(crate) use scouting::Scouting;
+pub(crate) use squad::Squad as ClubSquad;
+
+use crate::{Due, Simulation, in_parallel};
+
+/// Nations other than its own a club looks at each time.
+const ABROAD: usize = 4;
+/// Players to borrow looked at along with each of them.
+const LENT: usize = 3;
+/// One club out of so many, each month, looks for players who will be free next season.
+const FORESIGHT: i32 = 5;
+/// Days before the end of a contract from which another club may sign the player for later.
+const AHEAD: i32 = 183;
+/// Timing mark of a player without a club, out of 50.
+const FREE_NOW: i32 = 15;
+/// Urgency from which a club looks for players while its window is closed.
+const PRESSING: i32 = 70;
+
+/// What a club may do on a day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Mode {
+    /// Its window is open.
+    Window,
+    /// Only players without a club.
+    Free,
+    /// Players whose contract ends with the season, for the next one.
+    Ahead,
+}
+
+fn calendar(w: &World, nation: NationId) -> &CalendarModel {
+    &w.rules.calendars[usize::from(w.nations[nation.index()].calendar)]
+}
+
+pub(crate) fn profile(w: &World, nation: NationId) -> &NationProfile {
+    &w.rules.profiles[usize::from(w.nations[nation.index()].profile)]
+}
+
+/// The transfer window of a nation open on `day`: its first and last days.
+pub fn transfer_window(w: &World, nation: NationId, day: Date) -> Option<(Date, Date)> {
+    let year = day.ymd().0;
+    let windows = &calendar(w, nation).transfer_windows;
+    (year - 1..=year)
+        .flat_map(|y| windows.iter().map(move |t| t.resolve(y)))
+        .find(|(open, close)| (*open..=*close).contains(&day))
+}
+
+/// The year a nation's season holding `day` starts in.
+fn season_year(w: &World, nation: NationId, day: Date) -> i32 {
+    let year = day.ymd().0;
+    year - i32::from(calendar(w, nation).season_start.resolve(year) > day)
+}
+
+pub(crate) fn season_start(w: &World, nation: NationId, day: Date) -> Date {
+    let year = season_year(w, nation, day);
+    calendar(w, nation).season_start.resolve(year)
+}
+
+/// The last day of a contract of `seasons` seasons, the one holding `start` included.
+pub(crate) fn contract_end(w: &World, nation: NationId, start: Date, seasons: i32) -> Date {
+    let year = season_year(w, nation, start);
+    calendar(w, nation).season_end.resolve(year + seasons - 1)
+}
+
+/// Adds a contract to the world and its end to the agenda.
+pub(crate) fn sign(sim: &mut Simulation, c: Contract) -> ContractId {
+    let end = c.end;
+    let id = sim.world.add_contract(c);
+    sim.agenda.push(end, Due::ContractEnd(id));
+    id
+}
+
+/// A contract ends on `on`, sooner or later than it was meant to.
+pub(crate) fn cut(sim: &mut Simulation, id: ContractId, on: Date) {
+    let old = mem::replace(&mut sim.world.contracts[id.index()].end, on);
+    sim.agenda.remove(old, &Due::ContractEnd(id));
+    if on > sim.world.meta.today {
+        sim.agenda.push(on, Due::ContractEnd(id));
+    }
+}
+
+/// The last day of a contract: a loan may end in a sale, the staff stay, the players are free.
+pub(crate) fn contract_ends(sim: &mut Simulation, id: ContractId) {
+    let w = &sim.world;
+    let c = &w.contracts[id.index()];
+    if c.end != w.meta.today {
+        return; // changed earlier today
+    }
+    if c.kind == ContractKind::Loan {
+        end_of_loan(sim, id);
+    } else if w.persons[c.person.index()].role == Role::Staff {
+        sim.renew(id);
+    }
+}
+
+/// What a club comes to after thinking: the deals it can strike, the best first, and the talks
+/// that failed.
+#[derive(Default)]
+struct Thought {
+    deals: Vec<Deal>,
+    talks: Vec<Talk>,
+}
+
+/// Clubs and players who talked lately, sorted.
+type Refused = Vec<(ClubId, PersonId)>;
+
+fn refused(w: &World) -> Refused {
+    let failed = w
+        .talks
+        .iter()
+        .filter(|t| !matches!(t.end, TalkEnd::Signed(_)));
+    let mut all: Refused = failed.map(|t| (t.club, t.person)).collect();
+    all.sort_unstable();
+    all
+}
+
+/// Weighs a player for a place to fill; `None` if the club cannot have him.
+fn weigh(
+    w: &World,
+    squad: &Squad,
+    need: &Need,
+    person: PersonId,
+    (mode, start): (Mode, Date),
+) -> Option<Interest> {
+    let today = w.meta.today;
+    if !approachable(w, person)
+        || too_young(w, person, squad.nation, start)
+        || seasons_offered(w, person, start) == 0
+    {
+        return None;
+    }
+    let contract = w.owner_contract(person, today.add_days(1));
+    let end = contract.map(|c| w.contracts[c.index()].end);
+    let fits = match (mode, end) {
+        (Mode::Window, None) | (Mode::Free, None) => true,
+        (Mode::Window, Some(end)) => end > start,
+        (Mode::Ahead, Some(end)) => end == start.add_days(-1),
+        _ => false,
+    };
+    if !fits || contract.is_some_and(|c| w.club_of(c) == squad.club) {
+        return None;
+    }
+    let (p, account) = (&w.persons[person.index()], w.account(squad.club));
+    let ability = p.ability();
+    let middle = (need.range.0 + need.range.1) / 2;
+    let price = match (mode, contract) {
+        (Mode::Window, Some(_)) => value(w, person, today),
+        _ => 0,
+    };
+    let part = |amount: i64, of: i64| (amount * 100 / of.max(1)).clamp(0, 100) as i32;
+    let cost = part(price, account.transfer_budget);
+    let wage = part(squad.wage(w, ability), squad.room(w));
+    // he earns much more than the club pays
+    let earns = contract.map_or(0, |c| i64::from(w.contracts[c.index()].weekly_wage));
+    if mode != Mode::Free && earns * 10 > squad.wage(w, ability) * 14 {
+        return None;
+    }
+    // too dear to buy: he could still come on loan
+    if cost == 100 && !can_be_lent(w, contract.expect("a price"), today) {
+        return None;
+    }
+    let growth = (i32::from(p.potential) * 10 - ability) / 4;
+    let age = p.birth.age_on(today);
+    // the price already tells what a player without a club saves
+    let timing = end.map_or(FREE_NOW, |end| {
+        50 - (end.days() - today.days()).min(1_825) * 50 / 1_825
+    });
+    Some(Interest {
+        need: (need.urgency / 2 + (25 + ability - middle).clamp(0, 50)) as i16,
+        value: (60 + growth - 5 * (age - 24).max(0)).clamp(0, 100) as i16,
+        finances: (100 - cost.max(wage)) as i16,
+        timing: timing as i16,
+    })
+}
+
+/// What every club knows on a day.
+struct Known<'a> {
+    players: &'a Scouting,
+    /// Under the nation of their club.
+    to_lend: Scouting,
+    refused: Refused,
+}
+
+/// A club looks at its squad, picks the place it most needs to fill, looks at a handful of
+/// players and talks to the best.
+fn think(w: &World, known: &Known, club: ClubId, mode: Mode) -> Thought {
+    let (rules, today) = (&w.rules.market, w.meta.today);
+    let mut out = Thought::default();
+    let nation = w.nation_of_team(w.senior_team(club));
+    let start = match mode {
+        Mode::Window | Mode::Free => today.add_days(1),
+        Mode::Ahead => contract_end(w, nation, today, 1).add_days(1),
+    };
+    if embargoed(w, club, today) {
+        return out;
+    }
+    let squad = Squad::new(w, club, start);
+    if squad.room(w) < LEAST_WAGE || squad.members.len() >= usize::from(rules.squad[1]) {
+        return out;
+    }
+    let key = (today.days() as u64) << 20 | u64::from(club.0) | (mode as u64) << 40;
+    let mut rng = Rng::substream(w.meta.seed, Stream::Market, key);
+    // a place that no one can fill must not hide the others
+    let need = (squad.needs(w).into_iter())
+        .filter(|n| mode == Mode::Window || n.urgency >= PRESSING)
+        .map(|n| (n.urgency + rng.below(25) as i32, n))
+        .max_by_key(|(urgency, n)| (*urgency, Reverse(n.position as usize)));
+    let Some((_, need)) = need else {
+        return out;
+    };
+    let half = usize::from(rules.candidates) / 2;
+    let mut found = Vec::with_capacity(2 * half);
+    let place = need.position;
+    let scouts = known.players;
+    scouts.sample(&mut rng, (nation, place), need.range, half, &mut found);
+    for _ in 0..ABROAD {
+        let other = NationId(rng.below(w.nations.len() as u32));
+        let count = half / ABROAD;
+        scouts.sample(&mut rng, (other, place), need.range, count, &mut found);
+        // a player to borrow can be better than those the club could pay
+        let better = (need.range.0, need.range.1 + 15);
+        let lender = if rng.below(4) > 0 { nation } else { other };
+        (known.to_lend).sample(&mut rng, (lender, place), better, LENT, &mut found);
+    }
+    found.sort_unstable();
+    found.dedup();
+    let mut rated: Vec<(PersonId, Interest)> = (found.into_iter())
+        .filter(|p| known.refused.binary_search(&(club, *p)).is_err())
+        .filter_map(|p| Some((p, weigh(w, &squad, &need, p, (mode, start))?)))
+        .collect();
+    rated.sort_by_key(|(p, interest)| (Reverse(interest.total()), *p));
+    for (person, interest) in rated.into_iter().take(usize::from(rules.talks)) {
+        match negotiate(w, &squad, &need, person, interest, (mode, start), &mut rng) {
+            Ok(deal) => out.deals.push(deal),
+            Err(end) => out.talks.push(Talk {
+                on: today,
+                club,
+                person,
+                end,
+            }),
+        }
+    }
+    out
+}
+
+/// The clubs think, then strike their deals: at most one each. A player wanted by several clubs
+/// takes the offer he likes best; the others turn to their next choice.
+fn hold(sim: &mut Simulation, clubs: &[(ClubId, Mode)]) {
+    if clubs.is_empty() {
+        return;
+    }
+    let scouts = (sim.scouts.take()).unwrap_or_else(|| Scouting::new(&sim.world));
+    let w = &sim.world;
+    let window = clubs.iter().any(|(_, mode)| *mode == Mode::Window);
+    let lenders = if window { w.clubs.len() } else { 0 };
+    let tomorrow = w.meta.today.add_days(1);
+    let to_lend = in_parallel(
+        sim.threads,
+        lenders,
+        || (),
+        |(), i| to_lend(w, ClubId::from_index(i), tomorrow),
+    );
+    let known = Known {
+        players: &scouts,
+        to_lend: Scouting::of(w, to_lend.into_iter().flatten()),
+        refused: refused(w),
+    };
+    let thoughts = in_parallel(
+        sim.threads,
+        clubs.len(),
+        || (),
+        |(), i| think(w, &known, clubs[i].0, clubs[i].1),
+    );
+    sim.scouts = Some(scouts);
+    let mut plans = Vec::with_capacity(thoughts.len());
+    for t in thoughts {
+        sim.world.talks.extend(t.talks);
+        plans.push(t.deals.into_iter().peekable());
+    }
+    loop {
+        let mut offers: Vec<(PersonId, Reverse<i16>, ClubId, usize)> = (plans.iter_mut())
+            .enumerate()
+            .filter_map(|(i, plan)| {
+                let d = plan.peek()?;
+                Some((d.person, Reverse(d.marks.total()), d.club, i))
+            })
+            .collect();
+        if offers.is_empty() {
+            return;
+        }
+        offers.sort_unstable();
+        let mut taken = None;
+        for (person, _, club, plan) in offers {
+            let deal = plans[plan].next().expect("an offer");
+            if taken == Some(person) {
+                sim.world.talks.push(Talk {
+                    on: sim.world.meta.today,
+                    club,
+                    person,
+                    end: TalkEnd::ChoseAnother,
+                });
+            } else if stands(&sim.world, &deal) {
+                conclude(sim, &deal);
+                taken = Some(person);
+                plans[plan] = Vec::new().into_iter().peekable();
+            }
+        }
+    }
+}
+
+/// The nation of each club whose season has started.
+fn nations(w: &World) -> Vec<Option<NationId>> {
+    let started: Vec<bool> = (0..w.nations.len())
+        .map(|n| {
+            let season = w.season_at(NationId::from_index(n), w.meta.today);
+            season.is_some_and(|s| !w.seasons[s.index()].synthetic)
+        })
+        .collect();
+    (0..w.clubs.len())
+        .map(|c| w.nation_of_team(w.senior_team(ClubId::from_index(c))))
+        .map(|n| started[n.index()].then_some(n))
+        .collect()
+}
+
+/// A day of the market, once the matches are played.
+pub(crate) fn day(sim: &mut Simulation) {
+    let w = &mut sim.world;
+    let today = w.meta.today;
+    let forgotten = today.add_days(-i32::from(w.rules.market.memory));
+    let old = w.talks.partition_point(|t| t.on < forgotten);
+    w.talks.drain(..old);
+    let open: Vec<Option<(Date, Date)>> = (0..w.nations.len())
+        .map(|n| transfer_window(w, NationId::from_index(n), today))
+        .collect();
+    if open.iter().all(Option::is_none) {
+        return;
+    }
+    let nations = nations(w);
+    let every = i32::from(w.rules.market.every);
+    let clubs: Vec<(ClubId, Mode)> = (nations.iter().enumerate())
+        .filter(|(c, n)| {
+            n.is_some_and(|n| open[n.index()].is_some())
+                && (*c as i32 + today.days()).rem_euclid(every) == 0
+        })
+        .map(|(c, _)| (ClubId::from_index(c), Mode::Window))
+        .collect();
+    hold(sim, &clubs);
+    for (c, nation) in nations.into_iter().enumerate() {
+        if nation.is_some_and(|n| open[n.index()].is_some_and(|(_, close)| close == today)) {
+            trim(sim, ClubId::from_index(c));
+        }
+    }
+}
+
+/// The last day of a window: a club breaks the contracts of the players it cannot register, the
+/// weakest first.
+fn trim(sim: &mut Simulation, club: ClubId) {
+    let tomorrow = sim.world.meta.today.add_days(1);
+    loop {
+        let squad = Squad::new(&sim.world, club, tomorrow);
+        let limits = profile(&sim.world, squad.nation).registration();
+        let over = |f: fn(&Member) -> bool, most: u8| {
+            let count = squad.members.iter().filter(|m| f(m)).count();
+            (count > usize::from(most)).then_some(f)
+        };
+        let Some(among) =
+            over(|m| m.foreign, limits.foreigners).or_else(|| over(|m| m.registered, limits.squad))
+        else {
+            return;
+        };
+        let weakest = (squad.members.iter())
+            .filter(|m| among(m) && !m.borrowed)
+            .min_by_key(|m| (squad.status(&sim.world, m.person), m.ability, m.person));
+        let Some(m) = weakest else { return };
+        release_player(sim, m.contract);
+    }
+}
+
+/// Once a month, after the wages: contracts are renewed, clubs short of players look for free
+/// ones, and all of them for those who will be free next season.
+pub(crate) fn month(sim: &mut Simulation) {
+    let today = sim.world.meta.today;
+    renew::renewals(sim, &nations(&sim.world));
+    let w = &sim.world;
+    let mut clubs = Vec::new();
+    for (c, nation) in nations(w).into_iter().enumerate() {
+        let (Some(nation), club) = (nation, ClubId::from_index(c)) else {
+            continue;
+        };
+        if transfer_window(w, nation, today).is_none() {
+            clubs.push((club, Mode::Free));
+        }
+        let left = contract_end(w, nation, today, 1).days() - today.days();
+        let turn = (c as i32 + today.days() / 30).rem_euclid(FORESIGHT) == 0;
+        if turn && (2..AHEAD).contains(&left) {
+            clubs.push((club, Mode::Ahead));
+        }
+    }
+    // a club strikes one deal at a time: those of a kind go together
+    clubs.sort_unstable_by_key(|(club, mode)| (*mode, *club));
+    let ahead = clubs.partition_point(|(_, mode)| *mode < Mode::Ahead);
+    hold(sim, &clubs[..ahead]);
+    hold(sim, &clubs[ahead..]);
+}
+
+/// Wages of a senior squad change with the division, as contracts provide.
+pub(crate) fn change_wages(sim: &mut Simulation, club: ClubId, by: i64) {
+    let w = &mut sim.world;
+    let tomorrow = w.meta.today.add_days(1);
+    for id in w.contracts_of_team(w.senior_team(club)).to_vec() {
+        let c = &w.contracts[id.index()];
+        let runs = c.end >= tomorrow && c.kind == ContractKind::Permanent;
+        if !runs || !w.persons[c.person.index()].is_player() {
+            continue;
+        }
+        let wage = share(i64::from(c.weekly_wage), 1_000 + by).max(LEAST_WAGE) as u32;
+        let loan = w.loan_of(c.person, tomorrow);
+        w.contracts[id.index()].weekly_wage = wage;
+        if let Some(loan) = loan {
+            // the borrower never pays more than the wage
+            let part = &mut w.contracts[loan.index()].weekly_wage;
+            *part = (*part).min(wage);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

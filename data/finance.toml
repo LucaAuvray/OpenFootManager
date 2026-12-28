@@ -25,6 +25,7 @@ interest = 80
 opening_cash = 200
 reserve = 100
 spend = 500
+wage_spend = 150
 sale_share = 800
 owner = 250
 # Droits de la division quittée, versés les saisons qui suivent une descente.

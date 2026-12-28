@@ -5,7 +5,10 @@ mod naming;
 mod people;
 mod seasons;
 
-pub use people::{PERSONS_PER_CLUB, SENIOR_SHAPE, STAFF_PER_CLUB, U19_SHAPE};
+pub(crate) use people::club_spread;
+pub use people::{
+    Newcomer, PERSONS_PER_CLUB, SENIOR_SHAPE, STAFF_PER_CLUB, U19_SHAPE, add_newcomer, grow_up,
+};
 
 use std::collections::HashSet;
 

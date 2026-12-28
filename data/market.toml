@@ -10,6 +10,8 @@ value_by_age = [[15, 600], [18, 800], [21, 1_000], [26, 1_000], [28, 850], [30, 
 value_by_days = [[0, 100], [180, 300], [365, 600], [730, 850], [1_095, 1_000], [1_825, 1_150]]
 # Plus long contrat proposé, par âge, en années (3 au plus avant 18 ans, 5 au plus ensuite).
 years = [[24, 5], [28, 4], [30, 3], [32, 2], [34, 1]]
+# Plus long contrat selon le niveau de l'effectif : les petits clubs signent pour une ou deux saisons.
+years_by_level = [[100, 1], [120, 2], [140, 3], [155, 5]]
 
 # Effectif sénior voulu, dans l'ordre des postes : gardien, central, latéral, milieu défensif, milieu, milieu
 # de côté, meneur, ailier, avant-centre ; puis bornes entre lesquelles un club vend et achète.
@@ -17,14 +19,14 @@ depth = [3, 4, 4, 2, 3, 2, 2, 2, 3]
 squad = [20, 28]
 # Réflexion d'un club : un jour sur `every` pendant une fenêtre, tant de joueurs regardés, tant de
 # négociations ouvertes ; un refus est retenu `memory` jours.
-every = 3
+every = 5
 candidates = 40
 talks = 3
 memory = 30
 
 # Prix demandé, en part de la valeur : titulaire, remplaçant, joueur en trop ; supplément pour un rival de la
 # même division, rabais d'un club endetté. Puis le plus qu'un acheteur accepte de payer.
-seller = { key = 1_350, rotation = 1_050, surplus = 700, rival = 100, debt = 200 }
+seller = { key = 1_250, rotation = 1_050, surplus = 700, rival = 100, debt = 200 }
 buyer = 1_250
 agents = 50
 solidarity = 50
@@ -38,4 +40,4 @@ option = 350
 obligation = 100
 
 # Réponse d'un joueur : somme de notes, accord à partir de 0.
-answer = { raise = 100, free = 750, free_step = 100, wage = 50, playing_time = 20, reputation = 40, level = 30, home = 10 }
+answer = { raise = 50, free = 900, free_first = 1_150, free_step = 100, free_least = 700, wage = 50, playing_time = 20, reputation = 40, level = 30, home = 10 }

@@ -48,6 +48,10 @@ impl NamePool {
             .collect();
         NamePool { first, last }
     }
+
+    fn draw(&self, rng: &mut Rng) -> (NameId, NameId) {
+        (*rng.pick(&self.first), *rng.pick(&self.last))
+    }
 }
 
 pub(crate) struct ClubContext<'a> {
@@ -82,15 +86,47 @@ const CLUB_SPREAD_TENTHS: i32 = 12;
 const PLAYER_SPREAD_TENTHS: i32 = 15;
 /// Under-19 squads sit this many levels below their senior club.
 const U19_GAP: i32 = 5;
+/// How much more or less than that, in levels, a boy gains when he becomes a senior player.
+const GROWTH_SPREAD: i32 = 2;
 
 /// The club's level in tenths: its division's base, moved by its nation and by its reputation
 /// rank.
 fn club_level_tenths(ctx: &ClubContext) -> i32 {
     let base = division_level(ctx.tier, ctx.tiers) + ctx.nation_level;
-    let (rank, last) = (ctx.rank as i32, ctx.clubs as i32 - 1);
-    base + (CLUB_SPREAD_TENTHS * (last - 2 * rank))
+    base + club_spread(ctx.rank, ctx.clubs)
+}
+
+/// What the reputation rank of a club in its division adds to its level, in tenths.
+pub(crate) fn club_spread(rank: usize, clubs: usize) -> i32 {
+    let (rank, last) = (rank as i32, clubs as i32 - 1);
+    (CLUB_SPREAD_TENTHS * (last - 2 * rank))
         .checked_div(last)
         .unwrap_or(0)
+}
+
+/// Who joins an academy: his nation, his position, the level of the club in tenths, his age.
+pub struct Newcomer {
+    pub nation: NationId,
+    pub position: Position,
+    pub level: i32,
+    pub ages: (i32, i32),
+}
+
+/// Adds a boy to the world, as the generator would have. His names are those of two of
+/// `namesakes`.
+pub fn add_newcomer(
+    w: &mut World,
+    rng: &mut Rng,
+    namesakes: &[PersonId],
+    new: &Newcomer,
+    on: Date,
+) -> PersonId {
+    let name = |rng: &mut Rng| &w.persons[rng.pick(namesakes).index()];
+    let names = (name(rng).first_name, name(rng).last_name);
+    let mut p = person(rng, names, new.nation, Role::Player, new.ages, on);
+    let own = new.level - U19_GAP * 10 + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
+    fill_player(&mut p, rng, new.position, (own + 5).div_euclid(10));
+    w.add_person(p)
 }
 
 /// Senior squad, under-19 squad and staff of one club, each with a contract.
@@ -106,7 +142,8 @@ pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
         for (&position, &count) in Position::ALL.iter().zip(&shape) {
             for _ in 0..count {
                 let nation = club_nationality(rng, ctx);
-                let mut p = person(rng, ctx.pools, nation, Role::Player, ages, ctx.start);
+                let names = ctx.pools[nation.index()].draw(rng);
+                let mut p = person(rng, names, nation, Role::Player, ages, ctx.start);
                 let own = squad_level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
                 fill_player(&mut p, rng, position, (own + 5).div_euclid(10));
                 let mut wage = w.rules.market.wage.at(i64::from(p.ability()));
@@ -120,7 +157,8 @@ pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
     }
     for _ in 0..STAFF_PER_CLUB {
         let nation = club_nationality(rng, ctx);
-        let p = person(rng, ctx.pools, nation, Role::Staff, (30, 65), ctx.start);
+        let names = ctx.pools[nation.index()].draw(rng);
+        let p = person(rng, names, nation, Role::Staff, (30, 65), ctx.start);
         let of_a_player = w.rules.market.wage.at(i64::from(club_level));
         let wage = share(of_a_player, rng.range(80, 400));
         sign(w, rng, p, senior, 5, wage, ctx);
@@ -153,7 +191,8 @@ pub(crate) fn add_free_people(
                 rng = stream(seed, KIND_FREE, (i / FREE_BATCH) as usize);
             }
             let nation = NationId(rng.below(pools.len() as u32));
-            let mut p = person(&mut rng, pools, nation, role, ages, start);
+            let names = pools[nation.index()].draw(&mut rng);
+            let mut p = person(&mut rng, names, nation, role, ages, start);
             if role == Role::Player {
                 let base = rng.range(3, 12);
                 let position = *rng.pick(&Position::ALL);
@@ -198,15 +237,12 @@ fn club_nationality(rng: &mut Rng, ctx: &ClubContext) -> NationId {
 /// A person with player data at zero.
 fn person(
     rng: &mut Rng,
-    pools: &[NamePool],
+    (first_name, last_name): (NameId, NameId),
     nation: NationId,
     role: Role,
     (youngest, oldest): (i32, i32),
     start: Date,
 ) -> Person {
-    let pool = &pools[nation.index()];
-    let first_name = *rng.pick(&pool.first);
-    let last_name = *rng.pick(&pool.last);
     let age = rng.range(youngest, oldest);
     Person {
         first_name,
@@ -276,6 +312,21 @@ fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, base: i32) {
     let level = p.level();
     p.potential = rng.range(i32::from(level), 20) as u8;
     p.reputation = u16::from(level) * 400 + rng.below(400) as u16;
+}
+
+/// A boy of an academy becomes a senior player: he makes up what separates an academy from its
+/// club, more or less, without going over his potential.
+pub fn grow_up(p: &mut Person, rng: &mut Rng) {
+    let left = i32::from(p.potential) - i32::from(p.level());
+    let gain = (U19_GAP + rng.range(-GROWTH_SPREAD, GROWTH_SPREAD)).clamp(0, left.max(0));
+    let keeper = p.best_position() == Position::Goalkeeper;
+    for a in Attr::ALL {
+        if keeper || !Attr::GOALKEEPING.contains(&a) {
+            let value = &mut p.attrs[a as usize];
+            *value = (i32::from(*value) + gain).min(20) as u8;
+        }
+    }
+    p.reputation += gain as u16 * 400;
 }
 
 /// Adds the person with a contract from the start of the nation's first season to the end of

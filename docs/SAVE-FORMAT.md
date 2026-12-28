@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **6**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **7**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -28,11 +28,23 @@ Chaque section :
 Octets stockés = taille décompressée (u32), puis une trame zstd (niveau 3). Le contenu décompressé est
 la table sérialisée en postcard.
 
-**Tables en colonnes.** `PERS`, `CONT`, `FIXT` et `PSEA`, les plus lourdes, sont rangées par colonnes :
-le nombre de lignes, puis le premier champ de toutes les lignes, puis le deuxième, etc., dans l'ordre
-donné par `columnar!` (`crates/ofm-world/src/columns.rs`). Des valeurs de même nature côte à côte se
-compressent bien mieux : le monde complet pèse 25 Mo à la création au lieu de 46, et prend 2,4 Mo par
-saison au lieu de 4,2. Un champ oublié dans `columnar!` ne compile pas.
+**Tables en colonnes.** `PERS`, `CONT`, `FIXT`, `PSEA` et `ACCT`, les plus lourdes, sont rangées par
+colonnes : le nombre de lignes, puis le premier champ de toutes les lignes, puis le deuxième, etc., dans
+l'ordre donné par `columnar!` (`crates/ofm-world/src/columns.rs`). Des valeurs de même nature côte à côte
+se compressent bien mieux. Un champ oublié dans `columnar!` ne compile pas. Deux transformations réversibles
+précèdent la compression :
+
+- *un champ qui se déduit presque des autres de sa ligne* (`Related`) est écrit par écart : attributs
+  autour de la moyenne de ceux qui précèdent, réputation autour de 400 par niveau, poids autour de la
+  taille moins 105, stade autour de celui de l'équipe à domicile, visiteur autour du receveur, minutes
+  autour de 90 par titularisation, somme des notes par sa moyenne quand elle est entière ;
+- *une colonne de nombres* se range de trois façons : telle quelle (`Plain`), par écart avec la ligne du
+  dessus (`Step`, pour des identifiants voisins), ou octet par octet (`Bytes` : l'octet de poids faible de
+  toutes les lignes, puis le suivant…, pour des nombres dispersés).
+
+Le monde complet pèse 22 Mo à la création, puis prend 3,2 Mo la première saison et 2,6 Mo les suivantes :
+48,6 Mo après dix saisons, pour un budget de 50 (`ten_seasons_of_the_full_world_fit_the_file_budget`). **La
+marge est mince** : toute table qui grandit avec les saisons doit être pesée avant d'être ajoutée.
 
 ## Sections
 
@@ -63,6 +75,11 @@ saison au lieu de 4,2. Un champ oublié dans `columnar!` ne compile pas.
 | `SHEE` | `Vec<MatchSheet>` : feuilles des derniers matchs, dans l'ordre où ils ont été joués |
 | `PSEA` | `Vec<PlayerSeason>` : ce qu'un joueur a fait pour une équipe dans une édition |
 | `BANS` | `Vec<Ban>` : suspensions à purger, triées par joueur |
+| `CLAU` | `Vec<Clause>` : clauses des contrats (libération, option, obligation, pourcentage à la revente), triées par contrat |
+| `PAYM` | `Vec<Payment>` : échéances d'indemnités à venir, triées ; une ligne payée disparaît |
+| `ACCT` | `Vec<Account>` : compte d'un club pour une saison : ouverture, budgets, total de chaque poste |
+| `SANC` | `Vec<Sanction>` : sanctions du contrôle financier |
+| `TALK` | `Vec<Talk>` : issue des négociations récentes, avec sa raison ; gardées quelques jours |
 
 L'identifiant d'une ligne est son indice dans sa table.
 
@@ -119,6 +136,11 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 7** (jalon 3) : ajout des sections `CLAU`, `PAYM`, `ACCT`, `SANC` et `TALK` après `BANS`.
+  `Contract` gagne `kind` (définitif ou prêt) et `fee`, `Role` gagne `Retired`.
+  `RULE` porte les règles du marché (`market`), des finances (`finance`), les fenêtres de transferts, les
+  limites d'effectif et le contrôle financier. Colonnes rangées par écart ou octet par octet. Une saison
+  close perd ses plans (`commercial` à `transfer_budget`) et garde des notes leur moyenne au centième.
 - **Version 6** (jalon 3) : zstd remplace LZ4 ; `PERS`, `CONT`, `FIXT` et `PSEA` sont rangées par
   colonnes. Le contenu du monde ne change pas.
 - **Version 5** (jalon 2) : ajout des sections `SHEE`, `PSEA` et `BANS` après `CCOE`. `Person` gagne
@@ -140,7 +162,7 @@ avec la première version publique.
   `chances_per_level`.
 - **Version 1** (jalon 0) : les dix premières sections.
 
-## Invariants de la version 6
+## Invariants de la version 7
 
 Contrôlés par `World::validate()` avant la reconstruction des index (donc sans les lire) :
 
@@ -155,7 +177,11 @@ Contrôlés par `World::validate()` avant la reconstruction des index (donc sans
 - une feuille porte sur un match joué ; les feuilles sont triées par date puis par rencontre, sans joueur
   en double, avec un arbitre qui en est un, une formation connue et des consignes entre −2 et 2 ;
 - un joueur a au plus une ligne `PSEA` par équipe et par édition ;
-- une suspension porte sur un match joué, et il lui reste au moins un match à purger.
+- une suspension porte sur un match joué, et il lui reste au moins un match à purger ;
+- une personne n'a jamais deux contrats définitifs en même temps, ni deux prêts ; un prêt tient dans
+  un contrat définitif ;
+- les clauses et les échéances sont triées, une échéance n'est jamais passée ;
+- l'ouverture d'un compte est la trésorerie du compte précédent du même club.
 
 L'agenda des échéances n'est pas sauvegardé : il se reconstruit au chargement, comme les index, à
 partir des tables et de `today` : rencontres non jouées, tirages de coupe en attente, fins de
