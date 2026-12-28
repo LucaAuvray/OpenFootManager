@@ -246,6 +246,32 @@ pub struct Balance {
     pub penalty_permille: u16,
     /// Length of an automatically renewed contract.
     pub renewal_years: u8,
+    pub nation_level: NationLevel,
+}
+
+/// How far the squads and reputations of a generated nation sit from the reference division
+/// levels, in tenths of a level: evenly from `best` (strength rank 1) to `worst` (rank `ranks`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NationLevel {
+    pub best: i16,
+    pub worst: i16,
+    pub ranks: u8,
+    /// Club reputation lost per tenth of a level under `best`.
+    pub reputation_per_tenth: u16,
+}
+
+impl NationLevel {
+    pub fn tenths(&self, strength: u8) -> i32 {
+        let (best, worst) = (i32::from(self.best), i32::from(self.worst));
+        let steps = i32::from(strength.min(self.ranks)) - 1;
+        best + (worst - best) * steps / (i32::from(self.ranks) - 1)
+    }
+
+    /// Offset of the clubs' reputation, 0 for the strongest nation.
+    pub fn reputation(&self, strength: u8) -> i32 {
+        (self.tenths(strength) - i32::from(self.best)) * i32::from(self.reputation_per_tenth)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -416,7 +442,12 @@ impl Balance {
             "extra_time_percent",
             "au plus 100 %",
         )?;
-        ensure(self.renewal_years >= 1, "renewal_years", "au moins 1 an")
+        ensure(self.renewal_years >= 1, "renewal_years", "au moins 1 an")?;
+        ensure(
+            self.nation_level.ranks >= 2 && self.nation_level.worst <= self.nation_level.best,
+            "nation_level",
+            "au moins 2 rangs, worst au plus égal à best",
+        )
     }
 }
 
@@ -854,6 +885,20 @@ mod tests {
         .unwrap_err();
         assert_eq!(e.file, "nations/x.toml");
         assert!(e.to_string().contains("pyramd"), "{e}");
+    }
+
+    #[test]
+    fn nation_level_falls_evenly_with_the_strength_rank() {
+        let level = NationLevel {
+            best: 10,
+            worst: -30,
+            ranks: 5,
+            reputation_per_tenth: 50,
+        };
+        let tenths: Vec<i32> = (1..=6).map(|s| level.tenths(s)).collect();
+        assert_eq!(tenths, [10, 0, -10, -20, -30, -30]); // beyond the last rank: the last level
+        assert_eq!(level.reputation(1), 0); // the best nations keep the whole scale
+        assert_eq!(level.reputation(5), -2_000);
     }
 
     #[test]

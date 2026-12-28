@@ -395,9 +395,13 @@ rang 1 au rang 40. Le calcul du score ne dépend que des écarts de force : l'é
   (en données) avec un bruit seedé, de sorte que le classement de départ suive à peu près la
   force ;
 - coefficients des clubs d'élite pour les mêmes saisons, selon leur réputation et leur nation ;
-- tenants du titre 2025-26 de C1, C2 et C3, tirés selon la réputation parmi les clubs d'élite ;
+- tenants du titre 2025-26 de C1, C2 et C3 : trois clubs différents, tirés parmi les quatre plus
+  réputés de chaque élite, avec une chance qui croît comme le cube de leurs points de la saison
+  (une chance selon la seule réputation donnerait presque autant de titres aux petites nations) ;
 - saison nationale précédente : le classement d'élite complet est inventé (le 1a n'inventait que
-  les quatre premiers), avec le vainqueur et le finaliste de la coupe.
+  les quatre premiers), avec le vainqueur et le finaliste de la coupe ; la chance d'un club croît
+  comme le carré de sa réputation au-dessus de la plus basse, pour que le champion inventé soit en
+  général parmi les plus réputés, comme dans une saison jouée.
 
 La courbe de départ est calibrée par simulation de masse pour égaler l'équilibre que le jeu
 atteint de lui-même. Le classement des nations ne doit pas s'effondrer ni s'inverser dès les

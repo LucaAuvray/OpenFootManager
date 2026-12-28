@@ -8,9 +8,9 @@ use crate::ids::*;
 use crate::model::*;
 use crate::world::World;
 
-/// Adds the closed, synthetic season of `nation` starting in `year`: the top league's first four
-/// and the cup's winner and finalist, drawn by reputation, so that the first supercup has its
-/// participants. `tiers` holds the senior teams of each division, top first.
+/// Adds the closed, synthetic season of `nation` starting in `year`: the top league's
+/// standings and the cup's winner and finalist, drawn by reputation, so that the first supercup
+/// and the first continental season have their participants. `tiers` holds the senior teams of each division, top first.
 pub(crate) fn invent_previous_season(
     w: &mut World,
     seed: u64,
@@ -48,7 +48,7 @@ pub(crate) fn invent_previous_season(
         synthetic: true,
     });
 
-    let top = draw_by_reputation(w, &mut rng, &tiers[0], 4);
+    let top = draw_by_reputation(w, &mut rng, &tiers[0], tiers[0].len());
     let edition = w.add_edition(Edition {
         competition: league,
         season,
@@ -100,17 +100,29 @@ pub(crate) fn invent_previous_season(
     season
 }
 
-/// Draws up to `count` teams of `pool` without replacement, each with odds proportional to its
-/// club's reputation plus one, so that every club stays in the draw.
+/// Draws up to `count` teams of `pool` without replacement. The odds grow with the square of the
+/// reputation above the pool's lowest, so that the invented season looks like a played one; every
+/// club stays in the draw.
 fn draw_by_reputation(w: &World, rng: &mut Rng, pool: &[TeamId], count: usize) -> Vec<TeamId> {
-    let weight = |t: &TeamId| u32::from(w.clubs[w.teams[t.index()].club.index()].reputation) + 1;
-    let mut pool = pool.to_vec();
+    let reputation = |t: &TeamId| u32::from(w.clubs[w.teams[t.index()].club.index()].reputation);
+    let lowest = pool.iter().map(reputation).min().unwrap_or(0);
+    let weighted = (pool.iter())
+        .map(|t| (*t, ((reputation(t) - lowest) / 10).pow(2) + 1))
+        .collect();
+    draw_weighted(rng, weighted, count)
+}
+
+/// Draws up to `count` teams without replacement, each with odds proportional to its weight.
+pub(crate) fn draw_weighted(
+    rng: &mut Rng,
+    mut pool: Vec<(TeamId, u32)>,
+    count: usize,
+) -> Vec<TeamId> {
     let mut drawn = Vec::new();
     while drawn.len() < count && !pool.is_empty() {
-        let mut ticket = rng.below(pool.iter().map(weight).sum());
-        let i = pool
-            .iter()
-            .position(|t| match ticket.checked_sub(weight(t)) {
+        let mut ticket = rng.below(pool.iter().map(|&(_, weight)| weight).sum());
+        let i = (pool.iter())
+            .position(|&(_, weight)| match ticket.checked_sub(weight) {
                 Some(rest) => {
                     ticket = rest;
                     false
@@ -118,7 +130,7 @@ fn draw_by_reputation(w: &World, rng: &mut Rng, pool: &[TeamId], count: usize) -
                 None => true,
             })
             .expect("the ticket falls within the total weight");
-        drawn.push(pool.remove(i));
+        drawn.push(pool.remove(i).0);
     }
     drawn
 }

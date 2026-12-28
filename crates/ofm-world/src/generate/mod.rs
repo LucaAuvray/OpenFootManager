@@ -1,5 +1,6 @@
 //! Fictional world generator. Integers only, one random stream per nation and per club.
 
+mod continental;
 mod naming;
 mod people;
 mod seasons;
@@ -58,6 +59,8 @@ const KIND_CLUB: u64 = 2;
 const KIND_FREE: u64 = 3;
 const KIND_RULES: u64 = 4;
 const KIND_HISTORY: u64 = 5;
+const KIND_STRENGTH: u64 = 6;
+const KIND_CONTINENTAL: u64 = 7;
 
 const CLUB_WORDS: &[&str] = &[
     "FC", "SC", "AC", "Club", "Athletic", "Racing", "Olympic", "City", "Rovers", "Union", "Sport",
@@ -98,6 +101,8 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
     let offset_profile = rng.below(rules.profiles.len() as u32) as usize;
     let offset_calendar = rng.below(rules.calendars.len() as u32) as usize;
 
+    let strengths = nation_strengths(seed, params.nations);
+
     // Nations first, with their cities, competitions and name pools: foreign players need every pool.
     let mut nation_names = HashSet::new();
     let mut codes = HashSet::new();
@@ -120,7 +125,7 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
             name_style: style,
             profile: u16::try_from(profile).expect("at most 65 536 profiles"),
             calendar: u16::try_from(calendar).expect("at most 65 536 calendars"),
-            strength: u8::try_from(n + 1).unwrap_or(u8::MAX),
+            strength: strengths[n],
         });
 
         let first_city = w.cities.len();
@@ -139,6 +144,8 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
     let mut divisions = Vec::new();
     for (nation, style, first_city, city_count, sizes, first_year) in &plans {
         let model = &rules.calendars[usize::from(w.nations[nation.index()].calendar)];
+        let strength = w.nations[nation.index()].strength;
+        let level = &rules.balance.nation_level;
         let mut club_names = HashSet::new();
         let mut local = 0;
         let mut tiers = Vec::new();
@@ -159,6 +166,7 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
                     tier: t,
                     tiers: sizes.len(),
                     style: *style,
+                    reputation_offset: level.reputation(strength),
                 };
                 clubs.push((add_club(&mut w, &mut rng, &new, &mut club_names), rng));
                 local += 1;
@@ -186,6 +194,7 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
                     season_end: model.season_end,
                     first_year: *first_year,
                     pools: &pools,
+                    nation_level: level.tenths(strength),
                 };
                 people::add_club_people(&mut w, &mut rng, &ctx);
             }
@@ -204,7 +213,21 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
         let first = w.open_season(*nation, *first_year, tiers, Some(previous));
         w.meta.today = w.meta.today.min(w.seasons[first.index()].start);
     }
+    let elites: Vec<&[TeamId]> = divisions.iter().map(|tiers| tiers[0].as_slice()).collect();
+    continental::invent(&mut w, seed, params.start, &elites);
     w
+}
+
+/// A strength rank for each nation: the ranks 1 to `nations` in random order.
+fn nation_strengths(seed: u64, nations: u32) -> Vec<u8> {
+    let mut rng = stream(seed, KIND_STRENGTH, 0);
+    let mut ranks: Vec<u8> = (1..=nations)
+        .map(|rank| u8::try_from(rank).unwrap_or(u8::MAX))
+        .collect();
+    for i in (1..ranks.len()).rev() {
+        ranks.swap(i, rng.below(i as u32 + 1) as usize);
+    }
+    ranks
 }
 
 /// The competitions of a nation, in the order `World::open_season` opens them.
@@ -280,6 +303,8 @@ struct NewClub {
     tier: usize,
     tiers: usize,
     style: u8,
+    /// From the nation's strength, 0 at most.
+    reputation_offset: i32,
 }
 
 /// Adds a club, its stadium, its senior team and its under-19 team.
@@ -297,7 +322,9 @@ fn add_club(w: &mut World, rng: &mut Rng, new: &NewClub, taken: &mut HashSet<Str
     // and under 1 000 so the first tier stays within the 10 000 maximum.
     let step = 8_000 / new.tiers as i32;
     let jitter = (step / 3).min(1_000);
-    let reputation = (9_000 - new.tier as i32 * step + rng.range(-jitter, jitter)) as u16;
+    let reputation = 9_000 - new.tier as i32 * step + rng.range(-jitter, jitter);
+    // The lowest clubs of a very weak nation may all reach the floor.
+    let reputation = (reputation + new.reputation_offset).max(1) as u16;
 
     let stadium = StadiumId::from_index(w.stadiums.len());
     let stadium_name = format!("{} Park", naming::make_word(rng, new.style, 2));
@@ -464,6 +491,78 @@ mod tests {
             assert_eq!(positions.iter().filter(|&&p| p == 1).count(), 2); // champion et vainqueur de coupe
             assert!(positions.contains(&4));
         }
+    }
+
+    #[test]
+    fn previous_season_ranks_the_whole_top_division() {
+        let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
+        for n in 0..w.nations.len() {
+            let league = first_divisions(&w, n)[0];
+            let top: BTreeSet<TeamId> = w.teams_in_edition(league).collect();
+            let previous = w.seasons_of(NationId::from_index(n))[0];
+            let invented = w.editions_of_season(previous)[0];
+            let (positions, teams): (Vec<u16>, BTreeSet<TeamId>) = (w.outcomes_of(invented).iter())
+                .map(|o| &w.outcomes[o.index()])
+                .map(|o| (o.position, o.team))
+                .unzip();
+            assert_eq!(positions, (1..=top.len() as u16).collect::<Vec<_>>());
+            assert_eq!(teams, top);
+        }
+    }
+
+    #[test]
+    fn invented_champions_are_usually_among_the_most_reputed() {
+        let (mut elites, mut top_four) = (0, 0);
+        for seed in 0..5 {
+            let w = generate(&small(), &test_rules(), seed);
+            for n in 0..w.nations.len() {
+                let previous = w.seasons_of(NationId::from_index(n))[0];
+                let league = w.editions_of_season(previous)[0];
+                let reputation = |t: TeamId| w.clubs[w.teams[t.index()].club.index()].reputation;
+                let champion = w.outcomes[w.outcomes_of(league)[0].index()].team;
+                let above = (w.teams_in_edition(league))
+                    .filter(|&t| reputation(t) > reputation(champion))
+                    .count();
+                elites += 1;
+                top_four += usize::from(above < 4);
+            }
+        }
+        // As in played seasons (`calibration_targets_hold`): most, never all.
+        assert!(
+            top_four * 10 >= elites * 7 && top_four < elites,
+            "{top_four}/{elites}"
+        );
+    }
+
+    #[test]
+    fn stronger_nations_have_stronger_and_more_reputed_elites() {
+        let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
+        let mut strengths: Vec<u8> = w.nations.iter().map(|n| n.strength).collect();
+        let elite = |strength: u8| {
+            let n = strengths.iter().position(|&s| s == strength).unwrap();
+            let teams: Vec<TeamId> = w.teams_in_edition(first_divisions(&w, n)[0]).collect();
+            let levels: Vec<u32> = (teams.iter())
+                .flat_map(|&t| w.contracts_of_team(t))
+                .map(|c| {
+                    w.persons[w.contracts[c.index()].person.index()]
+                        .level()
+                        .into()
+                })
+                .filter(|&level| level > 0)
+                .collect();
+            let reputation: u32 = (teams.iter())
+                .map(|t| u32::from(w.clubs[w.teams[t.index()].club.index()].reputation))
+                .sum();
+            (
+                levels.iter().sum::<u32>() * 100 / levels.len() as u32,
+                reputation / teams.len() as u32,
+            )
+        };
+        let (best, worst) = (elite(1), elite(8));
+        assert!(best.0 > worst.0 && best.1 > worst.1, "{best:?} {worst:?}");
+        assert!(!strengths.is_sorted()); // drawn, not the order of the nations
+        strengths.sort_unstable();
+        assert_eq!(strengths, [1, 2, 3, 4, 5, 6, 7, 8]);
     }
 
     #[test]

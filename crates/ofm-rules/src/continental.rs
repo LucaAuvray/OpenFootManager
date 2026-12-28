@@ -583,6 +583,14 @@ pub fn continental_weeks(conf: &Confederation, year: i32) -> Vec<(Date, Date)> {
     merged
 }
 
+/// First and last day of the continental season starting in `year`.
+pub fn continental_season(year: i32) -> (Date, Date) {
+    (
+        Date::from_ymd(year, 7, 1).expect("valid"),
+        Date::from_ymd(year + 1, 6, 30).expect("valid"),
+    )
+}
+
 /// Checks the dates of `seasons` continental seasons from `first_year`: inside the season, out
 /// of international windows, with rest between the legs a club can play in a row.
 pub fn check_continental(
@@ -602,10 +610,7 @@ pub fn check_continental(
                     .map(move |w: &Interval| w.resolve(y))
             })
             .collect();
-        let (start, end) = (
-            Date::from_ymd(year, 7, 1).expect("valid"),
-            Date::from_ymd(year + 1, 6, 30).expect("valid"),
-        );
+        let (start, end) = continental_season(year);
         let label = |k: Option<usize>, s: Option<Stage>| match (k, s) {
             (Some(k), Some(s)) => format!("{} {s:?}", conf.competitions[k].key),
             _ => "supercoupe".to_string(),

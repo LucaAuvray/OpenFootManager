@@ -27,7 +27,7 @@ pub use coefficient::{
 pub use continental::{
     AccessLine, Bonus, Confederation, ContinentalCompetition, ContinentalSupercup, History,
     LeaguePhase, Leg, LoserSource, Path, Rebalance, Stage, StageRules, check_continental,
-    continental_weeks, from_continental_texts, leg_days,
+    continental_season, continental_weeks, from_continental_texts, leg_days,
 };
 pub use date_rule::{Align, DateRule, Interval};
 pub use format::{
@@ -36,9 +36,9 @@ pub use format::{
 pub use league_phase::{LpDraw, LpMatch, LpTeam, draw_league_phase};
 pub use ranking::{Played, Ranking, Row, Separator, Split, rank};
 pub use rules::{
-    Balance, Boundary, CalendarModel, Criterion, CupRules, Defaults, LastResort, NationProfile,
-    PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, Side, SupercupDates, SupercupFormat,
-    SupercupRules, SupercupTiming, Tie, WeekendDay, playoff_winners,
+    Balance, Boundary, CalendarModel, Criterion, CupRules, Defaults, LastResort, NationLevel,
+    NationProfile, PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, Side, SupercupDates,
+    SupercupFormat, SupercupRules, SupercupTiming, Tie, WeekendDay, playoff_winners,
 };
 pub use schedule::round_robin;
 pub use stage_plan::{

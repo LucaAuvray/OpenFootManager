@@ -67,6 +67,8 @@ pub(crate) struct ClubContext<'a> {
     pub season_end: DateRule,
     pub first_year: i32,
     pub pools: &'a [NamePool],
+    /// Tenths of a level added to every club of the nation.
+    pub nation_level: i32,
 }
 
 // shortcut: these balance levers stay in code, like the division base, until the generator gets
@@ -80,10 +82,11 @@ const PLAYER_SPREAD_TENTHS: i32 = 15;
 /// Under-19 squads sit this many levels below their senior club.
 const U19_GAP: i32 = 5;
 
-/// The club's level in tenths: its division's base, moved by its reputation rank.
+/// The club's level in tenths: its division's base, moved by its nation and by its reputation
+/// rank.
 fn club_level_tenths(ctx: &ClubContext) -> i32 {
     // in tenths, so that a deep pyramid still drops at every division
-    let base = 140 - (ctx.tier * 80 / ctx.tiers) as i32;
+    let base = 140 - (ctx.tier * 80 / ctx.tiers) as i32 + ctx.nation_level;
     let (rank, last) = (ctx.rank as i32, ctx.clubs as i32 - 1);
     base + (CLUB_SPREAD_TENTHS * (last - 2 * rank))
         .checked_div(last)
@@ -300,6 +303,7 @@ mod tests {
                 season_end: ofm_rules::DateRule::default(),
                 first_year: 2026,
                 pools: &[],
+                nation_level: 0,
             })
         };
         assert_eq!(level(0, 4, 0, 20), 140 + SPREAD);
