@@ -1,6 +1,6 @@
 # The continental confederation: opening of a season, coefficient scales, invented history,
-# supercup and access list. Values in thousandths of a point. Initial values: `history` is
-# calibrated by mass simulation (milestone 1b).
+# supercup and access list. Values in thousandths of a point. `history` follows what ten played
+# seasons give, by mass simulation (`nation_levels_are_calibrated`).
 name = "Confédération Continentale"
 ranks = 55
 open = { month = 6, day = 16 }
@@ -11,7 +11,7 @@ seasons = 5
 access_delay = 2
 club_share_permille = 200
 supercup = { name = "Supercoupe Continentale", date = { start = { month = 8, day = 6, weekday = "wed" } } }
-history = { best = 22000, decay_permille = 950, noise_percent = 15 }
+history = { best = 23000, decay_permille = 940, noise_percent = 15 }
 
 # ---------------------------------------------------------------------------------------------
 # Access list, by nation rank (the coefficient ranking two seasons earlier). Rank 55 only has

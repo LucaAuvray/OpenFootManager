@@ -18,7 +18,7 @@ use ofm_world::{
 // Windows. Si un changement voulu du générateur, de la simulation, du format ou des données (les
 // règles de `data/`, dont balance.toml, sont sauvegardées dans le monde) la modifie, la mettre à
 // jour dans le même commit, comme `DEMO_FINGERPRINT` (ofm-world/tests/milestone0.rs).
-const DEMO_SEASON_FINGERPRINT: u32 = 428_912_548;
+const DEMO_SEASON_FINGERPRINT: u32 = 979_230_120;
 
 const MB: u64 = 1024 * 1024;
 
@@ -361,10 +361,16 @@ fn full_world_busiest_day_under_one_second() {
     let mut sim = new_game(&GenParams::preset(WorldSize::Full), rules(), 42).unwrap();
     let mut closed = vec![false; sim.world().nations.len()];
     let (mut max, mut busiest, mut total, mut days) = (Duration::ZERO, None, Duration::ZERO, 0);
+    // The first evening of the continental league phase is one of the days measured.
+    let first_evening = Date::from_ymd(2026, 9, 8).unwrap();
+    let mut evening = None;
     while closed.contains(&false) {
         let t = Instant::now();
         let report = sim.advance_day();
         let took = t.elapsed();
+        if report.date == first_evening {
+            evening = Some(took);
+        }
         if took > max {
             (max, busiest) = (took, Some(report.date));
         }
@@ -375,9 +381,15 @@ fn full_world_busiest_day_under_one_second() {
         }
     }
     eprintln!(
-        "monde complet : {days} jours en {total:?}, journée la plus chargée {max:?} le {}",
-        busiest.unwrap()
+        "monde complet : {days} jours en {total:?}, journée la plus chargée {max:?} le {}, \
+         premier soir de phase de ligue {:?}",
+        busiest.unwrap(),
+        evening.unwrap()
     );
+    let continental = (sim.world().fixtures.iter())
+        .filter(|f| f.date == first_evening)
+        .filter(|f| kind(sim.world(), f.edition) == CompetitionKind::Continental);
+    assert!(continental.count() > 0);
     assert!(
         max < Duration::from_secs(1),
         "journée la plus chargée {max:?}"

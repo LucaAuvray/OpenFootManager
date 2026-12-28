@@ -254,9 +254,11 @@ mod tests {
 
     #[test]
     fn clubs_of_one_city_are_not_drawn_to_host_on_the_same_day() {
-        let mut sim = forty_qualified(); // on the day of the draw
+        let mut sim = forty_qualified(); // the first competition was drawn the day before
         let mut neighbours = Vec::new();
-        for e in competitions(&sim.world) {
+        let editions = competitions(&sim.world).split_off(1);
+        for e in editions {
+            assert!(league_matches(&sim.world, e).is_empty());
             // Two compatriots of each competition move to one city.
             let teams: Vec<TeamId> = (super::super::alive(&sim.world, e, Stage::League).iter())
                 .map(|&(t, _)| t)

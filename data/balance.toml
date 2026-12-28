@@ -17,4 +17,4 @@ renewal_years = 2
 
 # Niveau des nations, en dixièmes de niveau ajoutés à celui de leurs divisions : du rang de force 1
 # au rang 55. La réputation de leurs clubs baisse d'autant (points de réputation par dixième).
-nation_level = { best = 10, worst = -30, ranks = 55, reputation_per_tenth = 50 }
+nation_level = { best = 30, worst = -50, ranks = 55, reputation_per_tenth = 50 }
