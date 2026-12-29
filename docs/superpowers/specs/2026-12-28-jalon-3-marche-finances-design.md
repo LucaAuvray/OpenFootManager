@@ -143,7 +143,8 @@ applique les clauses usuelles de baisse ou de hausse de salaire.
 ## 8. Vérifications
 
 - Unitaires : interpolation, valeur, réponses, solidarité, partage des droits, échelle des sanctions.
-- Propriétés, sur plusieurs graines et trois saisons du monde standard : un seul contrat définitif à la fois ;
+- Propriétés, sur trois graines du monde standard, trois saisons pour deux d'entre elles et six pour la
+  troisième, où des clubs finissent interdits de recruter : un seul contrat définitif à la fois ;
   prêt inclus dans le contrat du propriétaire ; aucune arrivée hors fenêtre sauf joueur libre ; limites
   d'effectif, de prêts et de clubs par saison ; durées légales ; trésorerie égale à la somme des postes ;
   argent des transferts conservé entre les clubs ; budgets respectés ; 18 joueurs et un gardien partout.
@@ -165,8 +166,8 @@ Monde standard, graine 42, dix saisons :
   progression du jalon 4, avec un nouveau réglage du volume du marché.
 
 Résultat : 4,8 à 7,5 arrivées par club et par an, dont un cinquième payantes ; salaires de 0,66 à 0,90 des
-revenus ; trésorerie médiane de 34 à 68 % des revenus ; la dixième saison, 21 sanctions pour pertes sur 500 clubs, dont
-trois retraits de points, et 11 pour coût d'effectif.
+revenus ; trésorerie médiane de 34 à 68 % des revenus ; la dixième saison, 15 sanctions pour pertes sur 500 clubs, dont
+deux interdictions de recruter, et 6 pour coût d'effectif.
 
 Le marché resserre un peu l'élite : sur six graines, le champion figure parmi les quatre effectifs les plus forts
 dans 70 % des cas environ (à 3 ou 4 points près), contre 78 % au jalon 2. C'est juste la cible de 70 %. Deux
