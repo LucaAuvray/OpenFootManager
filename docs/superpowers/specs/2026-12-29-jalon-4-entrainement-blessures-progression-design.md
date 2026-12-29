@@ -167,10 +167,10 @@ reste 50 Mo après dix saisons : 47,2 mesurés sur dix vraies saisons du monde c
 
 | Mesure | Dans le jeu | Réel |
 |---|---|---|
-| Évolution en un an (dixièmes de niveau) | +7,8 à 17 ans, +3,7 à 20, +1,5 à 23, 0 à 28, −1,0 à 30, −5,3 à 35 | |
+| Évolution en un an (dixièmes de niveau) | +7,1 à 17 ans, +3,7 à 20, +1,5 à 23, 0 à 28, −0,9 à 30, −5,3 à 35 | |
 | Âge du pic | attaque 27, défense 28, gardiens 31 | 25 ; 27 ; jusqu'à 31 |
 | Marge comblée en un an, de 17 à 20 ans | 19 % en jouant, 12 % sur le banc | |
-| De 17-18 à 27-28 ans (dixièmes de niveau) | +12 pour un joueur sur dix, +23 au milieu, +35 pour un sur dix | |
+| De 17-18 à 27-28 ans (dixièmes de niveau) | +11 pour un joueur sur dix, +23 au milieu, +35 pour un sur dix | |
 | Blessures pour 1 000 h de match | 27,9 | 27,5 |
 | Blessures par joueur et par saison | 1,6 | 2,0 |
 | Part de l'entraînement | 69 % | 43 %, déduit des taux |
