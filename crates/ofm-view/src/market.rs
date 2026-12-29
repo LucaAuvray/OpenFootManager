@@ -365,7 +365,7 @@ fn push_moves(
 }
 
 /// How talks ended, with every part of the decision.
-fn end_text(end: TalkEnd) -> String {
+pub fn end_text(end: TalkEnd) -> String {
     match end {
         TalkEnd::Signed(i) => format!(
             "signé (besoin {}, valeur {}, finances {}, calendrier {})",

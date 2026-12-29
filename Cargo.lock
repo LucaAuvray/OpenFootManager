@@ -166,6 +166,7 @@ dependencies = [
  "ofm-match",
  "ofm-rules",
  "ofm-sim",
+ "ofm-view",
  "ofm-world",
 ]
 
@@ -202,6 +203,17 @@ dependencies = [
  "ofm-core",
  "ofm-match",
  "ofm-rules",
+ "ofm-world",
+]
+
+[[package]]
+name = "ofm-view"
+version = "0.1.0"
+dependencies = [
+ "ofm-core",
+ "ofm-match",
+ "ofm-rules",
+ "ofm-sim",
  "ofm-world",
 ]
 

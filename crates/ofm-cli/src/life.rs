@@ -4,18 +4,15 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use ofm_sim::{
-    Climate, Demand, Echo, Heard, Intent, Mind, Reaction, Refusal, Say, Simulation, Tell,
-    board_view, dressing_room, mind,
-};
-use ofm_world::{
-    BoardMarks, Cause, ClubId, Conference, Exit, PersonId, Pledge, Question, World, load, save,
-};
+use ofm_sim::{Demand, Intent, Refusal, Say, Simulation, Tell, board_view};
+use ofm_view::life::{board_lines, own_club, press_lines, reaction_lines, room_lines};
+use ofm_view::market::club_name;
+use ofm_view::matches::person_name;
+use ofm_view::person::find_player;
+use ofm_view::{find_club, find_labelled};
+use ofm_world::{ClubId, PersonId, World, load, save};
 
-use crate::market::{club_name, money};
-use crate::matches::person_name;
-use crate::person::find_player;
-use crate::{Options, file_and_options, find_club, find_labelled, score_text, signed, team_name};
+use crate::{Options, file_and_options};
 
 /// A club by its name, and its nation when several share it.
 type Club = (String, Option<String>);
@@ -162,17 +159,10 @@ fn order(command: &str, rest: &[String]) -> Result<(PathBuf, Order), String> {
 /// The human of this game: the command line plays one.
 const HUMAN: usize = 0;
 
-/// The club he coaches, from tomorrow at the latest.
-fn own_club(w: &World) -> Option<ClubId> {
-    let person = w.managers.get(HUMAN)?.person;
-    let last = *w.contracts_of_person(person).last()?;
-    (w.contracts[last.index()].end >= w.meta.today).then(|| w.club_of(last))
-}
-
 fn named_or_own(w: &World, club: Option<&Club>) -> Result<ClubId, String> {
     match club {
         Some((club, nation)) => find_club(w, club, nation.as_deref()),
-        None => own_club(w).ok_or_else(|| {
+        None => own_club(w, HUMAN).ok_or_else(|| {
             "vous ne dirigez aucun club : --club <nom> attendu, ou ofm diriger".into()
         }),
     }
@@ -183,7 +173,7 @@ pub fn run(path: &Path, order: &Order) -> Result<(), Box<dyn Error>> {
     let lines = match order {
         Order::Room(club) => room_lines(&w, named_or_own(&w, club.as_ref())?),
         Order::Board(club) => board_lines(&w, named_or_own(&w, club.as_ref())?),
-        Order::Press(None) => press_lines(&w)?,
+        Order::Press(None) => questions(&w)?,
         order => {
             let mut sim = Simulation::new(w);
             let lines = act(&mut sim, order)?;
@@ -195,11 +185,18 @@ pub fn run(path: &Path, order: &Order) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn questions(w: &World) -> Result<Vec<String>, String> {
+    let club = named_or_own(w, None)?;
+    let mut lines = press_lines(w, HUMAN, club).ok_or("aucune conférence de presse")?;
+    lines.push("  répondre : ofm presse <fichier> --question <n> --reponse <n>".into());
+    Ok(lines)
+}
+
 /// Carries out an order that changes the world.
 fn act(sim: &mut Simulation, order: &Order) -> Result<Vec<String>, String> {
     let player = |sim: &Simulation, name: &str| {
         let w = sim.world();
-        let club = own_club(w).ok_or_else(|| Refusal::NoClub.to_string())?;
+        let club = own_club(w, HUMAN).ok_or_else(|| Refusal::NoClub.to_string())?;
         find_own(w, name, club)
     };
     let intent = match order {
@@ -223,7 +220,7 @@ fn act(sim: &mut Simulation, order: &Order) -> Result<Vec<String>, String> {
     };
     match sim.submit(HUMAN, intent) {
         Ok(reaction) => Ok(reaction_lines(sim.world(), intent, reaction)),
-        Err(Refusal::NoClub) if own_club(sim.world()).is_some() => {
+        Err(Refusal::NoClub) if own_club(sim.world(), HUMAN).is_some() => {
             Err("vous prenez vos fonctions demain : ofm simuler <fichier> --jours 1".into())
         }
         Err(refusal) => Err(refusal.to_string()),
@@ -248,7 +245,7 @@ fn take_charge(
 ) -> Result<Vec<String>, String> {
     let w = sim.world();
     let club = find_club(w, club, nation)?;
-    if own_club(w) == Some(club) {
+    if own_club(w, HUMAN) == Some(club) {
         return Err(format!("vous dirigez déjà {}", club_name(w, club)));
     }
     let known = (!w.managers.is_empty()).then_some(HUMAN);
@@ -278,382 +275,13 @@ fn take_charge(
     ])
 }
 
-fn say_text(say: Say) -> &'static str {
-    match say {
-        Say::Praise => "vos félicitations",
-        Say::Criticise => "vos critiques",
-        Say::Reassure => "vos paroles rassurantes",
-        Say::PromiseTime => "votre promesse de temps de jeu",
-        Say::PromiseExit => "votre promesse d'un départ",
-    }
-}
-
-fn reaction_lines(w: &World, intent: Intent, reaction: Reaction) -> Vec<String> {
-    let name = |p: PersonId| person_name(w, p);
-    let line = match (intent, reaction) {
-        (Intent::Talk { player, say }, Reaction::Heard(Heard { worked, odds, by })) => format!(
-            "{} {} {} ({} ; {odds} % de chances)",
-            name(player),
-            if worked {
-                "accueille bien"
-            } else {
-                "prend mal"
-            },
-            say_text(say),
-            signed(by.into())
-        ),
-        (_, Reaction::Meeting(m)) => format!(
-            "{} joueurs convaincus sur {}, soutien du vestiaire {} → {}",
-            m.convinced, m.of, m.support[0], m.support[1]
-        ),
-        (Intent::SetAside(p), Reaction::SetAside { upset }) => format!(
-            "{} s'entraîne à l'écart et ne jouera plus ; {upset} coéquipiers le prennent mal",
-            name(p)
-        ),
-        (Intent::TakeBack(p), _) => format!("{} retrouve le groupe", name(p)),
-        (_, Reaction::Echo(echo)) => echo_text(w, echo),
-        (Intent::Ask(Demand::Time), _) => {
-            "la direction accepte de vous laisser travailler en paix".into()
-        }
-        (Intent::Ask(what), Reaction::Granted(amount)) => format!(
-            "la direction accepte : {} de plus {}",
-            money(amount),
-            match what {
-                Demand::Transfers => "pour les transferts",
-                _ => "par semaine pour les salaires",
-            }
-        ),
-        (_, Reaction::Noted) => "c'est noté".into(),
-        _ => "vous démissionnez".into(),
-    };
-    vec![line]
-}
-
-fn echo_text(w: &World, echo: Echo) -> String {
-    let name = echo.player.map(|(p, by)| (person_name(w, p), by));
-    let mut parts = vec![
-        (echo.squad.into(), "effectif"),
-        (echo.board.into(), "direction"),
-        (echo.fans.into(), "supporters"),
-    ];
-    if let Some((name, by)) = &name {
-        parts.push(((*by).into(), name));
-    }
-    format!("effet de la réponse : {}", reasons_text(&parts))
-}
-
-/// The reasons that count, the strongest first: "temps de jeu −8, salaire +2".
-fn reasons_text(reasons: &[(i32, &str)]) -> String {
-    let mut told: Vec<&(i32, &str)> = reasons.iter().filter(|(by, _)| *by != 0).collect();
-    told.sort_by_key(|(by, _)| std::cmp::Reverse(by.abs()));
-    let parts: Vec<String> = (told.iter())
-        .map(|(by, what)| format!("{what} {}", signed(*by)))
-        .collect();
-    if parts.is_empty() {
-        return "rien à signaler".into();
-    }
-    parts.join(", ")
-}
-
-fn mood_reasons(m: &Mind) -> [(i32, &'static str); 6] {
-    [
-        (m.mood.playing_time, "temps de jeu"),
-        (m.mood.results, "résultats"),
-        (m.mood.wage, "salaire"),
-        (m.mood.level, "niveau du club"),
-        (m.mood.coach, "entraîneur"),
-        (m.mood.events, "événements récents"),
-    ]
-}
-
-fn trust_reasons(m: &Mind) -> [(i32, &'static str); 5] {
-    [
-        (m.trust.coach, "compétence"),
-        (m.trust.results, "résultats"),
-        (m.trust.playing_time, "temps de jeu"),
-        (m.trust.leaders, "avis des cadres"),
-        (m.trust.events, "événements récents"),
-    ]
-}
-
-fn cause_text(cause: Cause) -> &'static str {
-    match cause {
-        Cause::Praise => "félicité",
-        Cause::Criticism => "critiqué",
-        Cause::Comfort => "rassuré",
-        Cause::Press => "cité devant la presse",
-        Cause::PromiseMade => "a reçu une promesse",
-        Cause::PromiseKept => "promesse tenue",
-        Cause::PromiseBroken => "promesse rompue",
-        Cause::SetAside => "mis à l'écart",
-        Cause::TakenBack => "réintégré",
-        Cause::Friend => "un proche a été écarté",
-        Cause::WantsAway => "veut partir",
-        Cause::Blocked => "retenu alors qu'un meilleur club le voulait",
-    }
-}
-
-fn pledge_text(pledge: Pledge) -> String {
-    match pledge {
-        Pledge::PlayingTime { share, played, of } => {
-            let so_far = match of {
-                0 => String::new(),
-                _ => format!(
-                    ", {} % pour l'instant",
-                    u32::from(played) * 100 / u32::from(of)
-                ),
-            };
-            format!("{share} % du temps de jeu{so_far}")
-        }
-        Pledge::Leave => "un départ".into(),
-    }
-}
-
-/// What lasts: set aside, wants to leave, and the promises that run.
-fn standing_text(w: &World, person: PersonId) -> String {
-    let lasting = (w.episodes_of(person).iter())
-        .filter(|e| e.cause.lasts())
-        .map(|e| cause_text(e.cause).to_owned());
-    let promised = (w.promises_of(person).iter())
-        .map(|p| format!("promis avant le {} : {}", p.until, pledge_text(p.pledge)));
-    lasting.chain(promised).map(|t| format!(" ; {t}")).collect()
-}
-
-/// The mind of a player, for his own page.
-pub fn mind_lines(w: &World, person: PersonId) -> Vec<String> {
-    let Some(m) = mind(w, person) else {
-        return Vec::new();
-    };
-    let p = &w.persons[person.index()];
-    let mut lines = vec![
-        format!(
-            "Moral : {} sur 100, tend vers {} ({}){}",
-            p.mood,
-            m.mood_target,
-            reasons_text(&mood_reasons(&m)),
-            standing_text(w, person)
-        ),
-        format!(
-            "  confiance envers l'entraîneur : {}, tend vers {} ({})",
-            p.trust,
-            m.trust_target,
-            reasons_text(&trust_reasons(&m))
-        ),
-    ];
-    let mut recent: Vec<_> = (w.episodes_of(person).iter())
-        .filter(|e| !e.cause.lasts())
-        .collect();
-    recent.sort_by_key(|e| std::cmp::Reverse(e.on));
-    if !recent.is_empty() {
-        let told: Vec<String> = (recent.iter().take(4))
-            .map(|e| {
-                format!(
-                    "{} le {} ({})",
-                    cause_text(e.cause),
-                    e.on,
-                    signed(e.by.into())
-                )
-            })
-            .collect();
-        lines.push(format!("  récemment : {}", told.join(", ")));
-    }
-    lines
-}
-
-fn climate_text(climate: Climate) -> &'static str {
-    match climate {
-        Climate::Lost => "perdu",
-        Climate::Split => "divisé",
-        Climate::Fair => "correct",
-        Climate::United => "uni",
-    }
-}
-
-fn coach_text(w: &World, club: ClubId) -> String {
-    match w.head_coach(club, w.meta.today) {
-        Some((person, contract)) => {
-            let start = w.contracts[contract.index()].start;
-            format!("{}, en poste depuis le {start}", person_name(w, person))
-        }
-        None => "aucun, un adjoint assure l'intérim".into(),
-    }
-}
-
-/// The dressing room, the most listened to first.
-fn room_lines(w: &World, club: ClubId) -> Vec<String> {
-    let room = dressing_room(w, club);
-    let names: Vec<String> = room
-        .minds
-        .iter()
-        .map(|m| person_name(w, m.person))
-        .collect();
-    let width = names.iter().map(|n| n.chars().count()).max().unwrap_or(0);
-    let mut lines = vec![
-        format!(
-            "{} — vestiaire {} au {}, soutien à l'entraîneur {} sur 100",
-            club_name(w, club),
-            climate_text(room.climate),
-            w.meta.today,
-            room.support
-        ),
-        format!("  entraîneur : {}", coach_text(w, club)),
-        format!(
-            "  {:<width$}  influence  confiance  moral  joue  attend  ce qui joue sur son moral",
-            ""
-        ),
-    ];
-    for (m, name) in room.minds.iter().zip(&names) {
-        let p = &w.persons[m.person.index()];
-        lines.push(format!(
-            "  {name:<width$}  {:>8}{}  {:>9}  {:>5}  {:>3}%  {:>5}%  {}{}",
-            m.influence,
-            if m.leader { "*" } else { " " },
-            p.trust,
-            p.mood,
-            m.share,
-            m.expected,
-            reasons_text(&mood_reasons(m)),
-            standing_text(w, m.person)
-        ));
-    }
-    lines.push("  * cadre du vestiaire ; joue et attend : part des minutes de l'équipe".into());
-    lines
-}
-
-fn marks_text(marks: &BoardMarks) -> String {
-    let named = [
-        "résultats",
-        "classement",
-        "vestiaire",
-        "supporters",
-        "argent",
-        "crédit",
-    ];
-    let reasons: Vec<(i32, &str)> = marks.all().into_iter().map(i32::from).zip(named).collect();
-    reasons_text(&reasons)
-}
-
-fn exit_text(exit: Exit) -> &'static str {
-    match exit {
-        Exit::Sacked => "renvoyé",
-        Exit::Poached => "parti dans un autre club",
-        Exit::Expired => "contrat non prolongé",
-        Exit::Retired => "a pris sa retraite",
-        Exit::Resigned => "a démissionné",
-    }
-}
-
-/// What the board thinks of the coach, and those who left in the last twelve months.
-fn board_lines(w: &World, club: ClubId) -> Vec<String> {
-    let view = board_view(w, club);
-    let mut lines = vec![
-        format!("{} — direction au {}", club_name(w, club), w.meta.today),
-        format!("  entraîneur : {}", coach_text(w, club)),
-        format!(
-            "  confiance {} sur 100 ({}), ultimatum au-dessous de {}, renvoi au-dessous de {}",
-            view.confidence,
-            marks_text(&view.marks),
-            view.limit,
-            w.rules.life.board.sack
-        ),
-    ];
-    let mut goal = format!("  objectif : place {}", view.goal);
-    if let Some(s) = view.standing.filter(|s| s.played > 0) {
-        goal += &format!(
-            ", place {} sur {} après {} matchs sur {}",
-            s.rank, s.clubs, s.played, s.total
-        );
-    }
-    lines.push(goal);
-    if let Some(n) = view.notice {
-        lines.push(format!(
-            "  ultimatum du {} : {} points pris sur {} demandés, matchs restants : {}",
-            n.on, n.won, n.wanted, n.left
-        ));
-    }
-    let gone: Vec<_> = w.departures.iter().filter(|d| d.club == club).collect();
-    if !gone.is_empty() {
-        lines.push("  départs des douze derniers mois".into());
-    }
-    for d in gone {
-        lines.push(format!(
-            "    {} : {} {}, confiance {} ({})",
-            d.on,
-            person_name(w, d.person),
-            exit_text(d.exit),
-            d.marks.confidence(),
-            marks_text(&d.marks)
-        ));
-        if let Some(n) = d.next {
-            let why = [
-                (n.skill, "compétence"),
-                (n.fame, "réputation"),
-                (n.home, "connaît le pays"),
-                (n.free, "libre"),
-                (n.talk, "entretien"),
-            ]
-            .map(|(by, what)| (i32::from(by), what));
-            lines.push(format!(
-                "      remplacé le {} par {} ({})",
-                n.on,
-                person_name(w, n.person),
-                reasons_text(&why)
-            ));
-        }
-    }
-    lines
-}
-
-/// A question as it is asked: names and score in their place.
-fn question_text(w: &World, press: &Conference, q: &Question, club: ClubId) -> String {
-    let text = &w.rules.press.topic(q.context).questions[usize::from(q.number)];
-    let about = q.about.map_or(String::new(), |p| person_name(w, p));
-    let (mut other, mut score) = (String::new(), String::new());
-    if let Some(f) = press.fixture.map(|f| &w.fixtures[f.index()]) {
-        let home = w.teams[f.home.index()].club == club;
-        other = team_name(w, if home { f.away } else { f.home });
-        score = f.score.as_ref().map_or(String::new(), score_text);
-    }
-    text.replace("{joueur}", &about)
-        .replace("{adversaire}", &other)
-        .replace("{score}", &score)
-        .replace("{club}", club_name(w, club))
-}
-
-fn press_lines(w: &World) -> Result<Vec<String>, String> {
-    let club = named_or_own(w, None)?;
-    let press = (w.managers[HUMAN].press.as_ref()).ok_or("aucune conférence de presse")?;
-    let mut lines = vec![match press.fixture.map(|f| &w.fixtures[f.index()]) {
-        Some(f) => format!(
-            "Conférence de presse après {} {} {} ({})",
-            team_name(w, f.home),
-            f.score.as_ref().map_or(String::new(), score_text),
-            team_name(w, f.away),
-            f.date
-        ),
-        None => "Conférence de presse d'arrivée".into(),
-    }];
-    for (q, i) in press.questions.iter().flatten().zip(1..) {
-        lines.push(format!("  {i}. « {} »", question_text(w, press, q, club)));
-        let replies = &w.rules.press.topic(q.context).replies;
-        for (reply, n) in replies.iter().zip(1..) {
-            match q.answer {
-                Some(a) if a + 1 == n => lines.push(format!("     réponse : {}", reply.text)),
-                Some(_) => {}
-                None => lines.push(format!("     {n}) {}", reply.text)),
-            }
-        }
-    }
-    lines.push("  répondre : ofm presse <fichier> --question <n> --reponse <n>".into());
-    Ok(lines)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tests::rules;
     use ofm_core::Date;
-    use ofm_sim::new_game;
+    use ofm_sim::{dressing_room, new_game};
+    use ofm_view::life::mind_lines;
     use ofm_world::{GenParams, WorldSize};
 
     fn read(line: &str) -> Result<Order, String> {
@@ -735,7 +363,7 @@ mod tests {
             "Ada Lune prend",
         );
         assert!(act(&mut sim, &charge(None)).unwrap_err().contains("déjà"));
-        says(&press_lines(sim.world()).unwrap(), "d'arrivée");
+        says(&questions(sim.world()).unwrap(), "d'arrivée");
         let calm = Order::Gather(Tell::Calm);
         assert!(act(&mut sim, &calm).unwrap_err().contains("demain"));
 
@@ -770,19 +398,19 @@ mod tests {
         // a match, a conference: no name is left to fill in
         let today = sim.world().meta.today;
         sim.advance_until(today.add_days(40));
-        let press = press_lines(sim.world()).unwrap();
+        let press = questions(sim.world()).unwrap();
         says(&press, "après");
         assert!(press.iter().all(|l| !l.contains('{')), "{press:?}");
         let answer = Order::Press(Some((1, 1)));
         says(&act(&mut sim, &answer).unwrap(), "effet de la réponse");
-        says(&press_lines(sim.world()).unwrap(), "réponse : ");
+        says(&questions(sim.world()).unwrap(), "réponse : ");
         let board = board_lines(sim.world(), club);
         for text in ["confiance", "objectif : place", "renvoyé", "Ada Lune"] {
             says(&board, text);
         }
         says(&act(&mut sim, &Order::Resign).unwrap(), "démissionnez");
         sim.advance_day();
-        assert!(press_lines(sim.world()).is_err());
+        assert!(questions(sim.world()).is_err());
         says(&board_lines(sim.world(), club), "a démissionné");
         assert_eq!(sim.world().validate(), Ok(()));
     }
