@@ -1,12 +1,16 @@
 //! What a person sees of the world, without any graphics: texts, and screens described as data.
 
 pub mod continental;
+pub mod film;
 pub mod life;
 pub mod market;
 pub mod matches;
 pub mod person;
+mod screens;
 mod text;
+pub mod view;
 
+pub use screens::{day_cell, menu, short, view};
 pub use text::*;
 
 #[cfg(test)]

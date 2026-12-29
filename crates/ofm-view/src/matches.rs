@@ -8,7 +8,8 @@ use ofm_match::{Cause, Event, Goal, Kind, MAX_SQUAD, NOBODY, PlayerLine, Report,
 use ofm_rules::Position;
 use ofm_sim::{Replay, energy_at, expected_return, replay};
 use ofm_world::{
-    BanReason, EditionId, Fixture, FixtureId, MatchSheet, PersonId, PlayerSeason, TeamId, World,
+    BanReason, EditionId, Fixture, FixtureId, MatchSheet, PersonId, PlayerSeason, TeamId,
+    TeamSheet, World,
 };
 
 use crate::{continental, edition_title, name_of, score_text, team_name, weekday_text};
@@ -67,7 +68,7 @@ fn percent(part: u16, all: u16) -> String {
 }
 
 /// "67'", "90+3'".
-fn minute_text((minute, beyond): (u16, u16)) -> String {
+pub(crate) fn minute_text((minute, beyond): (u16, u16)) -> String {
     match beyond {
         0 => format!("{minute}'"),
         _ => format!("{minute}+{beyond}'"),
@@ -129,7 +130,7 @@ fn goal_text(goal: &Goal, who: &impl Fn(u8) -> String) -> String {
 }
 
 /// Changes, cards and injuries, in order.
-fn turning_point(e: &Event, who: &impl Fn(u8) -> String) -> Option<String> {
+pub(crate) fn turning_point(e: &Event, who: &impl Fn(u8) -> String) -> Option<String> {
     Some(match e.kind {
         Kind::Yellow => format!("carton jaune, {}", who(e.actor)),
         Kind::SecondYellow => format!("second jaune, expulsion, {}", who(e.actor)),
@@ -153,7 +154,7 @@ fn cause_text(cause: Cause) -> &'static str {
     }
 }
 
-fn weather_text(weather: Weather) -> &'static str {
+pub(crate) fn weather_text(weather: Weather) -> &'static str {
     match weather {
         Weather::Calm => "temps calme",
         Weather::Rain => "pluie",
@@ -229,6 +230,13 @@ fn story_lines(w: &World, fx: &Fixture, sheet: &MatchSheet, again: &Replay) -> V
     lines
 }
 
+/// Goals, kicks of a shoot-out and facts of a match, for a screen.
+pub(crate) fn story(w: &World, fx: &Fixture, sheet: &MatchSheet, again: &Replay) -> Vec<String> {
+    let mut lines = story_lines(w, fx, sheet, again);
+    lines.retain(|l| !l.is_empty());
+    lines
+}
+
 /// The shoot-out, kick by kick, with the running score; nothing without one.
 fn shootout_lines(again: &Replay, who: &impl Fn(u8) -> String) -> Vec<String> {
     let mut scored = [0u8; 2];
@@ -254,13 +262,29 @@ fn cause_lines(w: &World, fx: &Fixture, again: &Replay) -> Vec<String> {
         team_name(w, fx.home),
         team_name(w, fx.away)
     );
-    let causes = again.report.causes(&again.input, &w.rules.matches);
-    let causes = causes
-        .map(|(cause, goals)| format!("  {}  {}", signed(f64::from(goals)), cause_text(cause)));
+    let causes = (whys(w, again).into_iter())
+        .map(|(goals, text)| format!("  {}  {text}", signed(f64::from(goals))));
     [String::new(), title].into_iter().chain(causes).collect()
 }
 
+/// The causes of the goal difference, seen from the home team, the heaviest first.
+pub(crate) fn whys(w: &World, again: &Replay) -> Vec<(f32, &'static str)> {
+    let causes = again.report.causes(&again.input, &w.rules.matches);
+    causes
+        .map(|(cause, goals)| (goals, cause_text(cause)))
+        .into()
+}
+
 fn figure_lines(report: &Report) -> Vec<String> {
+    let rows = figures(report).map(|(name, h, a)| format!("  {h:>6}  {name:^16}  {a}"));
+    [String::new(), "Statistiques".to_owned()]
+        .into_iter()
+        .chain(rows)
+        .collect()
+}
+
+/// Each figure of a match, for the home team and the other.
+pub(crate) fn figures(report: &Report) -> [(&'static str, String, String); 11] {
     let [h, a] = &report.teams;
     let expected = |n: u32| hundredths((n as i32 + 5) / 10);
     let possession = {
@@ -269,7 +293,7 @@ fn figure_lines(report: &Report) -> Vec<String> {
         (format!("{home} %"), format!("{} %", 100 - home))
     };
     let count = |h: u16, a: u16| (h.to_string(), a.to_string());
-    let rows = [
+    [
         ("tirs", count(h.shots, a.shots)),
         ("tirs cadrés", count(h.on_target, a.on_target)),
         (
@@ -290,12 +314,17 @@ fn figure_lines(report: &Report) -> Vec<String> {
         ("hors-jeu", count(h.offsides, a.offsides)),
         ("cartons jaunes", count(h.yellows, a.yellows)),
         ("cartons rouges", count(h.reds, a.reds)),
-    ];
-    let rows = rows.map(|(name, (h, a))| format!("  {h:>6}  {name:^16}  {a}"));
-    [String::new(), "Statistiques".to_owned()]
-        .into_iter()
-        .chain(rows)
-        .collect()
+    ]
+    .map(|(name, (h, a))| (name, h, a))
+}
+
+/// Where a player of a sheet played, or plays best when he came on.
+pub(crate) fn slot_position(w: &World, side: &TeamSheet, i: usize) -> Position {
+    let formation = &w.rules.tactics.formations[usize::from(side.formation)];
+    (formation.slots.get(i)).map_or_else(
+        || w.persons[side.players[i].index()].best_position(),
+        |slot| slot.position,
+    )
 }
 
 /// The players of a team who played, with what made their ratings.
@@ -315,11 +344,11 @@ fn team_lines(
         .filter(|(_, _, line)| line.played);
     let rows: Vec<_> = played
         .map(|(i, p, line)| {
-            let position = match formation.slots.get(i) {
-                Some(slot) => slot.position,
-                None => w.persons[p.index()].best_position(),
-            };
-            (position_text(position), person_name(w, p), line)
+            (
+                position_text(slot_position(w, side, i)),
+                person_name(w, p),
+                line,
+            )
         })
         .collect();
     let width = rows.iter().map(|r| r.1.chars().count()).max().unwrap_or(0);
@@ -346,7 +375,7 @@ fn team_lines(
 }
 
 /// "2 buts, 1 passe décisive, jaune".
-fn deeds(line: &PlayerLine) -> String {
+pub(crate) fn deeds(line: &PlayerLine) -> String {
     let count = |n: u16, one: &str, many: &str| match n {
         0 => None,
         1 => Some(format!("1 {one}")),
@@ -366,26 +395,36 @@ fn deeds(line: &PlayerLine) -> String {
     .join(", ")
 }
 
-fn mean_rating(s: &PlayerSeason) -> i32 {
+pub(crate) fn mean_rating(s: &PlayerSeason) -> i32 {
     s.ratings as i32 / i32::from(s.matches.max(1))
+}
+
+/// The ten best players of an edition by a figure above zero; level, the one who needed fewer
+/// minutes comes first.
+pub(crate) fn best_of<'a>(
+    w: &'a World,
+    edition: EditionId,
+    key: &dyn Fn(&PlayerSeason) -> i32,
+) -> Vec<&'a PlayerSeason> {
+    let rows = (w.player_seasons_in(edition).iter()).map(|id| &w.player_seasons[id.index()]);
+    let mut best: Vec<&PlayerSeason> = rows.filter(|s| key(s) > 0).collect();
+    best.sort_by_key(|s| (Reverse(key(s)), s.minutes, s.person));
+    best.truncate(TOP);
+    best
 }
 
 /// The best scorers, passers and ratings of an edition.
 pub fn ranking_lines(w: &World, edition: EditionId) -> Vec<String> {
-    let rows: Vec<&PlayerSeason> = (w.player_seasons_in(edition).iter())
-        .map(|id| &w.player_seasons[id.index()])
-        .collect();
-    let most = rows.iter().map(|s| s.matches).max().unwrap_or(0);
+    let rows = (w.player_seasons_in(edition).iter()).map(|id| &w.player_seasons[id.index()]);
+    let most = rows.map(|s| s.matches).max().unwrap_or(0);
     let mut lines = vec![edition_title(w, edition)];
     let mut table = |title: String, key: &dyn Fn(&PlayerSeason) -> i32, text: fn(i32) -> String| {
-        let mut best: Vec<_> = rows.iter().filter(|s| key(s) > 0).collect();
-        // level, the one who needed fewer minutes comes first
-        best.sort_by_key(|s| (Reverse(key(s)), s.minutes, s.person));
+        let best = best_of(w, edition, key);
         lines.extend([String::new(), title]);
         if best.is_empty() {
             lines.push("  aucun".into());
         }
-        for s in best.into_iter().take(TOP) {
+        for s in best {
             lines.push(format!(
                 "  {:>5}  {} ({}), {} matchs, {} min",
                 text(key(s)),
@@ -424,23 +463,7 @@ pub fn squad_lines(w: &World, team: TeamId) -> Vec<String> {
         if person.role != ofm_world::Role::Player {
             continue;
         }
-        let mut sum = [0u32; 6];
-        for id in w.player_seasons_of(p) {
-            let s = &w.player_seasons[id.index()];
-            let season = w.editions[s.edition.index()].season;
-            if s.team != team || w.seasons[season.index()].closed {
-                continue;
-            }
-            let own = [
-                s.matches.into(),
-                s.minutes.into(),
-                s.goals.into(),
-                s.assists.into(),
-                s.yellows.into(),
-                s.ratings,
-            ];
-            sum.iter_mut().zip(own).for_each(|(sum, n)| *sum += n);
-        }
+        let sum = season_sums(w, team, p);
         rows.insert((person.best_position(), Reverse(sum[1]), p), sum);
     }
     let name_width = (rows.keys())
@@ -470,6 +493,29 @@ pub fn squad_lines(w: &World, team: TeamId) -> Vec<String> {
         lines.push(row.trim_end().to_owned());
     }
     lines
+}
+
+/// Matches, minutes, goals, assists, yellow cards and sum of ratings of a player with a team, all
+/// competitions of the season under way together.
+pub(crate) fn season_sums(w: &World, team: TeamId, person: PersonId) -> [u32; 6] {
+    let mut sum = [0; 6];
+    for id in w.player_seasons_of(person) {
+        let s = &w.player_seasons[id.index()];
+        let season = w.editions[s.edition.index()].season;
+        if s.team != team || w.seasons[season.index()].closed {
+            continue;
+        }
+        let own = [
+            s.matches.into(),
+            s.minutes.into(),
+            s.goals.into(),
+            s.assists.into(),
+            s.yellows.into(),
+            s.ratings,
+        ];
+        sum.iter_mut().zip(own).for_each(|(sum, n)| *sum += n);
+    }
+    sum
 }
 
 /// Why a player cannot play today, if so.

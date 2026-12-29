@@ -6,8 +6,8 @@ use ofm_core::Weekday;
 use ofm_rules::{Criterion, Ranking, Separator};
 use ofm_sim::league_ranking;
 use ofm_world::{
-    ClubId, CompetitionId, CompetitionKind, EditionId, NationId, Outcome, Penalty, Reason, Score,
-    Season, SeasonId, TeamId, TeamKind, World,
+    ClubId, CompetitionId, CompetitionKind, EditionId, FixtureId, NationId, Outcome, Penalty,
+    Reason, Score, Season, SeasonId, TeamId, TeamKind, World,
 };
 
 use crate::continental;
@@ -128,6 +128,13 @@ pub fn separator_text(by: Separator, (a, b): (i32, i32)) -> String {
 /// The league table as the league closes on it, and the points withdrawn.
 pub fn table_lines(w: &World, edition: EditionId) -> Vec<String> {
     let mut lines = ranking_lines(&league_ranking(w, edition), |team| team_name(w, team));
+    lines.extend(withdrawn(w, edition));
+    lines
+}
+
+/// The points withdrawn from the clubs of a league.
+fn withdrawn(w: &World, edition: EditionId) -> Vec<String> {
+    let mut lines = Vec::new();
     let season = w.editions[edition.index()].season;
     for s in w.sanctions.iter().filter(|s| s.season == season) {
         let team = w.senior_team(s.club);
@@ -172,13 +179,32 @@ pub fn ranking_lines(ranking: &Ranking, name: impl Fn(TeamId) -> String) -> Vec<
         lines.push("(aucun match joué)".into()); // every pair would be settled by lots
         return lines;
     }
-    for split in &ranking.splits {
-        lines.push(format!(
-            "{} devant {} : {}",
-            names[split.upper],
-            names[split.upper + 1],
-            separator_text(split.by, split.values)
-        ));
+    lines.extend(split_lines(ranking, &names));
+    lines
+}
+
+/// Why clubs level on points rank as they do.
+fn split_lines(ranking: &Ranking, names: &[String]) -> Vec<String> {
+    (ranking.splits.iter())
+        .map(|split| {
+            format!(
+                "{} devant {} : {}",
+                names[split.upper],
+                names[split.upper + 1],
+                separator_text(split.by, split.values)
+            )
+        })
+        .collect()
+}
+
+/// What a league table does not say by itself: points withdrawn and tie-breaks.
+pub(crate) fn ranking_notes(w: &World, edition: EditionId, ranking: &Ranking) -> Vec<String> {
+    let mut lines = withdrawn(w, edition);
+    if ranking.rows.iter().any(|r| r.played > 0) {
+        let names: Vec<String> = (ranking.rows.iter())
+            .map(|r| team_name(w, TeamId(r.team)))
+            .collect();
+        lines.extend(split_lines(ranking, &names));
     }
     lines
 }
@@ -201,19 +227,28 @@ pub fn score_text(s: &Score) -> String {
 }
 
 /// The team's matches during its nation's current season, by date, the continental ones included.
-pub fn fixture_lines(w: &World, team: TeamId) -> Vec<String> {
+pub(crate) fn season_fixtures(w: &World, team: TeamId) -> Vec<FixtureId> {
     let Some(season) = current_season(w, w.nation_of_team(team)) else {
         return Vec::new();
     };
     let dates = w.seasons[season.index()].start..=w.seasons[season.index()].end;
-    let mut rows: Vec<_> = (w.fixtures_of_team(team).iter())
-        .map(|&f| (f, &w.fixtures[f.index()]))
-        .filter(|(_, fx)| {
+    let mut all: Vec<FixtureId> = (w.fixtures_of_team(team).iter().copied())
+        .filter(|f| {
+            let fx = &w.fixtures[f.index()];
             let of = w.editions[fx.edition.index()].season;
             let continental = w.seasons[of.index()].nation.is_none();
             of == season || continental && dates.contains(&fx.date)
         })
-        .map(|(f, fx)| {
+        .collect();
+    all.sort_by_key(|f| (w.fixtures[f.index()].date, *f));
+    all
+}
+
+/// `season_fixtures`, with their competition and score.
+pub fn fixture_lines(w: &World, team: TeamId) -> Vec<String> {
+    let rows: Vec<_> = (season_fixtures(w, team).into_iter())
+        .map(|f| {
+            let fx = &w.fixtures[f.index()];
             let mut score = (fx.score.as_ref()).map_or_else(|| "—".to_owned(), score_text);
             if let Some(first) = fx.moved_from {
                 let weekday = weekday_text(first.weekday());
@@ -229,7 +264,6 @@ pub fn fixture_lines(w: &World, team: TeamId) -> Vec<String> {
             )
         })
         .collect();
-    rows.sort_by_key(|r| r.0);
     let width = |pick: fn(&(_, String, String, String, String, String)) -> usize| {
         rows.iter().map(pick).max().unwrap_or(0)
     };

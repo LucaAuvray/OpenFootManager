@@ -193,24 +193,27 @@ pub fn mind_lines(w: &World, person: PersonId) -> Vec<String> {
             reasons_text(&trust_reasons(&m))
         ),
     ];
+    lines.extend(recent_text(w, person).map(|text| format!("  {text}")));
+    lines
+}
+
+/// The last things that touched him, the latest first.
+pub(crate) fn recent_text(w: &World, person: PersonId) -> Option<String> {
     let mut recent: Vec<_> = (w.episodes_of(person).iter())
         .filter(|e| !e.cause.lasts())
         .collect();
     recent.sort_by_key(|e| std::cmp::Reverse(e.on));
-    if !recent.is_empty() {
-        let told: Vec<String> = (recent.iter().take(4))
-            .map(|e| {
-                format!(
-                    "{} le {} ({})",
-                    cause_text(e.cause),
-                    e.on,
-                    signed(e.by.into())
-                )
-            })
-            .collect();
-        lines.push(format!("  récemment : {}", told.join(", ")));
-    }
-    lines
+    let told: Vec<String> = (recent.iter().take(4))
+        .map(|e| {
+            format!(
+                "{} le {} ({})",
+                cause_text(e.cause),
+                e.on,
+                signed(e.by.into())
+            )
+        })
+        .collect();
+    (!told.is_empty()).then(|| format!("récemment : {}", told.join(", ")))
 }
 
 pub fn climate_text(climate: Climate) -> &'static str {

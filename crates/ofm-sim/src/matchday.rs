@@ -104,6 +104,13 @@ pub struct Replay {
     pub faithful: bool,
 }
 
+impl Replay {
+    /// What the player at a place of the sheet of a team did.
+    pub fn line(&self, team: usize, place: usize) -> &PlayerLine {
+        &self.report.players[team * MAX_SQUAD + place]
+    }
+}
+
 /// Plays a match again. `None` once its sheet is gone, or before it is played.
 pub fn replay(world: &World, fixture: FixtureId) -> Option<Replay> {
     let sheet = world.sheet_of(fixture)?;

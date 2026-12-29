@@ -1,0 +1,426 @@
+//! The screens: each a pure function of the world.
+
+mod club;
+mod home;
+mod market;
+mod play;
+mod player;
+mod team;
+
+use ofm_core::Date;
+use ofm_world::{ClubId, NationId, PersonId, World};
+
+use crate::life::own_club;
+use crate::market::club_name;
+use crate::matches::person_name;
+use crate::view::{Act, Block, Cell, Screen, Tone, View};
+use crate::{name_of, weekday_text};
+
+/// Who looks, and at what world.
+pub(crate) struct Eye<'a> {
+    pub w: &'a World,
+    pub manager: Option<usize>,
+    /// The club he coaches, from tomorrow at the latest.
+    pub club: Option<ClubId>,
+    pub today: Date,
+}
+
+impl Eye<'_> {
+    pub fn owns(&self, club: ClubId) -> bool {
+        self.club == Some(club)
+    }
+
+    fn who(&self, person: PersonId) -> Cell {
+        Cell::new(person_name(self.w, person)).open(Screen::Player(person))
+    }
+
+    fn club(&self, club: ClubId) -> Cell {
+        let tone = if self.owns(club) {
+            Tone::Accent
+        } else {
+            Tone::Plain
+        };
+        Cell::new(club_name(self.w, club))
+            .tone(tone)
+            .open(Screen::Club(club))
+    }
+
+    fn nation_of(&self, club: ClubId) -> NationId {
+        self.w.nation_of_team(self.w.senior_team(club))
+    }
+
+    fn nation_name(&self, nation: NationId) -> &str {
+        name_of(self.w, self.w.nations[nation.index()].name)
+    }
+}
+
+/// A date that sorts: "sam. 12/09/2026".
+pub fn day_cell(day: Date) -> Cell {
+    Cell::num(
+        day.days(),
+        format!("{} {}", weekday_text(day.weekday()), short(day)),
+    )
+}
+
+/// "12/09/2026".
+pub fn short(day: Date) -> String {
+    let (y, m, d) = day.ymd();
+    format!("{d:02}/{m:02}/{y}")
+}
+
+/// How good a figure is between two marks.
+fn grade(value: i32, low: i32, high: i32) -> Tone {
+    match value {
+        v if v >= high => Tone::Good,
+        v if v < low => Tone::Bad,
+        _ => Tone::Fair,
+    }
+}
+
+fn heading(text: impl Into<String>) -> Block {
+    Block::Heading(text.into())
+}
+
+fn lines(text: impl IntoIterator<Item = String>) -> Block {
+    Block::Lines(text.into_iter().map(|l| Cell::new(l.trim())).collect())
+}
+
+/// Title, note under it, screens beside it and content.
+struct Page {
+    title: String,
+    note: String,
+    tabs: Vec<Act>,
+    blocks: Vec<Block>,
+}
+
+impl Page {
+    fn new(title: impl Into<String>, note: impl Into<String>, blocks: Vec<Block>) -> Page {
+        Page {
+            title: title.into(),
+            note: note.into(),
+            tabs: Vec::new(),
+            blocks,
+        }
+    }
+
+    fn tabs(mut self, tabs: Vec<Act>) -> Page {
+        self.tabs = tabs;
+        self
+    }
+}
+
+/// The screens of the side menu, in order.
+pub fn menu(w: &World, manager: Option<usize>) -> Vec<(&'static str, Screen)> {
+    let mut all = vec![("Actualités", Screen::News)];
+    if let Some(club) = manager.and_then(|m| own_club(w, m)) {
+        all.extend([
+            ("Effectif", Screen::Squad(club)),
+            ("Tactique", Screen::Tactics),
+            ("Entraînement", Screen::Training),
+            ("Vestiaire", Screen::Room),
+            ("Calendrier", Screen::Fixtures(club)),
+        ]);
+    }
+    all.push(("Compétitions", Screen::Competitions));
+    if let Some(club) = manager.and_then(|m| own_club(w, m)) {
+        all.extend([
+            ("Transferts", Screen::Market),
+            ("Finances", Screen::Finances(club)),
+            ("Club", Screen::Club(club)),
+            ("Staff", Screen::Staff(club)),
+            ("Presse", Screen::Press),
+            ("Direction", Screen::Board),
+        ]);
+    } else {
+        all.push(("Trouver un club", Screen::Clubs(None)));
+    }
+    all.push(("Recherche", Screen::Search(Default::default())));
+    all
+}
+
+/// What `manager` sees on a screen; without a club, the screens of his team lead him to find one.
+pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
+    let eye = Eye {
+        w,
+        manager,
+        club: manager.and_then(|m| own_club(w, m)),
+        today: w.meta.today,
+    };
+    let page = match (screen, eye.club, manager) {
+        (Screen::News, ..) => home::news(&eye),
+        (Screen::Squad(club), ..) => team::squad(&eye, *club),
+        (Screen::Academy(club), ..) => team::academy(&eye, *club),
+        (Screen::Player(person), ..) => player::player(&eye, *person),
+        (Screen::Fixtures(club), ..) => play::fixtures(&eye, *club),
+        (Screen::Match(fixture), ..) => play::one_match(&eye, *fixture),
+        (Screen::Competitions, ..) => play::competitions(&eye),
+        (Screen::Edition(edition), ..) => play::edition(&eye, *edition),
+        (Screen::Search(search), ..) => market::search(&eye, search),
+        (Screen::Finances(club), ..) => club::finances(&eye, *club),
+        (Screen::Club(club), ..) => club::club(&eye, *club),
+        (Screen::Staff(club), ..) => club::staff(&eye, *club),
+        (Screen::Clubs(nation), ..) => club::clubs(&eye, *nation),
+        (Screen::Tactics, Some(club), Some(m)) => team::tactics(&eye, m, club),
+        (Screen::Training, Some(club), Some(m)) => team::training(&eye, m, club),
+        (Screen::Room, Some(club), Some(_)) => team::room(&eye, club),
+        (Screen::Market, Some(club), Some(m)) => market::market(&eye, m, club),
+        (Screen::Press, Some(club), Some(m)) => club::press(&eye, m, club),
+        (Screen::Board, Some(club), Some(_)) => club::board(&eye, club),
+        (
+            Screen::Tactics
+            | Screen::Training
+            | Screen::Room
+            | Screen::Market
+            | Screen::Press
+            | Screen::Board,
+            ..,
+        ) => club::clubs(&eye, None),
+    };
+    View {
+        screen: screen.clone(),
+        date: w.meta.today,
+        title: page.title,
+        note: page.note,
+        tabs: page.tabs,
+        blocks: page.blocks,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ofm_sim::{Intent, Simulation, new_game};
+    use ofm_world::{GenParams, WorldSize};
+
+    use super::*;
+    use crate::tests::rules;
+    use crate::view::{Choice, Search, Which};
+
+    fn texts(v: &View) -> Vec<String> {
+        let mut out = vec![v.title.clone(), v.note.clone()];
+        for b in v.each() {
+            match b {
+                Block::Heading(t) => out.push(t.clone()),
+                Block::Lines(cells) => out.extend(cells.iter().map(|c| c.text.clone())),
+                Block::Listing(lines) => out.extend(lines.iter().cloned()),
+                Block::Facts(f) => out.extend(f.iter().map(|(l, c)| format!("{l} : {}", c.text))),
+                Block::Table(t) => out.extend(t.rows.iter().flatten().map(|c| c.text.clone())),
+                Block::Acts(acts) => out.extend(acts.iter().map(|a| a.label.clone())),
+                Block::Form(f) => out.push(f.title.clone()),
+                Block::Pitch(spots) => out.extend(spots.iter().map(|s| s.player.text.clone())),
+                Block::Film(f) => out.extend(f.frames.iter().filter_map(|f| f.text.clone())),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn choices(v: &View) -> Vec<&Choice> {
+        let mut out = Vec::new();
+        for b in v.each() {
+            if let Block::Choices(all) = b {
+                out.extend(all);
+            }
+        }
+        out
+    }
+
+    fn sound(v: &View) {
+        let at = format!("{:?}", v.screen);
+        assert!(!v.title.is_empty() && !v.blocks.is_empty(), "{at}");
+        for t in texts(v) {
+            assert!(!t.contains('{') && !t.contains("??"), "{at} : {t}");
+        }
+        for b in v.each() {
+            if let Block::Table(t) = b {
+                assert!(
+                    t.rows.iter().all(|r| r.len() == t.columns.len()),
+                    "{at} {}",
+                    t.name
+                );
+                assert!(
+                    t.marked.iter().all(|m| *m < t.rows.len()),
+                    "{at} {}",
+                    t.name
+                );
+            }
+            if let Block::Form(f) = b {
+                let inside = |f: &crate::view::Field| (f.min..=f.max).contains(&f.value);
+                assert!(f.fields.iter().all(inside), "{at} {f:?}");
+            }
+        }
+        let spots = v.each().into_iter().filter_map(|b| match b {
+            Block::Pitch(spots) => Some(spots.iter().flat_map(|s| &s.choices)),
+            _ => None,
+        });
+        for c in choices(v).into_iter().chain(spots.flatten()) {
+            assert!(c.chosen < c.options.len(), "{at} {}", c.label);
+        }
+    }
+
+    fn game() -> (Simulation, usize) {
+        let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
+        let me = sim.take_charge(ClubId(3), ("Ada", "Lune"), None).unwrap();
+        sim.advance_day();
+        sim.submit(me, Intent::Recruit(true)).unwrap();
+        (sim, me)
+    }
+
+    /// Follows the links of every screen, a few of each kind.
+    fn crawl(w: &World, me: Option<usize>) -> Vec<View> {
+        let kind = |s: &Screen| std::mem::discriminant(s);
+        let mut todo: Vec<Screen> = menu(w, me).into_iter().map(|(_, s)| s).collect();
+        let mut seen: Vec<View> = Vec::new();
+        while let Some(screen) = todo.pop() {
+            let alike = seen
+                .iter()
+                .filter(|v| kind(&v.screen) == kind(&screen))
+                .count();
+            if alike >= 12 || seen.iter().any(|v| v.screen == screen) {
+                continue;
+            }
+            let v = view(w, me, &screen);
+            sound(&v);
+            todo.extend(v.links());
+            seen.push(v);
+        }
+        seen
+    }
+
+    #[test]
+    fn every_screen_has_something_to_show_and_leads_somewhere() {
+        let (mut sim, me) = game();
+        assert!(crawl(sim.world(), Some(me)).len() > 80);
+        // with matches played, the market closed, and someone else's eyes
+        sim.advance_until(Date::from_ymd(2026, 10, 20).unwrap());
+        crawl(sim.world(), Some(me));
+        let w = sim.world();
+        let played = crate::season_fixtures(w, w.senior_team(ClubId(3)));
+        let played = (played.into_iter()).filter(|f| w.fixtures[f.index()].score.is_some());
+        let mut films = 0;
+        for f in played {
+            let v = view(w, Some(me), &Screen::Match(f));
+            sound(&v);
+            if let Block::Film(film) = &v.blocks[0] {
+                films += 1;
+                let last = film.frames.last().unwrap();
+                let score = w.fixtures[f.index()].score.as_ref().unwrap();
+                assert!(film.frames.len() > 500 && film.places.iter().all(|p| p.len() == 11));
+                assert_eq!((last.score.0, last.score.1), score.total(), "{}", v.title);
+            }
+        }
+        assert!(films > 1, "{films}");
+        crawl(sim.world(), None);
+        sim.submit(me, Intent::Resign).unwrap();
+        sim.advance_day();
+        let seen = crawl(sim.world(), Some(me));
+        assert!(seen.iter().any(|v| v.screen == Screen::Clubs(None)));
+        assert!(
+            view(sim.world(), Some(me), &Screen::Tactics)
+                .title
+                .contains("Trouver")
+        );
+    }
+
+    #[test]
+    fn the_tactics_screen_sends_plans_that_hold() {
+        let (mut sim, me) = game();
+        let v = view(sim.world(), Some(me), &Screen::Tactics);
+        let all = v.intents();
+        assert!(all.len() > 11 * 25, "{}", all.len());
+        for intent in all {
+            sim.submit(me, intent).unwrap();
+            let v = view(sim.world(), Some(me), &Screen::Tactics);
+            sound(&v);
+        }
+        // a player put somewhere is there on the next look, and nowhere else
+        sim.submit(me, Intent::Line(None)).unwrap();
+        let spots = |sim: &Simulation| {
+            let v = view(sim.world(), Some(me), &Screen::Tactics);
+            let of = v.each().into_iter().find_map(|b| match b {
+                Block::Pitch(spots) => Some(spots.clone()),
+                _ => None,
+            });
+            of.unwrap()
+        };
+        let before = spots(&sim);
+        assert!(before.iter().all(|s| !s.fixed));
+        let other = before[1].choices[0].options.iter().find(|a| {
+            !before.iter().any(|s| a.label.contains(&s.player.text)) && a.label.contains('%')
+        });
+        let act = other.unwrap().clone();
+        let crate::view::Do::Send(intent) = &act.what else {
+            panic!("{act:?}")
+        };
+        sim.submit(me, **intent).unwrap();
+        let after = spots(&sim);
+        assert!(
+            after[1].fixed && act.label.contains(&after[1].player.text),
+            "{act:?}"
+        );
+        let fixed = after[1].choices[0].chosen;
+        assert_eq!(after[1].choices[0].options[fixed].label, act.label);
+    }
+
+    #[test]
+    fn training_choices_are_kept() {
+        let (mut sim, me) = game();
+        let pick = |sim: &Simulation, i: usize, n: usize| {
+            let v = view(sim.world(), Some(me), &Screen::Training);
+            let act = choices(&v)[i].options[n].clone();
+            let crate::view::Do::Send(intent) = act.what else {
+                panic!()
+            };
+            *intent
+        };
+        let intent = pick(&sim, 3, 0);
+        sim.submit(me, intent).unwrap();
+        let v = view(sim.world(), Some(me), &Screen::Training);
+        assert_eq!(choices(&v)[3].chosen, 0);
+        assert!(v.intents().contains(&Intent::Train(None)));
+    }
+
+    #[test]
+    fn a_search_finds_by_name_place_age_and_situation() {
+        let (sim, me) = game();
+        let w = sim.world();
+        let find = |s: Search| {
+            let v = view(w, Some(me), &Screen::Search(s));
+            sound(&v);
+            let table = v.each().into_iter().find_map(|b| match b {
+                Block::Table(t) => Some(t.clone()),
+                _ => None,
+            });
+            table.unwrap().rows
+        };
+        let all = find(Search::default());
+        assert_eq!(all.len(), 200);
+        let levels: Vec<_> = all.iter().map(|r| r[3].key).collect();
+        assert!(levels.is_sorted_by(|a, b| a >= b));
+        let name = all[7][1].text.clone();
+        let found = find(Search {
+            text: name.to_lowercase(),
+            ..Search::default()
+        });
+        assert!(
+            found.iter().any(|r| r[1] == all[7][1]) && found.len() < 20,
+            "{name}"
+        );
+        let young = find(Search {
+            age: Some(19),
+            position: Some(ofm_rules::Position::Striker),
+            level: 60,
+            ..Search::default()
+        });
+        assert!(!young.is_empty());
+        assert!(
+            young
+                .iter()
+                .all(|r| r[2].key <= Some(19) && r[3].key >= Some(60))
+        );
+        let free = find(Search {
+            which: Which::Free,
+            ..Search::default()
+        });
+        assert!(free.iter().all(|r| r[4].text == "sans club"));
+    }
+}

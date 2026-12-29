@@ -31,7 +31,7 @@ pub fn club_name(w: &World, club: ClubId) -> &str {
     name_of(w, w.clubs[club.index()].name)
 }
 
-fn line_text(line: Line) -> &'static str {
+pub(crate) fn line_text(line: Line) -> &'static str {
     match line {
         Line::Broadcasting => "droits télévisés",
         Line::Commercial => "sponsors et boutique",
@@ -54,7 +54,7 @@ fn line_text(line: Line) -> &'static str {
     }
 }
 
-fn breach_text(breach: Breach) -> String {
+pub(crate) fn breach_text(breach: Breach) -> String {
     match breach {
         Breach::Losses { lost, allowed } => {
             format!("pertes de {}, {} permises", money(lost), money(allowed))
@@ -67,7 +67,7 @@ fn breach_text(breach: Breach) -> String {
     }
 }
 
-fn penalty_text(penalty: Penalty) -> String {
+pub(crate) fn penalty_text(penalty: Penalty) -> String {
     match penalty {
         Penalty::Warning => "avertissement".into(),
         Penalty::Fine(amount) => format!("amende de {}", money(amount.into())),
@@ -77,7 +77,7 @@ fn penalty_text(penalty: Penalty) -> String {
 }
 
 /// Weekly wages the club pays today, the part others pay for its players on loan taken off.
-fn wage_bill(w: &World, club: ClubId) -> i64 {
+pub(crate) fn wage_bill(w: &World, club: ClubId) -> i64 {
     let today = w.meta.today;
     let mut bill = 0;
     for &team in w.teams_of_club(club) {
@@ -177,7 +177,7 @@ fn clause_text(w: &World, clause: ClauseKind) -> String {
     }
 }
 
-fn clauses_text(w: &World, contract: ContractId) -> String {
+pub(crate) fn clauses_text(w: &World, contract: ContractId) -> String {
     let clauses = w.clauses_of(contract).iter();
     clauses
         .map(|c| format!(", {}", clause_text(w, c.kind)))
@@ -270,13 +270,44 @@ fn is_arrival(w: &World, c: &Contract) -> bool {
 /// Arrivals and departures of the last twelve months, then the talks of the last weeks and why
 /// they ended.
 pub fn transfer_lines(w: &World, club: ClubId) -> Vec<String> {
-    let (today, first) = (w.meta.today, w.meta.today.add_days(-YEAR));
     let mut lines = vec![format!("{} — transferts depuis un an", club_name(w, club))];
+    let [arrivals, departures] = moves(w, club);
+    push_moves(w, &mut lines, "arrivées", arrivals);
+    push_moves(w, &mut lines, "départs", departures);
+
+    let talks: Vec<String> = (w.talks.iter())
+        .filter(|t| t.club == club)
+        .map(|t| {
+            format!(
+                "  {}  {} : {}",
+                t.on,
+                person_name(w, t.person),
+                end_text(t.end)
+            )
+        })
+        .collect();
+    if !talks.is_empty() {
+        lines.push(String::new());
+        lines.push(format!(
+            "discussions des {} derniers jours",
+            w.rules.market.memory
+        ));
+        lines.extend(talks);
+    }
+    lines
+}
+
+/// A player who came or left: the day, and how.
+type Move = (ofm_core::Date, PersonId, String);
+
+/// Arrivals and departures of the last twelve months, by date.
+pub(crate) fn moves(w: &World, club: ClubId) -> [Vec<Move>; 2] {
+    let (today, first) = (w.meta.today, w.meta.today.add_days(-YEAR));
     let of_club = |id: &ContractId| w.club_of(*id) == club;
-    let mut rows = Vec::new();
-    for (i, c) in w.contracts.iter().enumerate() {
-        let id = ContractId::from_index(i);
-        if !of_club(&id) || !is_arrival(w, c) {
+    let mut arrivals = Vec::new();
+    for &id in w.contracts_of_team(w.senior_team(club)) {
+        let c = &w.contracts[id.index()];
+        if !is_arrival(w, c) {
             continue;
         }
         let from = origin(w, c);
@@ -290,9 +321,8 @@ pub fn transfer_lines(w: &World, club: ClubId) -> Vec<String> {
             _ => price_text(c, from.is_none()),
         };
         let clauses = clauses_text(w, id);
-        rows.push((c.start, c.person, format!("{price}, {whence}{clauses}")));
+        arrivals.push((c.start, c.person, format!("{price}, {whence}{clauses}")));
     }
-    push_moves(w, &mut lines, "arrivées", rows);
 
     let mut rows = Vec::new();
     for &team in w.teams_of_club(club) {
@@ -321,37 +351,12 @@ pub fn transfer_lines(w: &World, club: ClubId) -> Vec<String> {
             rows.push((c.end, c.person, text));
         }
     }
-    push_moves(w, &mut lines, "départs", rows);
-
-    let talks: Vec<String> = (w.talks.iter())
-        .filter(|t| t.club == club)
-        .map(|t| {
-            format!(
-                "  {}  {} : {}",
-                t.on,
-                person_name(w, t.person),
-                end_text(t.end)
-            )
-        })
-        .collect();
-    if !talks.is_empty() {
-        lines.push(String::new());
-        lines.push(format!(
-            "discussions des {} derniers jours",
-            w.rules.market.memory
-        ));
-        lines.extend(talks);
-    }
-    lines
+    arrivals.sort();
+    rows.sort();
+    [arrivals, rows]
 }
 
-fn push_moves(
-    w: &World,
-    lines: &mut Vec<String>,
-    title: &str,
-    mut rows: Vec<(ofm_core::Date, PersonId, String)>,
-) {
-    rows.sort();
+fn push_moves(w: &World, lines: &mut Vec<String>, title: &str, rows: Vec<Move>) {
     lines.push(String::new());
     lines.push(format!("{title} : {}", rows.len()));
     for (on, person, text) in rows {

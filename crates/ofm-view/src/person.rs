@@ -17,7 +17,7 @@ use crate::{find_labelled, name_of, season_label, team_name};
 /// Points of a progress in a unit of an attribute.
 const POINT: i64 = 1_000_000;
 
-fn attr_text(attr: Attr) -> &'static str {
+pub(crate) fn attr_text(attr: Attr) -> &'static str {
     match attr {
         Attr::FirstTouch => "contrôle",
         Attr::Passing => "passe",
@@ -51,7 +51,7 @@ fn attr_text(attr: Attr) -> &'static str {
     }
 }
 
-fn family_text(family: Family) -> &'static str {
+pub(crate) fn family_text(family: Family) -> &'static str {
     match family {
         Family::Technical => "technique",
         Family::Mental => "mental",
@@ -86,7 +86,7 @@ pub fn trend_text(tenths: i64) -> String {
     format!("{sign}{}", level_text(tenths.unsigned_abs() as i32))
 }
 
-fn is_keeper(w: &World, person: PersonId) -> bool {
+pub(crate) fn is_keeper(w: &World, person: PersonId) -> bool {
     w.persons[person.index()].best_position() == Position::Goalkeeper
 }
 
@@ -135,7 +135,7 @@ fn points_text(points: i64, attrs: usize) -> String {
 }
 
 /// Every reason of his progress.
-fn progress_lines(found: &Progress, keeper: bool) -> Vec<String> {
+pub(crate) fn progress_lines(found: &Progress, keeper: bool) -> Vec<String> {
     let families = |of: &dyn Fn(usize) -> String| {
         (Family::ALL.into_iter().enumerate())
             .filter(|(_, f)| keeper || *f != Family::Goalkeeping)
@@ -222,6 +222,14 @@ fn career_lines(w: &World, person: PersonId) -> Vec<String> {
         ));
     }
     lines
+}
+
+pub(crate) fn rhythm_text(w: &World, person: PersonId) -> &'static str {
+    match character(w, person).ahead {
+        ..-6 => "mûrit tard",
+        7.. => "mûrit tôt",
+        _ => "mûrit à l'âge habituel",
+    }
 }
 
 pub fn player_lines(w: &World, person: PersonId) -> Vec<String> {
@@ -315,13 +323,7 @@ pub fn player_lines(w: &World, person: PersonId) -> Vec<String> {
         ));
     }
     lines.extend(progress_lines(&progress(w, person), keeper));
-    let who = character(w, person);
-    let rhythm = match who.ahead {
-        ..-6 => "mûrit tard",
-        7.. => "mûrit tôt",
-        _ => "mûrit à l'âge habituel",
-    };
-    lines.push(format!("  {rhythm}"));
+    lines.push(format!("  {}", rhythm_text(w, person)));
     lines.extend(career_lines(w, person));
     lines
 }

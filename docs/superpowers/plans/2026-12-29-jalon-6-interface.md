@@ -27,7 +27,7 @@
       `Intent::{Offer, Reply, List, Renew, Release, Recruiter}` ; `deal::barrier` dit quelle règle bloque. Tests : indemnité trop basse
       ⇒ prix demandé ; joueur qui refuse ⇒ ses raisons ; accord ⇒ contrat, argent et budgets comme entre ordinateurs ; offre reçue
       acceptée, refusée, expirée ; clause libératoire ; aucun achat automatique quand le manager recrute ; bilan mondial de l'argent nul.
-- [ ] **4. Vues.** Crate `ofm-view` : textes déplacés de la CLI (sorties inchangées), `Screen`, `View`, `Block`, `Cell`, `Act`, une
+- [x] **4. Vues.** Crate `ofm-view` : textes déplacés de la CLI (sorties inchangées), `Screen`, `View`, `Block`, `Cell`, `Act`, une
       fonction par écran. Tests : chaque écran a un contenu, ses liens mènent à un écran valide, aucune valeur « ? ».
 - [ ] **5. Fenêtre.** Crate `ofm-app` : `desk.rs` (fil de simulation), `draw.rs` (blocs), `shell.rs` (barre, navigation, historique),
       `start.rs`, `theme.rs`, `pitch.rs` (terrain et film). Montrer une capture à l'utilisateur dès que l'effectif et la tactique s'affichent.
