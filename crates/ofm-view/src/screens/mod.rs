@@ -8,6 +8,7 @@ mod play;
 mod player;
 mod team;
 
+pub use club::openings;
 use ofm_core::Date;
 use ofm_world::{ClubId, NationId, PersonId, World};
 

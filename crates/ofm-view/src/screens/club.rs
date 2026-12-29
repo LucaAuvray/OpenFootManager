@@ -3,6 +3,7 @@
 use ofm_sim::{Demand, Intent, board_view, league_ranking};
 use ofm_world::{
     ClubId, CompetitionKind, Conference, Job, Line, NationId, PersonId, Question, Role, TeamKind,
+    World,
 };
 
 use super::team::club_tabs;
@@ -90,6 +91,13 @@ pub(super) fn club(eye: &Eye, club: ClubId) -> Page {
     .tabs(club_tabs(club))
 }
 
+/// He left the club within the year.
+fn own_departure(eye: &Eye, club: ClubId) -> bool {
+    let person = eye.manager.map(|m| eye.w.managers[m].person);
+    let mut left = eye.w.departures.iter();
+    left.any(|d| d.club == club && Some(d.person) == person)
+}
+
 /// To take a club: any one to begin with, then those without a coach.
 fn take(eye: &Eye, club: ClubId) -> Act {
     let w = eye.w;
@@ -99,6 +107,8 @@ fn take(eye: &Eye, club: ClubId) -> Act {
     let own = eye.manager.map(|m| fame(w.managers[m].person));
     let blocked = if began && held {
         Some("Ce club a déjà un entraîneur".to_owned())
+    } else if own_departure(eye, club) {
+        Some("Vous venez de quitter ce club".to_owned())
     } else if own.is_some_and(|own| w.clubs[club.index()].reputation > own + own / 4) {
         Some("Ce club vise un entraîneur plus réputé".to_owned())
     } else {
@@ -110,6 +120,26 @@ fn take(eye: &Eye, club: ClubId) -> Act {
     } else {
         act
     }
+}
+
+/// The clubs without a coach that would have a human who has already coached, in the country
+/// where he last did.
+pub fn openings(w: &World, manager: usize) -> Vec<ClubId> {
+    let eye = Eye {
+        w,
+        manager: Some(manager),
+        club: None,
+        today: w.meta.today,
+    };
+    let person = w.managers[manager].person;
+    let Some(last) = w.contracts_of_person(person).last() else {
+        return Vec::new();
+    };
+    let nation = eye.nation_of(w.club_of(*last));
+    (0..w.clubs.len())
+        .map(ClubId::from_index)
+        .filter(|&c| eye.nation_of(c) == nation && take(&eye, c).blocked.is_none())
+        .collect()
 }
 
 pub(super) fn clubs(eye: &Eye, nation: Option<NationId>) -> Page {

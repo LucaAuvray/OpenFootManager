@@ -12,7 +12,7 @@ use ofm_view::life::{own_club, reaction_lines};
 use ofm_view::market::club_name;
 use ofm_view::news::{news_text, news_tone};
 use ofm_view::view::{Screen, Tone, View};
-use ofm_view::{day_cell, menu, team_name, view};
+use ofm_view::{day_cell, menu, openings, team_name, view};
 use ofm_world::{ClubId, FixtureId, GenParams, WorldSize, load, save};
 
 /// Days that go by at once without a club.
@@ -415,9 +415,16 @@ impl Game {
         Some(Vec::new())
     }
 
+    /// The clubs that would have him, as long as he has none.
+    fn openings(&self) -> Vec<ClubId> {
+        let free = self.manager.filter(|_| self.club().is_none());
+        free.map_or(Vec::new(), |m| openings(self.sim.world(), m))
+    }
+
     /// Plays a day; says what should stop him.
     fn day(&mut self) -> Vec<Said> {
         let (had, coming) = (self.club(), self.next());
+        let known = self.openings();
         self.sim.advance_day();
         self.dirty = true;
         let w = self.sim.world();
@@ -443,6 +450,12 @@ impl Game {
             self.screen = Screen::Match(f);
         } else if !said.is_empty() {
             self.screen = Screen::News(None);
+        } else if let Some(&club) = self.openings().iter().find(|c| !known.contains(c)) {
+            self.screen = Screen::Club(club);
+            said.push(good(format!(
+                "{} cherche un entraîneur",
+                club_name(w, club)
+            )));
         } else if had.is_none() && w.meta.today.days().rem_euclid(IDLE) == 0 {
             said.push(good("Une semaine passe"));
         }
@@ -534,5 +547,47 @@ mod tests {
             matches > 8 && others > 0 && quiet > 60,
             "{matches} {others} {quiet}"
         );
+    }
+
+    /// Without a club, the days stop when one that would have him loses its coach.
+    #[test]
+    fn a_coach_without_a_club_hears_of_the_clubs_that_look_for_one() {
+        let data = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data"));
+        let rules = RuleSet::load_dir(&data).unwrap();
+        let sim = new_game(&GenParams::preset(WorldSize::Demo), rules, 7).unwrap();
+        let mut game = Game {
+            sim,
+            file: PathBuf::new(),
+            manager: None,
+            screen: Screen::Clubs(None),
+            announced: None,
+            watched: 0,
+            dirty: false,
+        };
+        let first = ClubId(3);
+        assert!(game.obey(Order::Take(first, "Ada Lune".into()))[0].good);
+        game.day();
+        game.obey(Order::Send(Box::new(Intent::Resign)));
+        game.day();
+        assert_eq!(game.club(), None);
+        let mut told = 0;
+        for _ in 0..300 {
+            let before = openings(game.sim.world(), 0);
+            let said = game.day();
+            let after = openings(game.sim.world(), 0);
+            assert!(!after.contains(&first), "the club he left");
+            if let Some(new) = after.iter().find(|c| !before.contains(c)) {
+                assert!(said[0].text.contains("cherche un entraîneur"), "{said:?}");
+                assert_eq!(game.screen, Screen::Club(*new));
+                told += 1;
+            }
+        }
+        assert!(told > 2, "{told}");
+        while openings(game.sim.world(), 0).is_empty() {
+            game.day();
+        }
+        let club = openings(game.sim.world(), 0)[0];
+        let taken = game.obey(Order::Take(club, "Ada Lune".into()));
+        assert!(taken[0].good, "{taken:?}");
     }
 }
