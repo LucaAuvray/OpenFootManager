@@ -18,6 +18,8 @@ pub enum Screen {
     Room,
     Fixtures(ClubId),
     Match(FixtureId),
+    /// His match of today, so many half-seconds after the kick-off.
+    Live(u16),
     Competitions,
     Edition(EditionId),
     Market,
@@ -337,6 +339,9 @@ pub struct Film {
     /// home team attacking to the right.
     pub places: [Vec<(u8, u8)>; 2],
     pub frames: Vec<Frame>,
+    /// For a match being played, the moment what comes next on the screen is about: that is only
+    /// shown when the film stands there, and nothing beyond may be seen before its time.
+    pub live: Option<u16>,
 }
 
 /// Something that happens to the ball.
@@ -356,6 +361,8 @@ pub struct Frame {
     pub text: Option<String>,
     /// Worth slowing down for.
     pub big: bool,
+    /// The film of a match being played stops here, for the coach to act.
+    pub pause: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

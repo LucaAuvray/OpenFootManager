@@ -1,6 +1,6 @@
 //! Changes, injuries, sendings-off, and who fills the hole.
 
-use ofm_rules::{InjuryCause, Position};
+use ofm_rules::{Call, InjuryCause, Position};
 
 use crate::MAX_SQUAD;
 use crate::engine::{ALL, Ball, Engine, SIDE, SLOTS, Status, side_of};
@@ -32,6 +32,9 @@ impl Engine {
 
     /// Squad member `i` replaces the player in place `p`.
     fn change(&mut self, input: &MatchInput, p: usize, i: usize, reason: SubReason) {
+        if self.s.clock > self.s.until {
+            return; // the second change of a stop, after the moment asked for
+        }
         let team = side_of(p);
         let mut e = self.event(Kind::Substitution(reason), p, None);
         e.other = (team * MAX_SQUAD + i) as u8;
@@ -46,8 +49,68 @@ impl Engine {
         self.pause(self.rules.clock.substitution);
     }
 
-    /// Planned changes of both teams, the ball being dead.
+    /// Takes up what the coaches asked for before `clock`.
+    pub(crate) fn hear(&mut self, input: &MatchInput, clock: u32) {
+        while let Some(d) = input.decisions.get(self.s.heard)
+            && u32::from(d.clock) < clock
+        {
+            self.s.heard += 1;
+            let team = usize::from(d.side);
+            match d.call {
+                Call::Orders(orders) => {
+                    self.s.orders[team] = orders;
+                    self.adapt(input, team);
+                }
+                Call::Assistant(yes) => self.s.own_bench[team] = !yes,
+                Call::Change { .. } => self.s.own_bench[team] = true,
+            }
+        }
+    }
+
+    /// The changes asked for before `clock`, the ball being dead. Those that cannot be made at
+    /// this stop wait for a break; those of a player who has gone or come on since are dropped.
+    pub(crate) fn asked_changes(
+        &mut self,
+        input: &MatchInput,
+        team: usize,
+        free_stop: bool,
+        clock: u32,
+    ) {
+        let mut made = false;
+        while let Some(d) = input.decisions.get(self.s.asked[team])
+            && u32::from(d.clock) < clock
+        {
+            if let Call::Change { off, on } = d.call
+                && usize::from(d.side) == team
+            {
+                if !self.may_change(team, free_stop) {
+                    break;
+                }
+                let who = (team * MAX_SQUAD) as u8 + off;
+                let places = team * SIDE..team * SIDE + SLOTS;
+                let place = places.into_iter().find(|&p| self.s.who[p] == who);
+                let on = usize::from(on);
+                if let Some(p) = place.filter(|_| self.s.status[team][on] == Status::Bench) {
+                    self.change(input, p, on, SubReason::Tactical);
+                    made = true;
+                }
+            }
+            self.s.asked[team] += 1;
+        }
+        if made && !free_stop {
+            self.s.stops_left[team] -= 1;
+        }
+    }
+
+    /// Changes of both teams, the ball being dead.
     pub(crate) fn stoppage_changes(&mut self, input: &MatchInput) {
+        if self.s.clock > self.s.until {
+            return;
+        }
+        self.hear(input, self.s.clock);
+        for team in 0..2 {
+            self.asked_changes(input, team, false, self.s.clock);
+        }
         let minute = self.minute();
         for team in 0..2 {
             if minute >= self.s.next_change[team] {
@@ -58,7 +121,7 @@ impl Engine {
 
     /// Replaces the players a fresh team-mate would better, up to two at a time.
     pub(crate) fn planned_changes(&mut self, input: &MatchInput, team: usize, free_stop: bool) {
-        if !self.may_change(team, free_stop) {
+        if self.s.own_bench[team] || !self.may_change(team, free_stop) {
             return;
         }
         if !free_stop {
@@ -145,7 +208,17 @@ impl Engine {
         }
         self.s.stoppage += self.rules.clock.injury;
         self.pause(self.rules.clock.injury);
+        if self.s.clock > self.s.until {
+            return;
+        }
         let team = side_of(p);
+        // the coach may have named who comes on
+        let who = self.s.who[p];
+        self.hear(input, self.s.clock);
+        self.asked_changes(input, team, false, self.s.clock);
+        if self.s.who[p] != who {
+            return;
+        }
         if self.may_change(team, false)
             && let Some((i, _)) = self.best_on_bench(team, self.s.position[p])
         {
@@ -163,6 +236,9 @@ impl Engine {
     }
 
     pub(crate) fn send_off(&mut self, input: &MatchInput, p: usize) {
+        if self.s.clock > self.s.until {
+            return; // not seen yet
+        }
         let team = side_of(p);
         self.leave(p);
         if p == team * SIDE && self.may_change(team, false) {
@@ -312,6 +388,7 @@ mod tests {
             stakes: 0,
             tie: None,
             squad: rules.defaults.squad,
+            decisions: Vec::new(),
         }
     }
 

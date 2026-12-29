@@ -117,7 +117,11 @@ impl App {
             self.view = None;
             return;
         };
-        if self.seen.get(self.at) != Some(&view.screen) {
+        let live = |s: Option<&Screen>| matches!(s, Some(Screen::Live(_)));
+        if live(self.seen.get(self.at)) && live(Some(&view.screen)) {
+            // the same match, further on
+            self.seen[self.at] = view.screen.clone();
+        } else if self.seen.get(self.at) != Some(&view.screen) {
             self.hand.turn_page();
             self.seen.truncate(self.at + 1);
             self.seen.push(view.screen.clone());
@@ -198,17 +202,21 @@ impl App {
             ui.label(RichText::new(&head.club).size(16.0).strong());
             ui.label(RichText::new(&head.next).color(theme::MUTED));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let label = match (self.running, head.match_day) {
-                    (true, _) => "Arrêter",
-                    (false, true) => "Jouer le match",
-                    (false, false) => "Continuer",
+                // there, the space bar stops the film
+                let live = matches!(self.seen.get(self.at), Some(Screen::Live(_)));
+                let live = live && head.match_day;
+                let (label, hint) = match (self.running, head.match_day) {
+                    (true, _) => ("Arrêter", "Touche Espace"),
+                    (false, true) if live => ("Fin du match", "Joue ce qui reste d'un coup"),
+                    (false, true) => ("Jouer le match", "Touche Espace"),
+                    (false, false) => ("Continuer", "Touche Espace"),
                 };
                 let text = RichText::new(label).strong().color(theme::BACK);
                 let button = Button::new(text)
                     .fill(theme::ACCENT)
                     .min_size(vec2(130.0, 30.0));
-                let button = ui.add(button).on_hover_text("Touche Espace");
-                let free = ui.memory(|m| m.focused().is_none());
+                let button = ui.add(button).on_hover_text(hint);
+                let free = !live && ui.memory(|m| m.focused().is_none());
                 if button.clicked() || free && ui.input(|i| i.key_pressed(Key::Space)) {
                     self.go_on();
                 }

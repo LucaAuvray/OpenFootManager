@@ -4,7 +4,7 @@
 use std::{fmt, mem};
 
 use ofm_core::{Date, Rng};
-use ofm_rules::{Family, Position, Weeks};
+use ofm_rules::{Call, Family, Position, Weeks};
 use ofm_world::generate::add_staff;
 use ofm_world::{
     Cause, ClauseKind, ClubId, Exit, Focus, Job, Manager, PersonId, Plan, Pledge, TalkEnd, World,
@@ -15,7 +15,7 @@ use super::press::{self, Echo};
 use super::talks::{self, Heard, Meeting, Say, Tell};
 use super::{Group, coaches};
 use crate::market::{self, Barrier, Proposal, Reply};
-use crate::{Simulation, training};
+use crate::{Simulation, matchday, training};
 
 /// Age, and skill at most, of a human who starts.
 const AGE: i32 = 40;
@@ -80,6 +80,12 @@ pub enum Intent {
         player: PersonId,
         yes: bool,
     },
+    /// During his match of today, so many half-seconds after the kick-off. From the first one to
+    /// the final whistle, he sees to nothing else.
+    Decide {
+        clock: u16,
+        call: Call,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,6 +142,14 @@ pub enum Refusal {
     TooLittle(i64),
     /// The offer is gone.
     NoBid,
+    /// He has no match to play today.
+    NoMatch,
+    /// His match is under way.
+    Playing,
+    /// The match is further on.
+    TooLate,
+    /// No change left, or no stop to make it.
+    NoChange,
 }
 
 impl fmt::Display for Refusal {
@@ -157,6 +171,10 @@ impl fmt::Display for Refusal {
             Refusal::TooLong(most) => write!(f, "{most} saisons au plus"),
             Refusal::TooLittle(least) => write!(f, "{least} par semaine au moins"),
             Refusal::NoBid => write!(f, "cette offre n'est plus sur la table"),
+            Refusal::NoMatch => write!(f, "aucun match à jouer aujourd'hui"),
+            Refusal::Playing => write!(f, "votre match est en cours : cela attendra la fin"),
+            Refusal::TooLate => write!(f, "trop tard : le match est plus avancé"),
+            Refusal::NoChange => write!(f, "plus aucun changement possible à ce moment"),
             Refusal::Board(No::Broke) => {
                 write!(f, "la direction refuse : le club n'en a pas les moyens")
             }
@@ -202,6 +220,9 @@ impl Simulation {
             return Ok(present);
         }
         let w = &self.world;
+        if manager.is_some_and(|m| matchday::under_way(w, m)) {
+            return Err(Refusal::Playing);
+        }
         let today = w.meta.today;
         let signed = |person: PersonId| {
             (w.contracts_of_person(person).last())
@@ -249,6 +270,9 @@ impl Simulation {
     pub fn submit(&mut self, manager: usize, intent: Intent) -> Result<Reaction, Refusal> {
         let w = &self.world;
         let club = club_of(w, manager).ok_or(Refusal::NoClub)?;
+        if !matches!(intent, Intent::Decide { .. }) && matchday::under_way(w, manager) {
+            return Err(Refusal::Playing);
+        }
         let (rules, today) = (&w.rules.life, w.meta.today);
         let his = |player: PersonId| {
             let group = Group::new(w, club, today);
@@ -374,6 +398,10 @@ impl Simulation {
                 let options = &mut self.world.managers[manager].options;
                 options.retain(|p| *p != player);
                 options.extend(yes.then_some(player));
+                Ok(Reaction::Noted)
+            }
+            Intent::Decide { clock, call } => {
+                matchday::decide(&mut self.world, manager, clock, call)?;
                 Ok(Reaction::Noted)
             }
             Intent::Train(weeks) => {

@@ -64,6 +64,9 @@ impl Hand {
 pub fn blocks(ui: &mut Ui, blocks: &[Block], hand: &mut Hand) {
     for (i, b) in blocks.iter().enumerate() {
         ui.push_id(i, |ui| block(ui, b, hand));
+        if matches!(b, Block::Film(f) if hand.film.hides(f)) {
+            return;
+        }
     }
 }
 
@@ -118,7 +121,11 @@ fn block(ui: &mut Ui, b: &Block, hand: &mut Hand) {
         Block::Form(f) => form(ui, f, hand),
         Block::Look(s) => look(ui, s, hand),
         Block::Pitch(spots) => pitch::team(ui, spots, hand),
-        Block::Film(f) => hand.film.show(ui, f),
+        Block::Film(f) => {
+            if let Some(clock) = hand.film.show(ui, f) {
+                hand.done.push(Do::Open(Screen::Live(clock)));
+            }
+        }
         Block::Columns(columns) => {
             let fits = ui.available_width() / columns.len() as f32 > NARROW;
             if fits {

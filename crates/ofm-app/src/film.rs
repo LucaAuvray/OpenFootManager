@@ -1,7 +1,8 @@
 //! Shows a match from above: the ball where the trace has it, the players around their places.
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, RichText, ScrollArea, Sense, Slider, Stroke, Ui, vec2,
+    self, Align2, Button, Color32, FontId, Key, RichText, ScrollArea, Sense, Slider, Stroke, Ui,
+    vec2,
 };
 use ofm_view::view::{Film, Frame};
 
@@ -14,8 +15,8 @@ const TAIL: f32 = 10.0;
 const SPEEDS: [(f32, &str); 4] = [(4.0, "×2"), (10.0, "×5"), (30.0, "×15"), (120.0, "×60")];
 
 pub struct Projector {
-    /// Half-seconds since the kick-off.
-    clock: f32,
+    /// Half-seconds since the kick-off; none until the film is shown.
+    clock: Option<f32>,
     playing: bool,
     speed: usize,
     /// Only what matters.
@@ -25,7 +26,7 @@ pub struct Projector {
 impl Default for Projector {
     fn default() -> Projector {
         Projector {
-            clock: 0.0,
+            clock: None,
             playing: false,
             speed: 1,
             brief: true,
@@ -47,32 +48,55 @@ impl Projector {
             .map_or(end, |t| clock.max(t - LEAD))
     }
 
-    pub fn show(&mut self, ui: &mut Ui, film: &Film) {
-        let Some(last) = film.frames.last() else {
-            return;
-        };
-        let end = last.clock as f32;
+    /// What is under the film is about another moment than the one it shows.
+    pub fn hides(&self, film: &Film) -> bool {
+        let stands = self.clock.unwrap_or(0.0) as u32;
+        (film.live).is_some_and(|live| self.playing || u32::from(live) != stands)
+    }
+
+    /// Goes on for `by` half-seconds, up to the next moment left to the coach.
+    fn advance(&mut self, film: &Film, from: f32, by: f32, end: f32) -> f32 {
+        let to = self.next(film, from + by).min(end);
+        let mut stops = film.frames.iter().filter(|f| f.pause);
+        let stop = stops
+            .find(|f| f.clock as f32 > from)
+            .map_or(end, |f| f.clock as f32);
+        self.playing = to < stop;
+        to.min(stop)
+    }
+
+    /// Gives the moment a match being played has just stopped at.
+    pub fn show(&mut self, ui: &mut Ui, film: &Film) -> Option<u16> {
+        let end = film.frames.last()?.clock as f32;
+        let mut clock = (self.clock).unwrap_or(film.live.map_or(0.0, f32::from));
+        let was_playing = self.playing;
         if self.playing {
             let step = ui.input(|i| i.stable_dt).min(0.1) * SPEEDS[self.speed].0;
-            self.clock = self.next(film, self.clock + step).min(end);
-            self.playing = self.clock < end;
+            clock = self.advance(film, clock, step, end);
             ui.ctx().request_repaint();
         }
-        let at = film
-            .frames
-            .partition_point(|f| f.clock as f32 <= self.clock)
-            .max(1)
-            - 1;
+        let live = film.live.is_some();
+        let free = ui.memory(|m| m.focused().is_none());
+        let mut toggled = live && free && ui.input(|i| i.key_pressed(Key::Space));
+        let seen = film.frames.partition_point(|f| f.clock as f32 <= clock);
+        // at a pause, what the coach decides comes first
+        let paused = (film.frames.iter()).position(|f| f.pause && f.clock as f32 == clock);
+        let at = paused.unwrap_or(seen.max(1) - 1);
         let now = &film.frames[at];
         ui.horizontal(|ui| {
-            let label = match (self.playing, self.clock >= end) {
+            let over = clock >= end;
+            let label = match (self.playing, over) {
                 (true, _) => "Pause",
+                (false, true) if live => "Match terminé",
                 (false, true) => "Revoir",
+                (false, false) if live && clock > 0.0 => "Voir la suite",
                 (false, false) => "Voir le match",
             };
-            if ui.button(label).clicked() {
-                if self.clock >= end {
-                    self.clock = 0.0;
+            let button = ui.add_enabled(!(live && over), Button::new(label));
+            toggled |= button.clicked();
+            if toggled && !(live && over) {
+                if over {
+                    clock = 0.0;
                 }
                 self.playing = !self.playing;
             }
@@ -80,8 +104,10 @@ impl Projector {
                 ui.selectable_value(&mut self.speed, i, *name);
             }
             ui.checkbox(&mut self.brief, "Temps forts seulement");
-            let slider = Slider::new(&mut self.clock, 0.0..=end).show_value(false);
-            ui.add(slider).on_hover_text("Moment du match");
+            if !live {
+                let slider = Slider::new(&mut clock, 0.0..=end).show_value(false);
+                ui.add(slider).on_hover_text("Moment du match");
+            }
             ui.label(RichText::new(&now.minute).color(theme::MUTED));
         });
         let score = format!(
@@ -96,7 +122,7 @@ impl Projector {
         };
         ui.horizontal_top(|ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(pitch, pitch * 0.62), Sense::hover());
-            self.paint(ui, film, at, rect);
+            paint(ui, film, at, clock, rect);
             if wide {
                 ui.vertical(|ui| {
                     ui.label(RichText::new(&score).size(18.0).strong());
@@ -108,47 +134,52 @@ impl Projector {
             ui.label(RichText::new(&score).size(18.0).strong());
             commentary(ui, film, at, 120.0);
         }
+        if live && !self.playing {
+            clock = clock.floor();
+        }
+        self.clock = Some(clock);
+        (live && was_playing && !self.playing).then_some(clock as u16)
     }
+}
 
-    fn paint(&self, ui: &Ui, film: &Film, at: usize, rect: egui::Rect) {
-        let ground = Ground {
-            rect,
-            upright: false,
-        };
-        let painter = ui.painter().with_clip_rect(rect);
-        ground.paint(&painter);
-        let now = &film.frames[at];
-        let ball = ball(film, at, self.clock);
-        let radius = (ground.scale() * 1.5).max(5.0);
-        for (side, places) in film.places.iter().enumerate() {
-            let [r, g, b] = film.colors[side];
-            let shirt = Color32::from_rgb(r, g, b);
-            for (i, &(x, y)) in places.iter().enumerate() {
-                // the block follows the ball, the goalkeeper hardly
-                let pull = if i == 0 { 0.04 } else { 0.42 };
-                let mut x = f32::from(x) / 2.0 + (ball.0 - 52.5) * pull;
-                let mut y = f32::from(y) / 2.0 + (ball.1 - 34.0) * pull * 0.6;
-                let has_it = usize::from(now.team) == side && usize::from(now.actor) == i;
-                if has_it {
-                    (x, y) = (f32::from(now.from.0) / 2.0, f32::from(now.from.1) / 2.0);
-                }
-                let centre = ground.at(x.clamp(1.0, 104.0), y.clamp(1.0, 67.0));
-                painter.circle(centre, radius, shirt, Stroke::new(1.0, Color32::BLACK));
-                if has_it {
-                    let name = centre - vec2(0.0, radius + 8.0);
-                    let font = FontId::proportional(13.0);
-                    painter.text(name, Align2::CENTER_CENTER, &now.name, font, Color32::WHITE);
-                }
+fn paint(ui: &Ui, film: &Film, at: usize, clock: f32, rect: egui::Rect) {
+    let ground = Ground {
+        rect,
+        upright: false,
+    };
+    let painter = ui.painter().with_clip_rect(rect);
+    ground.paint(&painter);
+    let now = &film.frames[at];
+    let ball = ball(film, at, clock);
+    let radius = (ground.scale() * 1.5).max(5.0);
+    for (side, places) in film.places.iter().enumerate() {
+        let [r, g, b] = film.colors[side];
+        let shirt = Color32::from_rgb(r, g, b);
+        for (i, &(x, y)) in places.iter().enumerate() {
+            // the block follows the ball, the goalkeeper hardly
+            let pull = if i == 0 { 0.04 } else { 0.42 };
+            let mut x = f32::from(x) / 2.0 + (ball.0 - 52.5) * pull;
+            let mut y = f32::from(y) / 2.0 + (ball.1 - 34.0) * pull * 0.6;
+            let has_it = usize::from(now.team) == side && usize::from(now.actor) == i;
+            if has_it {
+                (x, y) = (f32::from(now.from.0) / 2.0, f32::from(now.from.1) / 2.0);
+            }
+            let centre = ground.at(x.clamp(1.0, 104.0), y.clamp(1.0, 67.0));
+            painter.circle(centre, radius, shirt, Stroke::new(1.0, Color32::BLACK));
+            if has_it {
+                let name = centre - vec2(0.0, radius + 8.0);
+                let font = FontId::proportional(13.0);
+                painter.text(name, Align2::CENTER_CENTER, &now.name, font, Color32::WHITE);
             }
         }
-        let ball = ground.at(ball.0, ball.1);
-        painter.circle(
-            ball,
-            radius * 0.45,
-            Color32::WHITE,
-            Stroke::new(1.0, Color32::BLACK),
-        );
     }
+    let ball = ground.at(ball.0, ball.1);
+    painter.circle(
+        ball,
+        radius * 0.45,
+        Color32::WHITE,
+        Stroke::new(1.0, Color32::BLACK),
+    );
 }
 
 /// Where the ball is, in metres: on its way from one event to the next.

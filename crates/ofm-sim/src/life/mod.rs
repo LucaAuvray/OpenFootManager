@@ -23,6 +23,7 @@ pub use press::Echo;
 pub use talks::{Heard, Meeting, Say, Tell};
 
 pub(crate) use coaches::{Coaches, contract_ends, give_up, hire, searches};
+pub(crate) use intent::club_of;
 pub(crate) use mood::{Group, drive};
 pub(crate) use press::ONE_SIDED;
 pub(crate) use talks::{feel, join};

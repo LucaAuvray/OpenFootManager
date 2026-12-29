@@ -2,6 +2,7 @@
 
 mod club;
 mod home;
+mod live;
 mod market;
 mod play;
 mod player;
@@ -160,6 +161,7 @@ pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
         (Screen::Club(club), ..) => club::club(&eye, *club),
         (Screen::Staff(club), ..) => club::staff(&eye, *club),
         (Screen::Clubs(nation), ..) => club::clubs(&eye, *nation),
+        (Screen::Live(clock), Some(_), Some(m)) => live::live(&eye, m, *clock),
         (Screen::Tactics, Some(club), Some(m)) => team::tactics(&eye, m, club),
         (Screen::Training, Some(club), Some(m)) => team::training(&eye, m, club),
         (Screen::Room, Some(club), Some(_)) => team::room(&eye, club),
@@ -167,7 +169,8 @@ pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
         (Screen::Press, Some(club), Some(m)) => club::press(&eye, m, club),
         (Screen::Board, Some(club), Some(_)) => club::board(&eye, club),
         (
-            Screen::Tactics
+            Screen::Live(_)
+            | Screen::Tactics
             | Screen::Training
             | Screen::Room
             | Screen::Market
@@ -188,12 +191,13 @@ pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
 
 #[cfg(test)]
 mod tests {
+    use ofm_rules::Call;
     use ofm_sim::{Intent, Simulation, new_game};
     use ofm_world::{GenParams, WorldSize};
 
     use super::*;
     use crate::tests::rules;
-    use crate::view::{Choice, Search, Which};
+    use crate::view::{Choice, Film, Search, Which};
 
     fn texts(v: &View) -> Vec<String> {
         let mut out = vec![v.title.clone(), v.note.clone()];
@@ -319,6 +323,80 @@ mod tests {
                 .title
                 .contains("Trouver")
         );
+    }
+
+    #[test]
+    fn a_match_is_led_from_the_bench() {
+        let (mut sim, me) = game();
+        let at = |sim: &Simulation, clock| view(sim.world(), Some(me), &Screen::Live(clock));
+        let film = |v: &View| match &v.blocks[0] {
+            Block::Film(film) => film.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert!(at(&sim, 0).intents().is_empty());
+        let club = ClubId(3);
+        let next = |sim: &Simulation| {
+            let w = sim.world();
+            let f = ofm_sim::next_fixture(w, w.senior_team(club)).unwrap();
+            (f, w.fixtures[f.index()].date)
+        };
+        let (fixture, day) = next(&sim);
+        sim.advance_until(day);
+
+        let v = at(&sim, 3000);
+        sound(&v);
+        assert!(
+            !v.title.contains(|c: char| c.is_ascii_digit()),
+            "{}",
+            v.title
+        );
+        assert_eq!(film(&v).live, Some(3000));
+        let pauses = film(&v).frames.iter().filter(|f| f.pause).count();
+        assert!(pauses > 0 && film(&v).frames.iter().all(|f| f.big || !f.pause));
+        // whatever the screen offers can be done
+        let offers = v.intents();
+        assert!(offers.len() > 11 * 5 + 20, "{}", offers.len());
+        for intent in offers.iter().step_by(7) {
+            let mut other = Simulation::new(sim.world().clone());
+            other.submit(me, *intent).unwrap();
+        }
+        let change = (offers.into_iter())
+            .find(|i| {
+                matches!(
+                    i,
+                    Intent::Decide {
+                        call: Call::Change { .. },
+                        ..
+                    }
+                )
+            })
+            .expect("a change");
+        sim.submit(me, change).unwrap();
+        let v = at(&sim, 3000);
+        assert!(
+            texts(&v).iter().any(|t| t.contains("Au prochain arrêt")),
+            "{:?}",
+            texts(&v)
+        );
+        assert!(
+            texts(&v).iter().any(|t| t.contains("4 changements")),
+            "{:?}",
+            texts(&v)
+        );
+
+        // the end: nothing more to decide, and the report tells the same match
+        let shown = film(&v);
+        let end = shown.frames.last().unwrap().clock as u16;
+        assert!(at(&sim, end).intents().is_empty());
+        sim.advance_day();
+        let told = view(sim.world(), Some(me), &Screen::Match(fixture));
+        let frames = |f: &Film| {
+            let all = f.frames.iter();
+            all.map(|f| (f.clock, f.text.clone(), f.score))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(frames(&film(&told)), frames(&shown));
+        assert!(at(&sim, 3000).intents().is_empty());
     }
 
     #[test]

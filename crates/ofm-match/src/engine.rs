@@ -2,7 +2,9 @@
 //! comparisons and square roots on `f32`, which give the same bits on every platform.
 
 use ofm_core::{Rng, mix64};
-use ofm_rules::{MAX_SQUAD, MatchRules, Position, Skills, Tie, Weather, WeatherEffect};
+use ofm_rules::{
+    ELEVEN, MAX_SQUAD, MatchRules, Orders, Position, Skills, Tie, Weather, WeatherEffect,
+};
 
 use crate::input::{MatchInput, TeamInput, aptitude, familiarity_factor, felt_gap};
 use crate::trace::{Event, Kind, NOBODY, Trace};
@@ -191,6 +193,12 @@ pub(crate) struct State {
     pub changes_left: [u8; 2],
     pub stops_left: [u8; 2],
     pub next_change: [f32; 2],
+    /// The coach sees to the changes himself.
+    pub own_bench: [bool; 2],
+    pub orders: [Orders; 2],
+    /// Decisions taken up; for the changes, those made or missed by each team.
+    pub heard: usize,
+    pub asked: [usize; 2],
     pub plan: [Plan; 2],
     pub edge: [f32; 2],
     /// Off neutral ground.
@@ -198,6 +206,10 @@ pub(crate) struct State {
     pub goals: [u32; 2],
 
     pub clock: u32,
+    /// Where the match stops; it is over when it ended before, and at rest between two periods.
+    pub until: u32,
+    pub over: bool,
+    pub rest: bool,
     pub period: u16,
     pub period_start: u32,
     /// Seconds of stoppages this period.
@@ -261,11 +273,18 @@ impl State {
             changes_left: [0; 2],
             stops_left: [0; 2],
             next_change: [0.0; 2],
+            own_bench: [false; 2],
+            orders: [Orders::default(); 2],
+            heard: 0,
+            asked: [0; 2],
             plan: [Plan::default(); 2],
             edge: [0.0; 2],
             home: false,
             goals: [0; 2],
             clock: 0,
+            until: u32::MAX,
+            over: false,
+            rest: false,
             period: 0,
             period_start: 0,
             stoppage: 0.0,
@@ -285,6 +304,19 @@ impl State {
             abandoned: false,
         }
     }
+}
+
+/// What a team can still change, where the match was stopped.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Bench {
+    /// Who holds each place of the formation, by his place on the sheet.
+    pub eleven: [Option<u8>; ELEVEN],
+    pub waiting: Vec<u8>,
+    pub changes: u8,
+    pub stops: u8,
+    /// Between two periods: a change takes no stop.
+    pub rest: bool,
+    pub over: bool,
 }
 
 /// Plays matches one after the other in the same buffers: nothing is allocated during a match.
@@ -317,11 +349,45 @@ impl Engine {
 
     /// Plays the whole match. The trace depends on `input` and the rules only.
     pub fn play(&mut self, input: &MatchInput) -> &Trace {
+        self.run(input, u32::MAX);
+        &self.trace
+    }
+
+    /// The same match stopped at `clock`: what was seen by then, and how the players in place are.
+    pub fn play_until(&mut self, input: &MatchInput, clock: u16) -> &Trace {
+        self.run(input, clock.into());
+        &self.trace
+    }
+
+    fn run(&mut self, input: &MatchInput, until: u32) {
         self.set_up(input);
+        self.s.until = until;
+        self.s.over = self.whole(input);
+        let events = &mut self.trace.events;
+        // a step may go beyond: that was not seen
+        while events.last().is_some_and(|e| u32::from(e.clock) > until) {
+            events.pop();
+            self.s.over = false;
+        }
+        let between = events.last().is_none_or(|e| e.kind == Kind::PeriodEnd);
+        self.s.rest = between && !self.s.over;
+        for p in 0..ALL {
+            if self.s.on[p] {
+                self.record_leaving(p);
+            }
+        }
+    }
+
+    /// Plays the periods; false when stopped on the way.
+    fn whole(&mut self, input: &MatchInput) -> bool {
         let first = self.play.below(2) as usize;
-        self.period(input, 1, 45, first);
+        if !self.period(input, 1, 45, first) {
+            return self.s.abandoned;
+        }
         self.half_time(input);
-        self.period(input, 2, 45, 1 - first);
+        if !self.period(input, 2, 45, 1 - first) {
+            return self.s.abandoned;
+        }
         if let Some(tie) = input.tie {
             if tie.rule == Tie::ExtraTimeThenPenalties && self.level(input) {
                 for team in 0..2 {
@@ -330,20 +396,38 @@ impl Engine {
                     self.s.stops_left[team] += input.squad.extra_time_substitutions;
                 }
                 self.half_time(input);
-                self.period(input, 3, 15, first);
+                if !self.period(input, 3, 15, first) {
+                    return self.s.abandoned;
+                }
                 self.half_time(input);
-                self.period(input, 4, 15, 1 - first);
+                if !self.period(input, 4, 15, 1 - first) {
+                    return self.s.abandoned;
+                }
             }
             if tie.rule != Tie::BetterRanked && self.level(input) {
                 self.shootout();
             }
         }
-        for p in 0..ALL {
-            if self.s.on[p] {
-                self.record_leaving(p);
-            }
+        true
+    }
+
+    /// The team as the last match left it.
+    pub fn bench(&self, team: usize) -> Bench {
+        let s = &self.s;
+        let waiting = s.status[team].iter().enumerate();
+        Bench {
+            eleven: std::array::from_fn(|slot| {
+                let p = team * SIDE + slot;
+                s.on[p].then(|| s.who[p] % MAX_SQUAD as u8)
+            }),
+            waiting: (waiting.filter(|(_, status)| **status == Status::Bench))
+                .map(|(i, _)| i as u8)
+                .collect(),
+            changes: s.changes_left[team],
+            stops: s.stops_left[team],
+            rest: s.rest,
+            over: s.over,
         }
-        &self.trace
     }
 
     /// Level on aggregate, in a match that was not abandoned.
@@ -403,6 +487,7 @@ impl Engine {
                     aptitude(&p.attrs, &p.positions, position, &self.rules);
             }
         }
+        self.s.orders[team] = side.orders;
         self.s.changes_left[team] = input.squad.substitutions;
         self.s.stops_left[team] = input.squad.windows;
         self.s.next_change[team] = self.rules.bench.first_minute + self.play.between(-4.0, 6.0);
@@ -575,9 +660,10 @@ impl Engine {
             + (self.s.clock - self.s.period_start) as f32 / TICKS_PER_MINUTE as f32
     }
 
-    fn period(&mut self, input: &MatchInput, number: u16, minutes: u32, first: usize) {
-        if self.s.abandoned {
-            return;
+    /// False when the match is stopped before the end of the period.
+    fn period(&mut self, input: &MatchInput, number: u16, minutes: u32, first: usize) -> bool {
+        if self.s.abandoned || self.s.clock >= self.s.until {
+            return false;
         }
         self.s.period = number;
         self.s.period_start = self.s.clock;
@@ -588,6 +674,9 @@ impl Engine {
         self.kick_off(input, first);
         let mut end = None;
         while !self.s.abandoned {
+            if self.s.clock >= self.s.until {
+                return false;
+            }
             self.step(input);
             if self.s.clock < nominal {
                 continue;
@@ -604,6 +693,7 @@ impl Engine {
             }
         }
         self.note_match(Kind::PeriodEnd, 0, number);
+        !self.s.abandoned
     }
 
     fn attack_under_way(&self) -> bool {
@@ -612,9 +702,11 @@ impl Engine {
     }
 
     fn half_time(&mut self, input: &MatchInput) {
-        if self.s.abandoned {
+        if self.s.abandoned || self.s.clock >= self.s.until {
             return;
         }
+        let after = self.s.clock + 1;
+        self.hear(input, after);
         for p in 0..ALL {
             if self.s.on[p] {
                 let rest = self.rules.movement.half_time_rest;
@@ -623,6 +715,7 @@ impl Engine {
             }
         }
         for team in 0..2 {
+            self.asked_changes(input, team, true, after);
             self.planned_changes(input, team, true);
             self.adapt(input, team);
         }
@@ -631,6 +724,7 @@ impl Engine {
     fn step(&mut self, input: &MatchInput) {
         self.s.clock += 1;
         let clock = self.s.clock;
+        self.hear(input, clock);
         let team = (clock & 1) as usize;
         if clock & 2 == 0 {
             self.shape(team);
@@ -676,7 +770,7 @@ impl Engine {
 
     /// Moves the orders with the score, the time left and the players left.
     pub(crate) fn adapt(&mut self, input: &MatchInput, team: usize) {
-        let orders = input.teams[team].orders;
+        let orders = self.s.orders[team];
         let lead = self.lead(input, team);
         let minute = self.minute();
         let chase = self.rules.bench.chase_minute;

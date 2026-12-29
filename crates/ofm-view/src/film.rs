@@ -27,7 +27,16 @@ fn stand(side: u8, depth: u8, home: bool, keeper: bool) -> (u8, u8) {
     }
 }
 
-pub fn film(w: &World, f: &Fixture, sheet: &MatchSheet, again: &Replay) -> Film {
+/// `live` is the side of the human who plays it, and the moment he has reached.
+pub fn film(
+    w: &World,
+    f: &Fixture,
+    sheet: &MatchSheet,
+    again: &Replay,
+    live: Option<(usize, u16)>,
+) -> Film {
+    let periods = (again.trace.events().iter()).filter(|e| e.kind == Kind::PeriodEnd);
+    let periods = periods.count() as u16;
     let teams = [f.home, f.away].map(|t| team_name(w, t));
     let club = |t: ofm_world::TeamId| &w.clubs[w.teams[t.index()].club.index()];
     let mut colors = [club(f.home).colors[0], club(f.away).colors[0]];
@@ -62,7 +71,25 @@ pub fn film(w: &World, f: &Fixture, sheet: &MatchSheet, again: &Replay) -> Film 
         }
         let team = e.team();
         let mut big = false;
+        let last = e.value == periods;
+        let own = live.is_some_and(|(side, _)| side == team);
+        let pause = live.is_some()
+            && match e.kind {
+                Kind::PeriodEnd => !last,
+                Kind::Injury => own && e.flags == 0,
+                _ => false,
+            };
         let text = match e.kind {
+            Kind::PeriodEnd => {
+                big = true;
+                let text = match e.value {
+                    1 => "mi-temps",
+                    3 => "mi-temps de la prolongation",
+                    _ if last => "coup de sifflet final",
+                    _ => "fin du temps réglementaire, prolongation",
+                };
+                Some(text.into())
+            }
             Kind::Shot(end) => {
                 let odds = (e.chance + 5) / 10;
                 big = end == ShotEnd::Goal || odds >= 15;
@@ -116,6 +143,7 @@ pub fn film(w: &World, f: &Fixture, sheet: &MatchSheet, again: &Replay) -> Film 
             score,
             text,
             big,
+            pause,
         });
     }
     Film {
@@ -123,5 +151,6 @@ pub fn film(w: &World, f: &Fixture, sheet: &MatchSheet, again: &Replay) -> Film 
         colors,
         places,
         frames,
+        live: live.map(|(_, clock)| clock),
     }
 }

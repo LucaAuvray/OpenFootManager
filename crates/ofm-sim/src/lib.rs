@@ -45,7 +45,7 @@ pub use market::{
     Barrier, Proposal, Quote, Reply, Status, Way, extension, quote, release_cost, transfer_window,
     value as player_value,
 };
-pub use matchday::{Replay, replay};
+pub use matchday::{Live, Moment, Replay, live, replay};
 pub use medical::{Character, character, expected_return, injury_risk, load_at};
 pub use news::{News, Why, news, stops};
 pub use plan::{check_feasibility, national_continental_weeks};

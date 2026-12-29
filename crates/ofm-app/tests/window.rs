@@ -97,9 +97,14 @@ fn a_game_begins_goes_on_and_is_found_again() {
     assert_eq!(screen(&h), Screen::Tactics);
     let today = h.state().head().unwrap().date.clone();
     click(&mut h, "Jouer le match");
+    assert_eq!(screen(&h), Screen::Live(0));
+    click(&mut h, "Fin du match");
     assert!(matches!(screen(&h), Screen::Match(_)), "{:?}", screen(&h));
     click(&mut h, "Retour");
+    assert_eq!(screen(&h), Screen::Live(0));
+    click(&mut h, "Retour");
     assert_eq!(screen(&h), Screen::Tactics);
+    click(&mut h, "Suivant");
     click(&mut h, "Suivant");
     assert!(matches!(screen(&h), Screen::Match(_)));
 
@@ -136,6 +141,91 @@ fn a_player_is_changed_from_the_pitch() {
     };
     click(&mut h, &other);
     assert_ne!(keeper(&h), before, "chosen: {other}");
+}
+
+/// Lets the film run until it stops by itself, or for so many frames.
+fn run(h: &mut Harness<App>, frames: usize) {
+    for _ in 0..frames {
+        h.step();
+        if h.query_by_label("Pause").is_none() {
+            break;
+        }
+    }
+    settle(h);
+}
+
+#[test]
+fn a_match_is_led_from_the_window() {
+    let folder = Folder::new("live");
+    let mut h = open(&folder.0);
+    begin(&mut h);
+    while !h.state().head().unwrap().match_day {
+        click(&mut h, "Continuer");
+    }
+    click(&mut h, "Jouer le match");
+
+    // nothing can be asked for while the film runs: it stops by itself at half-time at the latest
+    click(&mut h, "×60");
+    h.key_press(Key::Space);
+    h.step();
+    h.step();
+    assert!(h.query_by_label("Pause").is_some());
+    assert!(h.query_by_label("Sur le banc").is_none());
+    run(&mut h, 20_000);
+    let Screen::Live(stopped) = screen(&h) else {
+        panic!("{:?}", screen(&h));
+    };
+    assert!(stopped > 0 && h.query_by_label("Sur le banc").is_some());
+
+    // a change from the pitch
+    let striker = |h: &Harness<App>| {
+        let node = h
+            .get_all_by_label_contains("BU : ")
+            .next()
+            .expect("a striker");
+        node.accesskit_node().label().expect("a label")
+    };
+    let off = striker(&h);
+    h.get_by_label(&off).click();
+    settle(&mut h);
+    h.get_by_role_and_label(Role::ComboBox, "Remplacer par")
+        .click();
+    settle(&mut h);
+    let on = {
+        let names = h.get_all_by_label_contains("(BU, ");
+        let mut names = names.filter_map(|n| n.accesskit_node().label());
+        names.next_back().expect("a striker on the bench")
+    };
+    press(&mut h, &on);
+    assert_eq!(screen(&h), Screen::Live(stopped));
+    assert!(h.query_by_label_contains("remplace ").is_some());
+
+    // the film goes on from where it stood, to the end; the history keeps one page for the match
+    click(&mut h, "Voir la suite");
+    while h.query_by_label("Match terminé").is_none() {
+        run(&mut h, 20_000);
+        if let Some(on) = h.query_by_label("Voir la suite") {
+            on.click();
+            h.step();
+        }
+    }
+    settle(&mut h);
+    let Screen::Live(end) = screen(&h) else {
+        panic!("{:?}", screen(&h));
+    };
+    assert!(end > stopped && h.query_by_label("Coup de sifflet final").is_some());
+    click(&mut h, "Fin du match");
+    let on = on.split(" (").next().unwrap();
+    let on = on.rsplit(' ').next().unwrap();
+    assert!(
+        h.query_all_by_label_contains(&format!("{on} "))
+            .next()
+            .is_some(),
+        "{on}"
+    );
+    click(&mut h, "Retour");
+    click(&mut h, "Retour");
+    assert_eq!(screen(&h), Screen::Tactics);
 }
 
 #[test]

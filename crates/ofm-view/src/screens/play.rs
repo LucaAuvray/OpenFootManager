@@ -1,7 +1,10 @@
 //! Matches and competitions.
 
+use ofm_match::Report;
 use ofm_sim::{league_ranking, replay};
-use ofm_world::{ClubId, CompetitionKind, EditionId, FixtureId, PlayerSeason, TeamId, TeamKind};
+use ofm_world::{
+    ClubId, CompetitionKind, EditionId, FixtureId, MatchSheet, PlayerSeason, TeamId, TeamKind,
+};
 
 use super::team::club_tabs;
 use super::{Eye, Page, day_cell, grade, heading, lines};
@@ -84,6 +87,37 @@ pub(super) fn fixtures(eye: &Eye, club: ClubId) -> Page {
     Page::new(title, note, vec![Block::Table(table)]).tabs(club_tabs(club))
 }
 
+/// Referee and weather.
+pub(super) fn conditions(eye: &Eye, sheet: &MatchSheet) -> String {
+    let referee = sheet.referee.map_or(String::new(), |r| {
+        format!(" · arbitre : {}", crate::matches::person_name(eye.w, r))
+    });
+    format!(
+        "{referee} · {}",
+        crate::matches::weather_text(sheet.weather)
+    )
+}
+
+pub(super) fn figures_table(report: &Report) -> Block {
+    let rows = figures(report).map(|(name, home, away)| {
+        vec![
+            Cell::new(home),
+            Cell::new(name).tone(Tone::Muted),
+            Cell::new(away),
+        ]
+    });
+    Block::Table(Table {
+        name: "figures",
+        columns: vec![
+            Column::text("Domicile"),
+            Column::text(""),
+            Column::text("Extérieur"),
+        ],
+        rows: rows.into(),
+        marked: Vec::new(),
+    })
+}
+
 pub(super) fn one_match(eye: &Eye, id: FixtureId) -> Page {
     let w = eye.w;
     let f = &w.fixtures[id.index()];
@@ -115,28 +149,8 @@ pub(super) fn one_match(eye: &Eye, id: FixtureId) -> Page {
         };
         return Page::new(title, note, vec![lines([why])]).tabs(links);
     };
-    if let Some(referee) = sheet.referee {
-        note += &format!(" · arbitre : {}", crate::matches::person_name(w, referee));
-    }
-    note += &format!(" · {}", crate::matches::weather_text(sheet.weather));
+    note += &conditions(eye, sheet);
 
-    let figures = figures(&again.report).map(|(name, home, away)| {
-        vec![
-            Cell::new(home),
-            Cell::new(name).tone(Tone::Muted),
-            Cell::new(away),
-        ]
-    });
-    let figures = Table {
-        name: "figures",
-        columns: vec![
-            Column::text("Domicile"),
-            Column::text(""),
-            Column::text("Extérieur"),
-        ],
-        rows: figures.into(),
-        marked: Vec::new(),
-    };
     let causes = whys(w, &again).into_iter().map(|(goals, text)| {
         let tone = match goals {
             g if g > 0.0 => Tone::Good,
@@ -205,12 +219,12 @@ pub(super) fn one_match(eye: &Eye, id: FixtureId) -> Page {
     };
     let told = story(w, f, sheet, &again);
     let blocks = vec![
-        Block::Film(film(w, f, sheet, &again)),
+        Block::Film(film(w, f, sheet, &again, None)),
         Block::Columns(vec![
             vec![heading("Le match"), lines(told)],
             vec![
                 heading("Statistiques"),
-                Block::Table(figures),
+                figures_table(&again.report),
                 heading("Pourquoi ce résultat"),
                 Block::Table(causes),
             ],

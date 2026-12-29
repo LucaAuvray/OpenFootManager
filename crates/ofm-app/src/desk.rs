@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 
 use ofm_core::Date;
-use ofm_rules::RuleSet;
+use ofm_rules::{Call, RuleSet};
 use ofm_sim::{Intent, Refusal, Simulation, new_game, next_fixture, stops};
 use ofm_view::life::{own_club, reaction_lines};
 use ofm_view::market::club_name;
@@ -127,6 +127,8 @@ struct Game {
     screen: Screen,
     /// The match whose line-up he was shown last.
     announced: Option<FixtureId>,
+    /// How far he has seen his match of today, in half-seconds.
+    watched: u16,
     /// Changed since it was written.
     dirty: bool,
 }
@@ -188,6 +190,7 @@ impl Clerk {
                 file,
                 manager,
                 announced: None,
+                watched: 0,
                 dirty: false,
             }
         };
@@ -326,6 +329,9 @@ impl Game {
     fn obey(&mut self, order: Order) -> Vec<Said> {
         match order {
             Order::Look(screen) => {
+                if let Screen::Live(clock) = screen {
+                    self.watched = clock;
+                }
                 self.screen = screen;
                 Vec::new()
             }
@@ -339,7 +345,10 @@ impl Game {
                         // what he sees change does not need to be said
                         let quiet = matches!(
                             *intent,
-                            Intent::Line(_) | Intent::Train(_) | Intent::Focus { .. }
+                            Intent::Line(_)
+                                | Intent::Train(_)
+                                | Intent::Focus { .. }
+                                | Intent::Decide { .. }
                         );
                         if quiet {
                             Vec::new()
@@ -376,18 +385,34 @@ impl Game {
         }
     }
 
-    /// On the morning of a match, shows the line-up once before it is played.
+    /// On the day of a match, shows the line-up, then the match itself, before the day is played.
     fn kick_off(&mut self) -> Option<Vec<Said>> {
         let (f, day) = self.next()?;
-        if day != self.sim.world().meta.today || self.announced == Some(f) {
+        let w = self.sim.world();
+        if day != w.meta.today || matches!(self.screen, Screen::Live(_)) {
             return None;
         }
-        self.announced = Some(f);
-        self.screen = Screen::Tactics;
-        Some(vec![good(format!(
-            "Jour de match : {}",
-            self.fixture_text(f)
-        ))])
+        if let Some((_, last)) = w.decisions_of(f).last() {
+            // it is under way: he had left the bench, or the game
+            self.watched = self.watched.max(last.clock);
+        } else if self.announced == Some(f) {
+            let kick_off = Intent::Decide {
+                clock: 0,
+                call: Call::Assistant(true),
+            };
+            self.sim.submit(self.manager?, kick_off).ok()?;
+            self.dirty = true;
+            self.watched = 0;
+        } else {
+            self.announced = Some(f);
+            self.screen = Screen::Tactics;
+            return Some(vec![good(format!(
+                "Jour de match : {}",
+                self.fixture_text(f)
+            ))]);
+        }
+        self.screen = Screen::Live(self.watched);
+        Some(Vec::new())
     }
 
     /// Plays a day; says what should stop him.
@@ -477,6 +502,7 @@ mod tests {
             manager: None,
             screen: Screen::Clubs(None),
             announced: None,
+            watched: 0,
             dirty: false,
         };
         let club = ClubId(3);

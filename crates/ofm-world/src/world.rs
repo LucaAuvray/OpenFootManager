@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use ofm_core::{Date, GroupIndex};
-use ofm_rules::RuleSet;
+use ofm_rules::{Decision, RuleSet};
 use serde::{Deserialize, Serialize};
 
 use crate::continental::*;
@@ -49,6 +49,9 @@ pub struct World {
     pub club_coefficients: Vec<ClubCoefficient>,
     /// The last matches played, in order, for `match_sheet_days` days.
     pub sheets: Vec<MatchSheet>,
+    /// What humans asked for during these matches, and during those of today: by day, by fixture,
+    /// then in order.
+    pub decisions: Vec<(FixtureId, Decision)>,
     pub player_seasons: Vec<PlayerSeason>,
     /// Suspensions to serve, by player.
     pub bans: Vec<Ban>,
@@ -301,6 +304,7 @@ impl World {
             + table(&self.nation_coefficients)
             + table(&self.club_coefficients)
             + table(&self.sheets)
+            + table(&self.decisions)
             + table(&self.player_seasons)
             + table(&self.bans)
             + table(&self.clauses)

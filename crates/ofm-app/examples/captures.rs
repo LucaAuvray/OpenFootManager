@@ -119,4 +119,18 @@ fn main() {
         settle(&mut h);
         shoot(&mut h, name);
     }
+    // his next match, seen from the bench after an hour
+    while !h.state().head().expect("a game").match_day {
+        h.state_mut().order(Order::Continue);
+        settle(&mut h);
+    }
+    while !matches!(h.state().view().expect("a screen").screen, Screen::Live(_)) {
+        h.state_mut().order(Order::Continue);
+        settle(&mut h);
+    }
+    h.state_mut().open(Screen::Tactics);
+    settle(&mut h);
+    h.state_mut().open(Screen::Live(7600));
+    settle(&mut h);
+    shoot(&mut h, "direct");
 }

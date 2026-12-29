@@ -4,9 +4,12 @@
 use std::collections::BTreeSet;
 
 use ofm_core::{Rng, Stream, mix64};
-use ofm_match::{Engine, MatchInput, PlayerInput, PlayerLine, Report, TeamInput, TieInput, Trace};
+use ofm_match::{
+    Bench, Engine, MatchInput, PlayerInput, PlayerLine, Report, TeamInput, TieInput, Trace,
+};
 use ofm_rules::{
-    Confederation, Discipline, MAX_SQUAD, NationProfile, Squad, Stage, Tendencies, Tie, Weather,
+    Call, Confederation, Decision, Discipline, MAX_SQUAD, NationProfile, Orders, Squad, Stage,
+    Tendencies, Tie, Weather,
 };
 use ofm_world::{
     Ban, BanReason, CompetitionKind, EditionId, FixtureId, MatchSheet, NationId, PersonId, Score,
@@ -14,9 +17,9 @@ use ofm_world::{
 };
 
 use crate::knockout::{competition, decisive_leg, last_round};
-use crate::life::Outcome;
+use crate::life::{Outcome, Refusal, club_of};
 use crate::medical::{keep_out, load_at};
-use crate::selection::{Pick, orders, pick, same_discipline};
+use crate::selection::{Pick, next_fixture, orders, pick, same_discipline};
 use crate::{finance, in_parallel};
 
 /// Most reputed referees of each nation a continental match can call.
@@ -60,7 +63,12 @@ pub(crate) fn play(world: &mut World, fixtures: &[FixtureId], threads: usize) ->
     outcomes
 }
 
-fn play_one(world: &World, f: FixtureId, referee: Option<PersonId>, engine: &mut Engine) -> Played {
+/// The teams of a match as they come out, the suspensions served and the gap between them.
+fn send_out(
+    world: &World,
+    f: FixtureId,
+    referee: Option<PersonId>,
+) -> (MatchSheet, Vec<PersonId>, f32) {
     let fx = &world.fixtures[f.index()];
     let bench = squad_rules(world, fx.edition).bench;
     let [home, away] = [fx.home, fx.away].map(|team| pick(world, team, f, bench));
@@ -75,18 +83,23 @@ fn play_one(world: &World, f: FixtureId, referee: Option<PersonId>, engine: &mut
         orders: p.orders.unwrap_or_else(|| orders(gap, rules)),
         ..p.sheet.clone()
     };
-    let mut sheet = MatchSheet {
+    let sheet = MatchSheet {
         fixture: f,
         referee,
         weather: weather(world, f),
         teams: [side(&home, gap), side(&away, -gap)],
         fingerprint: 0,
     };
-    let trace = engine.play(&match_input(world, &sheet));
-    sheet.fingerprint = trace.fingerprint();
-    let report = Report::new(trace, rules);
     let mut suspended = home.suspended;
     suspended.extend(away.suspended);
+    (sheet, suspended, gap)
+}
+
+fn play_one(world: &World, f: FixtureId, referee: Option<PersonId>, engine: &mut Engine) -> Played {
+    let (mut sheet, suspended, gap) = send_out(world, f, referee);
+    let trace = engine.play(&match_input(world, &sheet));
+    sheet.fingerprint = trace.fingerprint();
+    let report = Report::new(trace, &world.rules.matches);
     Played {
         sheet,
         report,
@@ -125,7 +138,131 @@ pub fn replay(world: &World, fixture: FixtureId) -> Option<Replay> {
     })
 }
 
-/// Everything the engine reads: from the sheet, from what never changes once a match is played, and
+/// The match a human plays today, as it goes if he says nothing more: the one the day will play.
+pub struct Live {
+    /// 0 when his team is at home, 1 otherwise.
+    pub side: usize,
+    pub sheet: MatchSheet,
+    pub replay: Replay,
+}
+
+/// A moment of it.
+pub struct Moment {
+    /// Less the changes asked for already.
+    pub bench: Bench,
+    /// What was seen by then.
+    pub report: Report,
+    /// Who leaves for whom, the next time the ball is dead.
+    pub pending: Vec<(u8, u8)>,
+    pub orders: Orders,
+    /// His assistant sees to the changes.
+    pub assistant: bool,
+}
+
+/// `None` when he has no match to play today.
+pub fn live(world: &World, manager: usize) -> Option<Live> {
+    let today = world.meta.today;
+    let team = world.senior_team(club_of(world, manager)?);
+    let to_play = |f: FixtureId| {
+        let fx = &world.fixtures[f.index()];
+        fx.date == today && fx.score.is_none()
+    };
+    let own = next_fixture(world, team).filter(|f| to_play(*f))?;
+    // the referees are shared out among all the matches of the day
+    let all = (0..world.fixtures.len()).map(FixtureId::from_index);
+    let day: Vec<FixtureId> = all.filter(|f| to_play(*f)).collect();
+    let at = day.binary_search(&own).ok()?;
+    let (mut sheet, ..) = send_out(world, own, appoint(world, &day)[at]);
+    let input = match_input(world, &sheet);
+    let trace = Engine::new(&world.rules.matches).play(&input).clone();
+    sheet.fingerprint = trace.fingerprint();
+    Some(Live {
+        side: usize::from(world.fixtures[own.index()].home != team),
+        replay: Replay {
+            report: Report::new(&trace, &world.rules.matches),
+            faithful: true,
+            input,
+            trace,
+        },
+        sheet,
+    })
+}
+
+impl Live {
+    pub fn moment(&self, world: &World, clock: u16) -> Moment {
+        let rules = &world.rules.matches;
+        let mut engine = Engine::new(rules);
+        let report = Report::new(engine.play_until(&self.replay.input, clock), rules);
+        let mut bench = engine.bench(self.side);
+        let mut moment = Moment {
+            report,
+            pending: Vec::new(),
+            orders: self.sheet.teams[self.side].orders,
+            assistant: true,
+            bench: Bench::default(),
+        };
+        let own = |d: &&Decision| usize::from(d.side) == self.side && d.clock <= clock;
+        for d in self.replay.input.decisions.iter().filter(own) {
+            match d.call {
+                Call::Orders(orders) => moment.orders = orders,
+                Call::Assistant(yes) => moment.assistant = yes,
+                Call::Change { off, on } => {
+                    moment.assistant = false;
+                    if bench.eleven.contains(&Some(off)) && bench.waiting.contains(&on) {
+                        moment.pending.push((off, on));
+                        bench.waiting.retain(|p| *p != on);
+                        bench.changes = bench.changes.saturating_sub(1);
+                    }
+                }
+            }
+        }
+        moment.bench = bench;
+        moment
+    }
+}
+
+/// A human has kicked off his match of today: only what he decides from the bench counts now.
+pub(crate) fn under_way(world: &World, manager: usize) -> bool {
+    let club = club_of(world, manager);
+    let next = club.and_then(|c| next_fixture(world, world.senior_team(c)));
+    next.is_some_and(|f| !world.decisions_of(f).is_empty())
+}
+
+/// What a human asks for during his match of today, if it can be done.
+pub(crate) fn decide(
+    world: &mut World,
+    manager: usize,
+    clock: u16,
+    call: Call,
+) -> Result<(), Refusal> {
+    let live = live(world, manager).ok_or(Refusal::NoMatch)?;
+    let side = live.side as u8;
+    let made = &live.replay.input.decisions;
+    let now = live.moment(world, clock);
+    if now.bench.over || made.iter().any(|d| d.side == side && d.clock > clock) {
+        return Err(Refusal::TooLate);
+    }
+    match call {
+        Call::Orders(orders) if !orders.in_range() => return Err(Refusal::BadPlan),
+        Call::Change { off, on } => {
+            let bench = &now.bench;
+            let stop = bench.rest || bench.stops > 0;
+            if bench.changes == 0 || !stop {
+                return Err(Refusal::NoChange);
+            }
+            let leaving = now.pending.iter().any(|p| p.0 == off);
+            if leaving || !bench.eleven.contains(&Some(off)) || !bench.waiting.contains(&on) {
+                return Err(Refusal::BadPlan);
+            }
+        }
+        _ => {}
+    }
+    let decision = Decision { clock, side, call };
+    world.add_decision(live.sheet.fixture, decision);
+    Ok(())
+}
+
+/// Everything the engine reads: from the sheet, from the decisions of the humans, from what never changes once a match is played, and
 /// from the attributes the players had that day.
 fn match_input(world: &World, sheet: &MatchSheet) -> MatchInput {
     let f = sheet.fixture;
@@ -169,6 +306,7 @@ fn match_input(world: &World, sheet: &MatchSheet) -> MatchInput {
         stakes: stakes(world, f),
         tie: decisive_leg(world, f).map(|(rule, before)| TieInput { rule, before }),
         squad: squad_rules(world, fx.edition),
+        decisions: world.decisions_of(f).iter().map(|d| d.1).collect(),
     }
 }
 
@@ -496,9 +634,10 @@ pub(crate) fn draw_scores(world: &mut World, fixtures: &[FixtureId]) {
 mod tests {
     use super::*;
     use crate::test_support::{forty_qualified, rules};
-    use crate::{Simulation, new_game};
+    use crate::{Intent, Refusal, Simulation, new_game};
     use ofm_core::Date;
-    use ofm_world::{GenParams, Role, WorldSize, to_bytes};
+    use ofm_rules::Orders;
+    use ofm_world::{ClubId, GenParams, Role, WorldSize, from_bytes, to_bytes};
     use std::collections::BTreeMap;
 
     fn game() -> Simulation {
@@ -515,6 +654,125 @@ mod tests {
         let alone = run(1);
         assert_eq!(alone, run(3));
         assert_eq!(alone, run(64));
+    }
+
+    fn say(sim: &mut Simulation, clock: u16, call: Call) -> Result<(), Refusal> {
+        let decide = Intent::Decide { clock, call };
+        sim.submit(0, decide).map(|_| ())
+    }
+
+    const ALL_OUT: Orders = Orders {
+        height: 2,
+        pressing: 2,
+        width: 1,
+        tempo: 2,
+        directness: 1,
+    };
+
+    #[test]
+    fn the_match_shown_is_the_one_that_counts() {
+        let mut sim = game();
+        sim.take_charge(ClubId(3), ("Ada", "Lune"), None).unwrap();
+        let (mut played, mut turned) = (0, 0);
+        while played < 14 {
+            let Some(first) = live(sim.world(), 0) else {
+                sim.advance_day();
+                continue;
+            };
+            let fixture = first.sheet.fixture;
+            let mut shown = first.replay.trace.fingerprint();
+            if played % 2 == 1 {
+                say(&mut sim, 2000, Call::Orders(ALL_OUT)).unwrap();
+                let then = live(sim.world(), 0).unwrap();
+                let now = then.moment(sim.world(), 5000);
+                assert_eq!(now.orders, ALL_OUT);
+                let off = now.bench.eleven[9].unwrap();
+                let on = now.bench.waiting[1];
+                say(&mut sim, 5000, Call::Change { off, on }).unwrap();
+                shown = live(sim.world(), 0).unwrap().replay.trace.fingerprint();
+                turned += u32::from(shown != first.replay.trace.fingerprint());
+                // a game closed in the middle of a match goes on with the same one
+                sim = Simulation::new(from_bytes(&to_bytes(sim.world())).unwrap());
+                assert_eq!(
+                    live(sim.world(), 0).unwrap().replay.trace.fingerprint(),
+                    shown
+                );
+            }
+            sim.advance_day();
+            let w = sim.world();
+            assert_eq!(w.sheet_of(fixture).unwrap().fingerprint, shown, "{played}");
+            assert!(replay(w, fixture).unwrap().faithful);
+            assert_eq!(w.validate(), Ok(()));
+            played += 1;
+        }
+        assert_eq!(turned, 7);
+    }
+
+    #[test]
+    fn a_coach_decides_from_the_bench_and_nothing_else_until_the_whistle() {
+        let mut sim = game();
+        sim.take_charge(ClubId(3), ("Ada", "Lune"), None).unwrap();
+        sim.advance_day(); // he starts the day after
+        assert_eq!(
+            say(&mut sim, 0, Call::Assistant(true)),
+            Err(Refusal::NoMatch)
+        );
+        while live(sim.world(), 0).is_none() {
+            sim.advance_day();
+        }
+        assert!(sim.submit(0, Intent::Line(None)).is_ok());
+        say(&mut sim, 1000, Call::Assistant(false)).unwrap();
+        assert_eq!(sim.submit(0, Intent::Line(None)), Err(Refusal::Playing));
+        assert_eq!(sim.submit(0, Intent::Resign), Err(Refusal::Playing));
+        let club = sim.take_charge(ClubId(5), ("Ada", "Lune"), Some(0));
+        assert_eq!(club, Err(Refusal::Playing));
+        // time does not go back
+        let mut wild = ALL_OUT;
+        assert_eq!(
+            say(&mut sim, 999, Call::Orders(wild)),
+            Err(Refusal::TooLate)
+        );
+        wild.tempo = 3;
+        assert_eq!(
+            say(&mut sim, 1000, Call::Orders(wild)),
+            Err(Refusal::BadPlan)
+        );
+
+        let moment = |sim: &Simulation, clock| {
+            let w = sim.world();
+            live(w, 0).unwrap().moment(w, clock)
+        };
+        let now = moment(&sim, 1000);
+        assert!(!now.assistant && now.pending.is_empty());
+        let (most, eleven) = (now.bench.changes, now.bench.eleven.map(Option::unwrap));
+        let waiting = now.bench.waiting.clone();
+        let change = |off, on| Call::Change { off, on };
+        for wrong in [
+            change(waiting[0], waiting[1]),
+            change(eleven[3], eleven[4]),
+            change(eleven[3], 200),
+        ] {
+            assert_eq!(say(&mut sim, 1000, wrong), Err(Refusal::BadPlan));
+        }
+        for i in 0..usize::from(most) {
+            say(&mut sim, 1000, change(eleven[i + 1], waiting[i])).unwrap();
+            // who is about to leave or come on is no longer free
+            let again = change(eleven[i + 1], waiting[i + 1]);
+            assert!(say(&mut sim, 1000, again).is_err());
+        }
+        let now = moment(&sim, 1000);
+        assert_eq!(
+            (now.pending.len(), now.bench.changes),
+            (usize::from(most), 0)
+        );
+        let more = change(eleven[9], waiting[usize::from(most)]);
+        assert_eq!(say(&mut sim, 1000, more), Err(Refusal::NoChange));
+        assert_eq!(
+            say(&mut sim, u16::MAX, Call::Assistant(true)),
+            Err(Refusal::TooLate)
+        );
+        sim.advance_day();
+        assert!(sim.submit(0, Intent::Line(None)).is_ok());
     }
 
     #[test]

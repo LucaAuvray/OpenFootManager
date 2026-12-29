@@ -64,6 +64,28 @@ impl Orders {
     }
 }
 
+/// What a coach asks for during a match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Call {
+    /// How his team plays from now on.
+    Orders(Orders),
+    /// `on` leaves the bench for the place of `off`, the next time the ball is dead: both are
+    /// places on the sheet of the match. From then on the coach sees to the changes himself.
+    Change { off: u8, on: u8 },
+    /// Whether his assistant sees to the changes.
+    Assistant(bool),
+}
+
+/// A call, and when it was made: it counts after that moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decision {
+    /// Half-seconds since the kick-off, as in the trace of the match.
+    pub clock: u16,
+    /// 0 for the home team, 1 for the other.
+    pub side: u8,
+    pub call: Call,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlayingRole {

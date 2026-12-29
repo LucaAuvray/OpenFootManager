@@ -1,7 +1,8 @@
 //! Everything a match reads. The engine knows neither the world nor the date.
 
 use ofm_rules::{
-    Attr, ELEVEN, Formation, MatchRules, Orders, Position, Squad, Tendencies, Tie, Weather,
+    Attr, Decision, ELEVEN, Formation, MatchRules, Orders, Position, Squad, Tendencies, Tie,
+    Weather,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +75,8 @@ pub struct MatchInput {
     /// `None` when a draw stands.
     pub tie: Option<TieInput>,
     pub squad: Squad,
+    /// What the coaches asked for during the match, in order.
+    pub decisions: Vec<Decision>,
 }
 
 /// Fitness of a player for a position, on the scale of the attributes: the mean of his

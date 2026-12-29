@@ -95,6 +95,7 @@ pub fn fixture(rules: &RuleSet, seed: u64, home: i32, away: i32) -> MatchInput {
         stakes: 0,
         tie: None,
         squad: rules.defaults.squad,
+        decisions: Vec::new(),
     }
 }
 

@@ -32,7 +32,7 @@
 - [x] **5. Fenêtre.** Crate `ofm-app` : `desk.rs` (fil de simulation), `draw.rs` (blocs), `shell.rs` (barre, navigation, historique),
       `start.rs`, `theme.rs`, `pitch.rs` (terrain et film). Montrer une capture à l'utilisateur dès que l'effectif et la tactique s'affichent.
 - [x] **6. Actualités.** `data/news.toml`, `ofm-sim/src/news.rs` ; arrêts de « Continuer ».
-- [ ] **7. En match.** `MatchInput.decisions`, table `World.decisions` (rejeu), `Simulation::preview`, `Intent::Decide`. Tests : sans décision, trace
+- [x] **7. En match.** `MatchInput.decisions`, table `World.decisions` (rejeu), `Simulation::preview`, `Intent::Decide`. Tests : sans décision, trace
       identique ; avec une décision à t, trace identique avant t ; le match montré est celui qui compte.
 - [ ] **8. Critère.** `ofm-app/tests/milestone6.rs`, budgets d'écrans, CI (ubuntu, windows).
 - [ ] **9. Documents.** SPEC §13, §17, §22, SAVE-FORMAT, CLAUDE.md, README, conception §« Écarts et résultats ».

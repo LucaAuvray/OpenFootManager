@@ -2,7 +2,7 @@
 //! suspensions to serve.
 
 use ofm_core::Date;
-use ofm_rules::{Attr, ELEVEN, MAX_SQUAD, Orders, Weather};
+use ofm_rules::{Attr, Call, Decision, ELEVEN, MAX_SQUAD, Orders, Weather};
 use serde::{Deserialize, Serialize};
 
 use crate::ids::*;
@@ -165,6 +165,24 @@ impl World {
         self.changes.drain(..old);
         let old = (self.sheets).partition_point(|s| self.fixtures[s.fixture.index()].date < day);
         self.sheets.drain(..old);
+        let old = (self.decisions).partition_point(|(f, _)| self.fixtures[f.index()].date < day);
+        self.decisions.drain(..old);
+    }
+
+    /// What humans asked for during a match, in order.
+    pub fn decisions_of(&self, fixture: FixtureId) -> &[(FixtureId, Decision)] {
+        let key = |f: FixtureId| (self.fixtures[f.index()].date, f);
+        let first = (self.decisions).partition_point(|(f, _)| key(*f) < key(fixture));
+        let his = &self.decisions[first..];
+        &his[..his.partition_point(|(f, _)| *f == fixture)]
+    }
+
+    /// Adds a decision after those of the same match made before it, or at the same moment.
+    pub fn add_decision(&mut self, fixture: FixtureId, decision: Decision) {
+        let key = |f: FixtureId, clock| (self.fixtures[f.index()].date, f, clock);
+        let last = key(fixture, decision.clock);
+        let at = (self.decisions).partition_point(|(f, d)| key(*f, d.clock) <= last);
+        self.decisions.insert(at, (fixture, decision));
     }
 
     /// The row of a player for a team in an edition, opened if there is none.
@@ -343,6 +361,20 @@ impl World {
                 "joueur en double",
             )?;
         }
+        let mut last = None;
+        for (i, (f, d)) in self.decisions.iter().enumerate() {
+            let fixture = self.fixtures.get(f.index());
+            ensure(fixture.is_some(), "decisions", i, "match inconnu")?;
+            let key = fixture.map(|fixture| (fixture.date, *f, d.clock));
+            ensure(last <= key, "decisions", i, "décisions en désordre")?;
+            last = key;
+            let sound = match d.call {
+                Call::Orders(orders) => orders.in_range(),
+                Call::Change { off, on } => usize::from(off.max(on)) < MAX_SQUAD,
+                Call::Assistant(_) => true,
+            };
+            ensure(d.side < 2 && sound, "decisions", i, "décision impossible")?;
+        }
         for (i, c) in self.changes.iter().enumerate() {
             ensure(player(c.person), "changes", i, "joueur inconnu")?;
             ensure(
@@ -423,6 +455,35 @@ mod tests {
         w.forget_sheets_before(day);
         assert_eq!(w.sheet_of(first), None);
         assert_eq!(w.sheet_of(second).unwrap().fixture, second);
+    }
+
+    #[test]
+    fn decisions_stay_in_order_and_go_with_the_sheets() {
+        let mut w = played_world();
+        let (first, second) = (FixtureId(0), FixtureId(1));
+        let made = |clock, side, yes| Decision {
+            clock,
+            side,
+            call: Call::Assistant(yes),
+        };
+        w.add_decision(second, made(50, 0, true));
+        w.add_decision(first, made(300, 1, true));
+        w.add_decision(first, made(20, 0, false));
+        w.add_decision(first, made(300, 0, false));
+        let of = |w: &World, f| w.decisions_of(f).iter().map(|d| d.1).collect::<Vec<_>>();
+        let expected = [made(20, 0, false), made(300, 1, true), made(300, 0, false)];
+        assert_eq!(of(&w, first), expected);
+        assert_eq!(of(&w, second), [made(50, 0, true)]);
+        assert_eq!(from_bytes(&to_bytes(&w)).unwrap(), w);
+        w.forget_sheets_before(w.fixtures[1].date);
+        assert_eq!(w.decisions.len(), 1);
+        w.decisions[0].1.side = 2;
+        assert_eq!(w.validate().unwrap_err().problem, "décision impossible");
+        w.decisions[0].1 = made(60, 0, true);
+        w.decisions.push((second, made(50, 0, true)));
+        assert_eq!(w.validate().unwrap_err().problem, "décisions en désordre");
+        w.decisions[1].0 = FixtureId(99);
+        assert_eq!(w.validate().unwrap_err().problem, "match inconnu");
     }
 
     #[test]
