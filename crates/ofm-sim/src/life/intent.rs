@@ -112,6 +112,8 @@ pub enum Reaction {
     /// The player goes tomorrow, for what was paid to him.
     Freed(i64),
     Sold,
+    /// The club that made the offer cannot go through with it any more.
+    Withdrawn(Barrier),
 }
 
 /// Why nothing was done.

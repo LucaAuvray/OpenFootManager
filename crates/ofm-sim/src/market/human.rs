@@ -508,15 +508,15 @@ pub(crate) fn reply(
         interest: b.interest,
     };
     let nation = w.nation_of_team(w.senior_team(club));
-    if b.end <= start || transfer_window(w, nation, today).is_none() {
-        return Err(Refusal::Barred(Barrier::Closed));
+    let closed = b.end <= start || transfer_window(w, nation, today).is_none();
+    let closed = closed.then_some(Barrier::Closed);
+    if let Some(barrier) = closed.or_else(|| barrier(w, &deal)) {
+        w.managers[manager].bids.retain(|other| *other != b);
+        return Ok(Reaction::Withdrawn(barrier));
     }
     if w.persons[person.index()].fit_from.days() - start.days() > MEDICAL - 1 {
         turned_down(w, &b, TalkEnd::FailedMedical);
         return Ok(Reaction::Failed(TalkEnd::FailedMedical));
-    }
-    if let Some(b) = barrier(w, &deal) {
-        return Err(Refusal::Barred(b));
     }
     conclude(sim, &deal);
     let m = &mut sim.world.managers[manager];

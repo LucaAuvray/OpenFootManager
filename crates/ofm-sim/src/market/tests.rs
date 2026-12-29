@@ -968,6 +968,30 @@ fn a_human_answers_the_offers_for_his_players() {
 }
 
 #[test]
+fn a_buyer_who_cannot_pay_any_more_withdraws() {
+    let mut w = world_on(d(2026, 7, 10));
+    let him = player(&w, A, Status::Key);
+    buyer(&mut w, B);
+    let me = human(&mut w, A);
+    let offer = deal(&w, B, &him, ContractKind::Permanent, 1_000_000);
+    assert!(leaves_to_him(&mut w, &offer));
+    w.account_mut(B).transfer_budget = 0;
+    let mut sim = Simulation::new(w);
+    let yes = Intent::Reply {
+        club: B,
+        player: him.person,
+        reply: Reply::Accept,
+    };
+    assert_eq!(
+        sim.submit(me, yes),
+        Ok(Reaction::Withdrawn(Barrier::Budget))
+    );
+    let w = sim.world();
+    assert!(w.managers[me].bids.is_empty());
+    assert_eq!(w.club_on(him.person, d(2026, 7, 11)), Some(A));
+}
+
+#[test]
 fn an_offer_left_without_an_answer_expires_and_a_player_kept_from_a_big_club_minds() {
     let mut w = world_on(d(2026, 7, 10));
     let him = player(&w, A, Status::Key);

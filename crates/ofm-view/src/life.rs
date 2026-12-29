@@ -80,6 +80,9 @@ pub fn reaction_lines(w: &World, intent: Intent, reaction: Reaction) -> Vec<Stri
         (Intent::Reply { club, player, .. }, Reaction::Sold) => {
             format!("{} part demain pour {}", name(player), club_name(w, club))
         }
+        (Intent::Reply { club, .. }, Reaction::Withdrawn(barrier)) => {
+            format!("{} retire son offre : {barrier}", club_name(w, club))
+        }
         (_, Reaction::Resigned) => "vous démissionnez".into(),
         _ => "c'est noté".into(),
     };
