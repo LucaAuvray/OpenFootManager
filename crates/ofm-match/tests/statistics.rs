@@ -100,6 +100,35 @@ fn a_match_looks_like_a_real_one() {
         76.0,
         84.0,
     );
+    // a coach hardly ever breaks up his defence: he changes his wide players and his forwards
+    share(
+        "a centre-back is taken off",
+        "centre-backs taken off",
+        "centre-back places",
+        0.03,
+        0.15,
+    );
+    share(
+        "a full-back is taken off",
+        "full-backs taken off",
+        "full-back places",
+        0.2,
+        0.38,
+    );
+    share(
+        "another starter is taken off",
+        "others taken off",
+        "other places",
+        0.4,
+        0.6,
+    );
+    share(
+        "minute of a change",
+        "minutes of changes",
+        "starters taken off",
+        65.0,
+        73.0,
+    );
     share("mean rating", "ratings", "lines", 6.3, 7.0);
     share(
         "a striker is booked",

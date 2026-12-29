@@ -64,7 +64,8 @@ consigne, 1b suit la réalité actuelle.
 - Plafond de clubs par nation en C1, restrictions politiques de tirage, licences de club,
   exclusion d'une nation : absents du monde fictif.
 - Critère disciplinaire du classement de la phase de ligue : il n'y a pas de cartons avant le
-  moteur de match (jalon 2). Le critère est déclaré, et sans effet tant qu'aucun carton n'existe.
+  moteur de match (jalon 2). Le critère est déclaré, et sans effet tant qu'aucun carton n'existe. *Fait au
+  jalon 3 : un jaune compte 1 point, une expulsion 3 (`discipline.points`), sur les seuls matchs du classement.*
 - Tirage d'un tour avant que le précédent soit joué, avec des « vainqueurs du match X » : le tirage
   se fait le lendemain du dernier match du tour précédent. Même règle de têtes de série, date
   différente (§8).

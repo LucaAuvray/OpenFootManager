@@ -88,12 +88,15 @@ sur les résultats du monde.
 
 **Arbitrage.** Faute (attributs, zone, fatigue, enjeu, sévérité), avantage du terrain léger, jaune,
 second jaune, rouge direct, coup franc, penalty, hors-jeu, corner, touche, sortie de but. Moins de
-sept joueurs : match arrêté, perdu 0-3 (loi 3). Hors-jeu possible sur coup franc, jamais sur touche,
+sept joueurs : match arrêté sur-le-champ, perdu 0-3 (loi 3) ; le temps de jeu s'arrête là. Hors-jeu possible sur coup franc, jamais sur touche,
 corner ni sortie de but (loi 11).
 
 **Changements.** Cinq en trois arrêts, plus la mi-temps ; un changement et un arrêt de plus en
 prolongation (loi 3). L'IA remplace le blessé et le plus fatigué ; à la mi-temps, seulement qui est nettement dépassé.
 Un remplaçant entré ne ressort que blessé, ou pour faire entrer un gardien après une expulsion.
+On touche peu à la défense : le remplaçant d'un défenseur central ou d'un latéral doit apporter plus
+(`bench.centre_back`, `bench.full_back`). Un blessé qui reste sur le terrain garde son handicap, même s'il change
+de poste, et sort au changement suivant s'il est dépassé.
 Gardien blessé ou exclu : gardien du banc, sinon un joueur de champ prend les gants.
 
 **Adaptation.** Selon le score, le temps restant et le nombre de joueurs, l'équipe monte ou recule
@@ -173,8 +176,12 @@ moyenne ; par titulaire, un avant-centre commet 0,4 à 1,5 faute et reçoit un j
 matchs, un défenseur central dans 10 à 25 %, au moins autant que l'avant-centre (l'ordre vient d'une étude
 de la Ligue des champions 2017-18, les fourchettes sont nos estimations) ; 15 à 40 blessures pour 1 000 heures de jeu. Résultats du monde : les
 cibles existantes de `calibration_targets_hold` et de `nation_levels_are_calibrated`
-restent la loi. Exploits en coupe sur un match : 18 à 33 % contre une équipe d'une division au-dessus,
-7 à 23 % à partir de deux divisions dans le monde ; 4,5 à 15 % pour trois divisions d'écart sur le banc
+restent la loi. Changements choisis : 6 à 10 par match, à la 65ᵉ-73ᵉ minute en moyenne (réel : 69 ± 15) ; un
+défenseur central titulaire sort dans 3 à 15 % des matchs, un latéral dans 20 à 38 %, un autre joueur de champ
+dans 40 à 60 % (l'ordre vient d'études sur la Ligue des champions et le championnat de Chine 2023 : joueurs de
+côté et attaquants d'abord ; les fourchettes sont nos estimations, aucune étude lue ne donne la part par poste).
+Exploits en coupe sur un match : 24 à 38 % contre une équipe d'une division au-dessus (réel : 32 % en Coupe
+d'Angleterre depuis 1996-97, relevé de presse), 7 à 23 % à partir de deux divisions dans le monde ; 4,5 à 15 % pour trois divisions d'écart sur le banc
 d'essai du moteur. Ces nombres sont des cibles de mesure ; les réglages
 qui les atteignent sont les nôtres, trouvés par simulation de masse.
 

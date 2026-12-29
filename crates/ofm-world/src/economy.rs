@@ -457,6 +457,18 @@ impl World {
                 self.competitions[c.index()].kind == CompetitionKind::League
             })
             .collect();
+        // what each club has to pay for past transfers less what it is to receive: in all, and by the
+        // end of the season
+        let end = self.seasons[season.index()].end;
+        let mut owed = vec![[0; 2]; self.clubs.len()];
+        for p in &self.payments {
+            let amount = i64::from(p.amount);
+            for (club, amount) in [(p.payer, amount), (p.payee, -amount)] {
+                let [all, soon] = &mut owed[club.index()];
+                *all += amount;
+                *soon += if p.due <= end { amount } else { 0 };
+            }
+        }
         for league in leagues {
             let level = self.league_level(league);
             for club in self.clubs_in(league).collect::<Vec<_>>() {
@@ -476,11 +488,14 @@ impl World {
                         past.cash()
                     }
                 };
-                let spare = opening - share(expected, rules.reserve);
+                // the budgets it was charged to are over: what it owes is no longer its own
+                let [owed, soon] = owed[club.index()];
+                let own = opening - owed;
+                let spare = own - share(expected, rules.reserve);
                 let usual = share(expected, rules.wages.at(level));
                 // what it can lose this season, on wages for a half at most
                 let planned = expected - usual - running;
-                let most = planned + self.loss_margin(club, expected);
+                let most = planned - soon + self.loss_margin(club, expected);
                 let extra = share(spare, rules.wage_spend).min(most / 2);
                 let wages = (usual + extra).clamp(usual / 2, usual * 3 / 2);
                 let mut lines = [0; Line::COUNT];
@@ -494,7 +509,7 @@ impl World {
                     broadcasting: f.broadcasting,
                     running,
                     wage_budget: wages * 1_000 / (1_000 + i64::from(rules.charges)) / 52,
-                    transfer_budget: if opening < 0 {
+                    transfer_budget: if own < 0 {
                         0
                     } else {
                         (planned + share(spare.max(0), rules.spend))

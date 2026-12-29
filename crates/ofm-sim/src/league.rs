@@ -18,7 +18,11 @@ use crate::plan::{editions, leagues};
 /// edition). The table shown is the one the league closed on.
 pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
     let profile = &world.rules.profiles[profile_index(world, edition)];
-    let teams: Vec<u32> = world.teams_in_edition(edition).map(|t| t.0).collect();
+    let entries = || {
+        let ids = world.entries_of(edition).iter();
+        ids.map(|e| &world.entries[e.index()])
+    };
+    let teams: Vec<u32> = entries().map(|e| e.team.0).collect();
     let played: Vec<Played> = world
         .fixtures_of(edition)
         .iter()
@@ -47,14 +51,15 @@ pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
             (winner.0, loser.0)
         })
         .collect();
-    let start = |&team: &u32| Row {
-        team,
-        points: -withdrawn(world, world.teams[team as usize].club, season),
+    let start = |e: &Entry| Row {
+        team: e.team.0,
+        points: -withdrawn(world, world.teams[e.team.index()].club, season),
+        cards: e.cards,
         ..Row::default()
     };
     let mut rng = Rng::substream(world.meta.seed, Stream::Lots, u64::from(edition.0));
     rank_from(
-        teams.iter().map(start).collect(),
+        entries().map(start).collect(),
         &played,
         profile.points(),
         &profile.tie_breakers,
@@ -191,6 +196,7 @@ fn add_deciders(sim: &mut Simulation, league: EditionId, ranking: &Ranking, pair
                 edition: decider,
                 round: 1,
                 seed: position(team),
+                cards: 0,
             });
         }
         let pair = (TeamId(home), TeamId(away));
@@ -232,6 +238,7 @@ pub(crate) fn open_playoffs(sim: &mut Simulation, season: SeasonId) {
                     edition,
                     round,
                     seed: (offset + position) as u16,
+                    cards: 0,
                 });
             }
         }

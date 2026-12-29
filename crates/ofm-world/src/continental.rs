@@ -170,6 +170,7 @@ mod tests {
                 edition,
                 round: Stage::Q1.round(),
                 seed: 23,
+                cards: 0,
             });
             w.add_qualification(Qualification {
                 entry,

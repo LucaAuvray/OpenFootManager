@@ -106,6 +106,7 @@ pub(crate) fn invent(w: &mut World, seed: u64, start: Date, elites: &[&[TeamId]]
             edition,
             round: Stage::League.round(),
             seed: 1,
+            cards: 0,
         });
         w.add_outcome(Outcome {
             team,

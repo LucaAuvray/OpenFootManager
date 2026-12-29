@@ -347,6 +347,9 @@ settings! {
         gain: -0.5..=1.0,
         /// The same at half-time, when a coach changes only what does not work.
         half_time_gain: -0.5..=1.0,
+        /// More of it for a centre-back, and for a full-back: a coach leaves his defence alone.
+        centre_back: 0.0..=1.0,
+        full_back: 0.0..=1.0,
         /// Goals behind or ahead count from this minute.
         chase_minute: 1.0..=90.0,
         /// How far a team moves its orders with the score, in steps of an order.

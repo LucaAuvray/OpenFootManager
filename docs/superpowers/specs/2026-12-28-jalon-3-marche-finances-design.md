@@ -98,7 +98,9 @@ indemnités de rupture, solidarité, intérêts du découvert, amendes.
 
 Versements et paies le dernier jour du mois ; classement, titres et bilan à la clôture de la saison. À
 l'ouverture, la direction fixe le budget salarial (revenu prévu × part) et le budget de transferts
-(excédent prévu et trésorerie au-delà d'une réserve). 80 % d'une vente s'ajoute au budget.
+(excédent prévu et trésorerie au-delà d'une réserve). Ce qu'un club doit encore sur ses achats, moins ce qu'on
+lui doit, est retiré de sa trésorerie : sans rien à lui, pas de budget de transferts. 80 % d'une vente s'ajoute
+au budget.
 
 Le propriétaire reprend la moitié de la trésorerie au-delà de 50 % des revenus : sans cette sortie, les clubs
 moyens accumulent plus d'un an de revenus en huit saisons.
@@ -165,11 +167,11 @@ Monde standard, graine 42, dix saisons :
   suivent sa valeur. Une obligation d'achat garde son prix, et ne se signe pas avant ses 20 ans. À remplacer par la
   progression du jalon 4, avec un nouveau réglage du volume du marché.
 
-Résultat : 4,8 à 7,5 arrivées par club et par an, dont un cinquième payantes ; salaires de 0,66 à 0,90 des
+Résultat : 4,1 à 6,9 arrivées par club et par an, dont un sixième payantes ; salaires de 0,66 à 0,90 des
 revenus ; trésorerie médiane de 34 à 68 % des revenus ; la dixième saison, 15 sanctions pour pertes sur 500 clubs, dont
-deux interdictions de recruter, et 6 pour coût d'effectif.
+deux interdictions de recruter, et 7 pour coût d'effectif.
 
-Le marché resserre un peu l'élite : sur six graines, le champion figure parmi les quatre effectifs les plus forts
-dans 70 % des cas environ (à 3 ou 4 points près), contre 78 % au jalon 2. C'est juste la cible de 70 %. Deux
-réglages de la réponse des joueurs n'ont rien changé de mesurable. À reprendre avec la progression du jalon 4.
+Sur quatre graines, le champion figure parmi les quatre effectifs les plus forts dans 76 % des cas (à 4 points
+près ; 78 % au jalon 2), pour une cible de 70 % au moins. Avant que les entraîneurs cessent de changer leur
+défense, c'était 67 %. Deux réglages de la réponse des joueurs n'ont rien changé de mesurable.
 La force d'une équipe se mesure le jour où la saison commence : plus tard, les retraités manquent.

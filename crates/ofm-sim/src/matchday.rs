@@ -13,7 +13,7 @@ use ofm_world::{
     SeasonId, TeamSheet, World,
 };
 
-use crate::knockout::{competition, decisive_leg};
+use crate::knockout::{competition, decisive_leg, last_round};
 use crate::selection::{Pick, orders, pick, same_discipline};
 use crate::{finance, in_parallel};
 
@@ -171,17 +171,11 @@ fn squad_rules(world: &World, edition: EditionId) -> Squad {
 /// 3 for a final, 2 for a semi-final, 1 for the other ties and the continental league phase.
 fn stakes(world: &World, f: FixtureId) -> u8 {
     let fx = &world.fixtures[f.index()];
-    if competition(world, fx.edition).kind == CompetitionKind::League {
-        return 0;
-    }
-    let same_round = (world.fixtures_of(fx.edition).iter())
-        .map(|g| &world.fixtures[g.index()])
-        .filter(|g| (g.round, g.leg) == (fx.round, fx.leg))
-        .count();
-    match same_round {
-        1 => 3,
-        2 => 2,
-        _ => 1,
+    match last_round(world, fx.edition).map(|last| last.saturating_sub(fx.round)) {
+        None => 0,
+        Some(0) => 3,
+        Some(1) => 2,
+        Some(_) => 1,
     }
 }
 
@@ -369,6 +363,7 @@ fn book(
     }
     let phase = caution_phase(world, f);
     let r = &mut world.player_seasons[row];
+    let (team, edition) = (r.team, r.edition);
     let (person, d) = (r.person, r.detail.get_or_insert_default());
     if d.caution_phase != phase {
         (d.caution_phase, d.cautions) = (phase, 0);
@@ -394,6 +389,25 @@ fn book(
             matches,
             reason,
         });
+    }
+    if in_a_table(world, f) {
+        let [caution, dismissal] = rules.points.map(u16::from);
+        let alone = line.yellow && !line.second_yellow;
+        let cost = caution * u16::from(alone) + dismissal * u16::from(line.red);
+        let mut entries = world.entries_of(edition).iter();
+        if let Some(&own) = entries.find(|e| world.entries[e.index()].team == team) {
+            world.entries[own.index()].cards += cost;
+        }
+    }
+}
+
+/// A match that counts in a table: of a league, or of a continental league phase.
+fn in_a_table(world: &World, f: FixtureId) -> bool {
+    let fx = &world.fixtures[f.index()];
+    match competition(world, fx.edition).kind {
+        CompetitionKind::League => true,
+        CompetitionKind::Continental => fx.round == Stage::League.round(),
+        _ => false,
     }
 }
 
@@ -629,6 +643,68 @@ mod tests {
             assert_eq!(bans.len(), 1);
             assert!((1..=3).contains(&bans[0].0) && bans[0].1 == BanReason::Red);
         }
+    }
+
+    #[test]
+    fn only_the_last_rounds_are_a_semi_final_and_a_final() {
+        let sim = forty_qualified();
+        let mut w = sim.world().clone();
+        let mut of = |kind: CompetitionKind, last: u8| -> Vec<u8> {
+            let edition = (0..w.editions.len())
+                .map(EditionId::from_index)
+                .filter(|e| competition(&w, *e).kind == kind)
+                .find(|e| !w.fixtures_of(*e).is_empty())
+                .unwrap();
+            let last = match kind {
+                CompetitionKind::Cup => crate::knockout::cup_round_dates(&w, edition).len() as u8,
+                _ => last,
+            };
+            let f = w.fixtures_of(edition)[0];
+            // the only tie of its round, whatever the round
+            (1..=last)
+                .rev()
+                .map(|round| {
+                    w.fixtures[f.index()].round = round;
+                    stakes(&w, f)
+                })
+                .collect()
+        };
+        for kind in [CompetitionKind::Cup, CompetitionKind::Continental] {
+            let all = of(kind, Stage::Final.round());
+            assert!(all.len() > 3 && all.starts_with(&[3, 2, 1]), "{all:?}");
+            assert!(all[2..].iter().all(|&s| s == 1), "{all:?}");
+        }
+        assert_eq!(of(CompetitionKind::League, 1), [0]);
+    }
+
+    #[test]
+    fn card_points_add_up_over_the_matches_of_a_table_only() {
+        let sim = forty_qualified();
+        let mut w = sim.world().clone();
+        let mut rng = Rng::from_seed(1);
+        let edition = (0..w.editions.len())
+            .map(EditionId::from_index)
+            .filter(|e| competition(&w, *e).kind == CompetitionKind::Continental)
+            .find(|e| !w.fixtures_of(*e).is_empty())
+            .unwrap();
+        let f = w.fixtures_of(edition)[0];
+        let team = w.fixtures[f.index()].home;
+        let person = pick(&w, team, f, 9).sheet.players[3];
+        let row = w.open_player_season(person, team, edition).index();
+        let rules = w.rules.continental.as_ref().unwrap().discipline();
+        let mut show = |stage: Stage, line: PlayerLine| {
+            w.fixtures[f.index()].round = stage.round();
+            book(&mut w, row, f, &line, rules, &mut rng);
+            let mut entries = w.entries_of(edition).iter().map(|e| &w.entries[e.index()]);
+            entries.find(|e| e.team == team).unwrap().cards
+        };
+        assert_eq!(show(Stage::Q1, cards(true, false, false)), 0);
+        assert_eq!(show(Stage::League, cards(true, false, false)), 1);
+        assert_eq!(show(Stage::League, cards(false, false, true)), 4);
+        // two yellow cards are a dismissal, a yellow one before a straight red counts too
+        assert_eq!(show(Stage::League, cards(true, true, true)), 7);
+        assert_eq!(show(Stage::League, cards(true, false, true)), 11);
+        assert_eq!(show(Stage::Last16, cards(false, false, true)), 11);
     }
 
     #[test]

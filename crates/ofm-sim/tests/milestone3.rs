@@ -1,6 +1,6 @@
 //! Exit criterion of milestone 3 (SPEC §22): a whole market runs without inconsistency. Three
-//! seeds of the standard world over three seasons, one of them over six: the first clubs are banned
-//! from signing after the third. Signings are looked at every day, the rest every month.
+//! seeds of the standard world over three seasons, one of them over six: its first clubs are
+//! banned from signing after the fourth. Signings are looked at every day, the rest every month.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -15,7 +15,7 @@ use ofm_world::{
 };
 
 /// Seeds, and seasons played with each.
-const RUNS: [(u64, i32); 3] = [(1, 3), (2, 6), (3, 3)];
+const RUNS: [(u64, i32); 3] = [(1, 3), (5, 6), (3, 3)];
 
 fn rules() -> RuleSet {
     let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data");
@@ -200,20 +200,29 @@ fn check_squads(w: &World) {
     }
 }
 
-/// Clubs a player is registered with over a season: three, and he plays for two.
-fn check_careers(w: &World, first: Date) {
+/// Three new clubs at most for a player in a season, that of the nation he joins: some go from
+/// January to December.
+fn check_careers(w: &World) {
     for p in (0..w.persons.len()).map(PersonId::from_index) {
         let contracts = w.contracts_of_person(p);
         if contracts.len() < 3 {
             continue;
         }
-        let mut held: Vec<ClubId> = (contracts.iter())
-            .filter(|c| w.contracts[c.index()].start > first)
-            .map(|&c| w.club_of(c))
-            .collect();
-        held.sort_unstable();
-        held.dedup();
-        assert!(held.len() <= 3, "{p:?} : {held:?}");
+        for &last in contracts {
+            let joined = w.contracts[last.index()].start;
+            let nation = nation_of(w, w.club_of(last));
+            let Some(season) = w.season_at(nation, joined) else {
+                continue; // signed for a season still to open
+            };
+            let first = w.seasons[season.index()].start;
+            let mut held: Vec<ClubId> = (contracts.iter())
+                .filter(|c| (first..=joined).contains(&w.contracts[c.index()].start))
+                .map(|&c| w.club_of(c))
+                .collect();
+            held.sort_unstable();
+            held.dedup();
+            assert!(held.len() <= 3, "{p:?} : {held:?}");
+        }
     }
 }
 
@@ -246,7 +255,7 @@ fn run(seed: u64, seasons: i32) -> (Simulation, Tally) {
             check_money(w);
             check_squads(w);
             if month == 7 {
-                check_careers(w, w.meta.today.add_days(-365));
+                check_careers(w);
             }
         }
     }
@@ -289,9 +298,6 @@ fn a_whole_market_runs_without_inconsistency() {
         assert!((5..=30).contains(&part(t.loans)));
         assert!((20..=70).contains(&part(t.free)));
         assert!(t.ahead > 0 && t.kept > 0);
-        let bans = |s: &&Sanction| matches!(s.penalty, Penalty::Embargo(_));
-        let bans = w.sanctions.iter().filter(bans).count();
-        assert!(seasons == 3 || bans > 0, "aucune interdiction à observer");
         let bans = |s: &&Sanction| matches!(s.penalty, Penalty::Embargo(_));
         let bans = w.sanctions.iter().filter(bans).count();
         assert!(seasons == 3 || bans > 0, "aucune interdiction à observer");

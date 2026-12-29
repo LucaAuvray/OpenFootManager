@@ -7,8 +7,9 @@ points = { win = 3, draw = 1, loss = 0 }
 # un changement et un arrêt de plus en prolongation (loi 3).
 squad = { bench = 9, substitutions = 5, windows = 3, extra_time_substitutions = 1 }
 # Matchs de suspension, purgés dans la compétition des cartons : au 5e jaune puis tous les 5, pour un
-# second jaune, et de 1 à 3 pour un rouge direct.
-discipline = { first = 5, step = 5, second_yellow = 1, red = [1, 3] }
+# second jaune, et de 1 à 3 pour un rouge direct. À égalité dans un classement, un jaune compte 1 point et une
+# expulsion 3 : le moins sanctionné passe devant, si la compétition a ce critère.
+discipline = { first = 5, step = 5, second_yellow = 1, red = [1, 3], points = [1, 3] }
 # Joueurs de plus de 21 ans dans un effectif sénior : 25, dont 17 venus d'une autre nation. Six prêtés et six
 # empruntés de plus de 21 ans, trois prêts entre deux clubs, trois clubs par joueur et par saison.
 registration = { squad = 25, free_age = 21, foreigners = 17, loans = 6, loans_per_club = 3, clubs_per_season = 3 }

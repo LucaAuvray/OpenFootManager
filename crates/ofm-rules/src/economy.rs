@@ -276,6 +276,11 @@ impl Finance {
     }
 }
 
+/// A release clause goes up to this share of the value.
+const RELEASE: i128 = 3_000;
+/// The dearest weekly wage, far under what 32 bits hold: raises come on top.
+const TOP_WAGE: i64 = 10_000_000;
+
 /// How players are valued and paid, and how clubs run by the computer deal with one another.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -378,6 +383,23 @@ impl Market {
         ] {
             curve.check(key)?;
         }
+        let peak = |c: &Curve| c.0.iter().map(|p| i128::from(p[1])).max().unwrap_or(0);
+        let s = &self.seller;
+        let asked = i128::from(s.key.max(s.rotation).max(s.surplus)) + i128::from(s.rival);
+        let dearest = peak(&self.value) * peak(&self.value_by_age) * peak(&self.value_by_days)
+            / 1_000_000
+            * asked.max(RELEASE)
+            / 1_000;
+        ensure(
+            dearest <= i128::from(u32::MAX),
+            "value",
+            format!("un prix irait jusqu'à {dearest} : au plus {}", u32::MAX),
+        )?;
+        ensure(
+            peak(&self.wage) <= i128::from(TOP_WAGE),
+            "wage",
+            format!("au plus {TOP_WAGE} par semaine"),
+        )?;
         for (key, curve) in [
             ("years", &self.years),
             ("years_by_level", &self.years_by_level),

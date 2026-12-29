@@ -65,7 +65,7 @@ marge est mince** : toute table qui grandit avec les saisons doit être pesée a
 | `RULE` | `RuleSet` : le jeu de règles résolu, stocké dans la partie (pas une table) |
 | `SEAS` | `Vec<Season>` : saisons nationales, et saisons continentales (sans nation) |
 | `EDIT` | `Vec<Edition>` : une compétition pendant une saison |
-| `ENTR` | `Vec<Entry>` : participations des équipes aux éditions |
+| `ENTR` | `Vec<Entry>` : participations des équipes aux éditions, et points de leurs cartons au classement |
 | `FIXT` | `Vec<Fixture>` : rencontres, avec leur score une fois jouées |
 | `OUTC` | `Vec<Outcome>` : bilan de chaque équipe dans une édition |
 | `QUAL` | `Vec<Qualification>` : pourquoi une équipe participe à une coupe continentale |
@@ -137,7 +137,8 @@ avec la première version publique.
 ## Historique
 
 - **Version 7** (jalon 3) : ajout des sections `CLAU`, `PAYM`, `ACCT`, `SANC` et `TALK` après `BANS`.
-  `Contract` gagne `kind` (définitif ou prêt) et `fee`, `Role` gagne `Retired`.
+  `Contract` gagne `kind` (définitif ou prêt) et `fee`, `Role` gagne `Retired`, `Entry` gagne `cards` (points
+  de cartons, pour le départage) et `Discipline` gagne `points`.
   `RULE` porte les règles du marché (`market`), des finances (`finance`), les fenêtres de transferts, les
   limites d'effectif et le contrôle financier. Colonnes rangées par écart ou octet par octet. Une saison
   close perd ses plans (`commercial` à `transfer_budget`) et garde des notes leur moyenne au centième.

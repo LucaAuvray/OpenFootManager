@@ -113,6 +113,8 @@ pub struct Entry {
     pub round: u8,
     /// Lower is better placed; the 1-based division in a cup.
     pub seed: u16,
+    /// Points of its cards in the matches of the table: a tie-breaker.
+    pub cards: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

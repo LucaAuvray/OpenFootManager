@@ -116,6 +116,7 @@ mod tests {
     use crate::test_support::demo;
     use crate::{Simulation, league_ranking};
     use ofm_core::Date;
+    use ofm_world::Payment;
 
     const POOR: ClubId = ClubId(3);
     const SOUND: ClubId = ClubId(4);
@@ -222,6 +223,39 @@ mod tests {
             (allowed * 95 / 100..=allowed).contains(&lost),
             "{lost} {allowed}"
         );
+    }
+
+    #[test]
+    fn a_board_does_not_spend_what_it_still_owes() {
+        const SELLER: ClubId = ClubId(5);
+        let mut w = demo();
+        let season = w.account(SOUND).season;
+        for club in [SOUND, SELLER] {
+            let a = w.account_mut(club);
+            a.lines = [0; Line::COUNT];
+            a.lines[Line::Tickets as usize] = a.expected;
+            a.lines[Line::Wages as usize] = -a.expected;
+            // little enough for its cash, not the losses allowed, to bound its budget
+            a.opening = a.expected / 4;
+        }
+        let cash = w.account(SOUND).cash();
+        let budgets = |owed: i64, seasons: i32| {
+            let mut w = w.clone();
+            w.add_payment(Payment {
+                due: w.meta.today.add_days(365 * seasons),
+                payer: SOUND,
+                payee: SELLER,
+                amount: owed as u32,
+                line: Line::Sales,
+            });
+            w.open_accounts(season);
+            [SOUND, SELLER].map(|c| w.account(c).transfer_budget)
+        };
+        let [free, seller] = budgets(1, 2);
+        let [tied, richer] = budgets(cash / 4, 2);
+        assert!(0 < tied && tied < free, "{tied} {free}");
+        assert!(richer > seller, "{richer} {seller}");
+        assert_eq!(budgets(2 * cash, 2)[0], 0);
     }
 
     #[test]

@@ -207,6 +207,9 @@ impl Report {
         let last_whistle = (trace.events().iter().rev())
             .find(|e| e.kind == Kind::PeriodEnd)
             .map_or(u16::MAX, |e| e.clock);
+        let stopped = (trace.events().iter())
+            .find(|e| e.kind == Kind::Abandoned)
+            .map(|e| e.clock);
         let last_minute = |period: u16| [90, 90, 90, 120, 120][usize::from(period)];
         for e in trace.events() {
             let actor = usize::from(e.actor);
@@ -229,11 +232,10 @@ impl Report {
                     line.metres += u32::from(e.quality) * 10;
                     let from = entered[actor].take();
                     line.started |= from.is_none() && line.minutes == 0;
-                    let now = trace.minute(period, e.clock).0;
-                    let end = if e.clock >= last_whistle {
-                        last_minute(period)
-                    } else {
-                        now
+                    let end = match stopped {
+                        Some(clock) => trace.minute(period, e.clock.min(clock)).0,
+                        None if e.clock >= last_whistle => last_minute(period),
+                        None => trace.minute(period, e.clock).0,
                     };
                     line.minutes += end.saturating_sub(from.unwrap_or(0)).max(1);
                     continue;

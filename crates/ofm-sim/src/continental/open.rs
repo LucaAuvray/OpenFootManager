@@ -217,6 +217,7 @@ fn open_competition(
             edition,
             round: a.berth.stage.round(),
             seed: u16::from(rank),
+            cards: 0,
         });
         w.add_qualification(Qualification {
             entry,
@@ -260,6 +261,7 @@ fn open_supercup(
             edition,
             round: 1,
             seed,
+            cards: 0,
         });
     }
     let final_venue = draw_venue(w, edition);

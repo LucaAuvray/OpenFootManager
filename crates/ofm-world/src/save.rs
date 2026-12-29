@@ -556,6 +556,7 @@ mod tests {
                 edition: e,
                 round: 1,
                 seed: 1,
+                cards: 0,
             });
             if team == TeamId(0) {
                 w.open_accounts(s); // both teams are of the same club

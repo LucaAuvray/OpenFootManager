@@ -3,7 +3,7 @@
 mod common;
 
 use common::{fixture, rules, team};
-use ofm_core::Rng;
+use ofm_core::{Rng, mix64};
 use ofm_match::{
     Cause, ChallengeEnd, Engine, Event, Kind, MAX_SQUAD, MatchInput, NOBODY, Report, ShotEnd,
     TieInput, Trace, Weather, shot,
@@ -22,7 +22,12 @@ fn check(trace: &Trace, input: &MatchInput, rules: &MatchRules) {
     let (mut clock, mut period, mut between) = (0u16, 0u16, true);
     let seat = |p: u8| (usize::from(p) / MAX_SQUAD, usize::from(p) % MAX_SQUAD);
     let mut leaving = None;
+    let mut stopped = false;
     for e in trace.events() {
+        assert!(
+            !stopped || matches!(e.kind, Kind::Leaves | Kind::PeriodEnd),
+            "the match is stopped: {e:?}"
+        );
         assert!(e.clock >= clock, "the clock goes back: {e:?}");
         clock = e.clock;
         let (t, i) = seat(e.actor);
@@ -43,6 +48,7 @@ fn check(trace: &Trace, input: &MatchInput, rules: &MatchRules) {
             }
             Kind::Abandoned => {
                 assert!(on[t].iter().filter(|&&p| p).count() < 7);
+                stopped = true;
                 continue;
             }
             _ => {}
@@ -125,6 +131,18 @@ fn consistent(report: &Report, trace: &Trace) {
             assert!(p.minutes >= 1 && p.minutes <= 120, "{} minutes", p.minutes);
         }
     }
+    // nobody plays on once the match is stopped
+    let mut period = 0;
+    for e in trace.events() {
+        match e.kind {
+            Kind::PeriodStart => period = e.value,
+            Kind::Abandoned => {
+                let (stopped, _) = trace.minute(period, e.clock);
+                assert!(report.players.iter().all(|p| p.minutes <= stopped));
+            }
+            _ => {}
+        }
+    }
     assert_eq!(report.goals.len() as u16, scored(0) + scored(1));
     if report.abandoned_by.is_none() {
         let (r, e) = (
@@ -176,6 +194,20 @@ fn a_match_depends_on_its_input_alone() {
     distinct.sort_unstable();
     distinct.dedup();
     assert_eq!(distinct.len(), first.len(), "every seed its match");
+}
+
+/// Golden value: any change of the engine or of its data moves it. Update it knowingly.
+const ENGINE_FINGERPRINT: u64 = 10_289_142_686_384_663_845;
+
+#[test]
+fn the_engine_plays_the_matches_it_played() {
+    let rules = rules();
+    let mut engine = Engine::new(&rules.matches);
+    let all = (0..20).fold(0, |all, seed| {
+        let input = fixture(&rules, seed, 130, 120);
+        mix64(all ^ u64::from(engine.play(&input).fingerprint()))
+    });
+    assert_eq!(all, ENGINE_FINGERPRINT);
 }
 
 #[test]
@@ -232,6 +264,23 @@ fn teams_reduced_by_cards_and_injuries_play_on_down_to_seven() {
             "a stopped match is lost by three at least: {h}-{a}"
         );
     }
+}
+
+/// A foul that hurts the seventh player stops the match: no free kick, no penalty.
+#[test]
+fn nothing_is_played_once_a_match_is_stopped() {
+    let rules = rules();
+    let mut harsh = rules.matches.clone();
+    harsh.severities.retain(|s| !s.plays_on);
+    harsh.injury.foul = 0.6;
+    harsh.referee.red = 0.0;
+    let inputs = (0..60u64).map(|seed| {
+        let mut input = fixture(&rules, seed, 130, 130);
+        input.teams.iter_mut().for_each(|t| t.players.truncate(8));
+        input
+    });
+    let reports = play_all(&rules, &harsh, inputs);
+    assert!(reports.iter().filter(|r| r.abandoned_by.is_some()).count() > 50);
 }
 
 #[test]

@@ -90,7 +90,12 @@ impl Engine {
                 // a booked player is worth a little less: he may be sent off
                 let now = if self.booked(p) { now * 0.97 } else { now };
                 if let Some((i, fresh)) = self.best_on_bench(team, self.s.position[p]) {
-                    let gain = fresh / now.max(0.1) - 1.0;
+                    let reluctance = match self.s.position[p] {
+                        Position::CentreBack => self.rules.bench.centre_back,
+                        Position::FullBack => self.rules.bench.full_back,
+                        _ => 0.0,
+                    };
+                    let gain = fresh / now.max(0.1) - 1.0 - reluctance;
                     if gain > bar && best.is_none_or(|(g, _, _)| gain > g) {
                         best = Some((gain, p, i));
                     }
@@ -121,7 +126,7 @@ impl Engine {
 
     /// `p` is hurt: he plays on, is replaced, or leaves his team a man short.
     pub(crate) fn hurt(&mut self, input: &MatchInput, p: usize) {
-        if !self.s.on[p] {
+        if !self.s.on[p] || self.s.abandoned {
             return;
         }
         let total: u32 = self
@@ -146,7 +151,7 @@ impl Engine {
         e.flags = u8::from(severity.plays_on);
         self.push(e);
         if severity.plays_on {
-            self.s.fit[p] *= 1.0 - self.rules.injury.handicap;
+            self.s.sound[p] *= 1.0 - self.rules.injury.handicap;
             self.refresh(p);
             return;
         }
@@ -256,11 +261,13 @@ impl Engine {
         let i = usize::from(self.s.who[from]) % MAX_SQUAD;
         let s = &self.s;
         let (energy, metres, load) = (s.energy[from], s.metres[from], s.load[from]);
+        let sound = s.sound[from];
         let (x, y) = (s.x[from], s.y[from]);
         self.enter(input, to, i);
         self.s.energy[to] = energy;
         self.s.metres[to] = metres;
         self.s.load[to] = load;
+        self.s.sound[to] = sound;
         self.refresh(to);
         (self.s.x[to], self.s.y[to]) = (x, y);
         (self.s.to_x[to], self.s.to_y[to]) = (x, y);
@@ -272,5 +279,64 @@ impl Engine {
         if self.s.last_touch == from {
             self.s.last_touch = to;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::{PlayerInput, TeamInput, Weather};
+    use ofm_rules::{Attr, ELEVEN, Orders, RuleSet, Tendencies};
+
+    fn level_teams(rules: &RuleSet) -> MatchInput {
+        let formation = rules.tactics.formations[0].clone();
+        let players = (formation.slots.iter())
+            .map(|slot| {
+                let mut positions = [0; Position::COUNT];
+                positions[slot.position as usize] = 20;
+                PlayerInput {
+                    attrs: [12; Attr::COUNT],
+                    positions,
+                    height_cm: 180,
+                    condition: 100,
+                    orders: Tendencies::default(),
+                }
+            })
+            .collect();
+        let team = TeamInput {
+            formation,
+            roles: [Tendencies::default(); ELEVEN],
+            orders: Orders::default(),
+            players,
+        };
+        MatchInput {
+            seed: 1,
+            teams: [team.clone(), team],
+            neutral: true,
+            weather: Weather::Calm,
+            strictness: 0,
+            stakes: 0,
+            tie: None,
+            squad: rules.defaults.squad,
+        }
+    }
+
+    #[test]
+    fn a_player_who_plays_on_hurt_stays_hurt_in_another_place() {
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let mut rules = RuleSet::load_dir(&data).unwrap();
+        rules.matches.severities.retain(|s| s.plays_on);
+        let input = level_teams(&rules);
+        let mut engine = Engine::new(&rules.matches);
+        engine.set_up(&input);
+        let (from, to) = (SLOTS - 1, SLOTS - 2);
+        engine.leave(to);
+        engine.hurt(&input, from);
+        let share = |engine: &Engine, p: usize| engine.s.form[p] / engine.s.fit[p];
+        let hurt = share(&engine, from);
+        engine.shift_player(&input, from, to);
+        assert!(hurt < 1.0 && share(&engine, to) == hurt, "{hurt}");
     }
 }

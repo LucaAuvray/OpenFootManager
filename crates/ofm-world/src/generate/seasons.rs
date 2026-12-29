@@ -59,6 +59,7 @@ pub(crate) fn invent_previous_season(
             edition,
             round: 1,
             seed: 1,
+            cards: 0,
         });
         w.add_outcome(Outcome {
             team,
@@ -81,6 +82,7 @@ pub(crate) fn invent_previous_season(
             edition,
             round: cup_rounds[division],
             seed: division as u16 + 1,
+            cards: 0,
         });
         let reason = if position == 1 {
             Reason::Won { fixture: None }

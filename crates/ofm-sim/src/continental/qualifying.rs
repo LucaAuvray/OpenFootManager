@@ -116,6 +116,7 @@ pub(crate) fn settle(sim: &mut Simulation, edition: EditionId, stage: Stage) {
             edition: target,
             round: round.round(),
             seed: u16::from(nation_rank),
+            cards: 0,
         });
         sim.world.add_qualification(Qualification {
             entry,

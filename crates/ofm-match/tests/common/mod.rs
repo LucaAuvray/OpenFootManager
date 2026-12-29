@@ -173,6 +173,13 @@ impl Totals {
         self.add("in play", f64::from(report.in_play) / 120.0);
         self.add("length", f64::from(report.length) / 120.0);
         self.add("events", trace.events().len() as f64);
+        for slot in input.teams.iter().flat_map(|t| &t.formation.slots[1..]) {
+            match slot.position {
+                Position::CentreBack => self.add("centre-back places", 1.0),
+                Position::FullBack => self.add("full-back places", 1.0),
+                _ => self.add("other places", 1.0),
+            }
+        }
         for g in &report.goals {
             let scorer = usize::from(g.scorer);
             let side = &input.teams[scorer / ofm_match::MAX_SQUAD];
@@ -247,8 +254,21 @@ impl Totals {
             .map_or(0, |e| e.clock);
         for e in trace.events() {
             let chosen = matches!(e.kind, Kind::Substitution(r) if r != SubReason::Injury);
-            if chosen && usize::from(e.actor) % ofm_match::MAX_SQUAD >= ELEVEN {
+            let (team, i) = (
+                usize::from(e.actor) / ofm_match::MAX_SQUAD,
+                usize::from(e.actor) % ofm_match::MAX_SQUAD,
+            );
+            if chosen && i >= ELEVEN {
                 self.add("substitutes taken off", 1.0);
+            } else if chosen {
+                self.add("starters taken off", 1.0);
+                let (minute, _) = trace.minute(1 + u16::from(e.clock > first_half), e.clock);
+                self.add("minutes of changes", minute.into());
+                match input.teams[team].formation.slots[i].position {
+                    Position::CentreBack => self.add("centre-backs taken off", 1.0),
+                    Position::FullBack => self.add("full-backs taken off", 1.0),
+                    _ => self.add("others taken off", 1.0),
+                }
             }
         }
         // from a pass to the next one by its receiver: the flight, then the time on the ball

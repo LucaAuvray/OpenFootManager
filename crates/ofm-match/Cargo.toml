@@ -7,4 +7,3 @@ license.workspace = true
 [dependencies]
 ofm-core.workspace = true
 ofm-rules.workspace = true
-serde.workspace = true

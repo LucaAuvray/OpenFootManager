@@ -91,6 +91,8 @@ pub struct Discipline {
     pub second_yellow: u8,
     /// Least and most matches for a straight red card.
     pub red: [u8; 2],
+    /// What a caution and a dismissal count for between teams level in a table.
+    pub points: [u8; 2],
 }
 
 impl Discipline {
@@ -1183,7 +1185,7 @@ mod tests {
         let r = edited("nations/compact.toml", |nation| {
             format!(
                 "squad = {{ bench = 7, substitutions = 3, windows = 3, extra_time_substitutions = 1 }}\n\
-                 discipline = {{ first = 3, step = 3, second_yellow = 1, red = [1, 2] }}\n{nation}"
+                 discipline = {{ first = 3, step = 3, second_yellow = 1, red = [1, 2], points = [1, 3] }}\n{nation}"
             )
         })
         .unwrap();
@@ -1259,6 +1261,19 @@ mod tests {
                 "match_sheet_days = 0",
                 "match_sheet_days",
             ),
+            // a release clause at three times the price would not hold in 32 bits
+            (
+                "market.toml",
+                "[200, 180_000_000]]",
+                "[200, 1_800_000_000]]",
+                "value",
+            ),
+            (
+                "market.toml",
+                "[200, 500_000]]",
+                "[200, 50_000_000]]",
+                "wage",
+            ),
         ];
         for (file, from, to, key) in cases {
             assert!(read(file).contains(from), "{file} : {from}");
@@ -1268,7 +1283,7 @@ mod tests {
         let e = edited("tactics.toml", |t| t.replacen("role = \"", "role = \"x", 1)).unwrap_err();
         assert!(e.problem.contains("inconnu"), "{e}");
         let e = edited("nations/compact.toml", |t| {
-            format!("discipline = {{ first = 0, step = 1, second_yellow = 1, red = [1, 2] }}\n{t}")
+            format!("discipline = {{ first = 0, step = 1, second_yellow = 1, red = [1, 2], points = [1, 3] }}\n{t}")
         })
         .unwrap_err();
         assert_eq!(

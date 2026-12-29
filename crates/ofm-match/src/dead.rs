@@ -205,11 +205,11 @@ impl Engine {
         let penalty = self.in_own_area(1 - team, x, y);
         self.note(Kind::Foul, d, Some(c));
         self.card(input, d, penalty);
-        if self.s.abandoned {
-            return;
-        }
         if self.injury.happens(self.rules.injury.foul) {
             self.hurt(input, c);
+        }
+        if self.s.abandoned {
+            return;
         }
         if penalty {
             self.penalty(input, team);

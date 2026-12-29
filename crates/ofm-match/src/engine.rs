@@ -158,6 +158,8 @@ pub(crate) struct State {
     /// Share of his skills the player has now.
     pub form: [f32; ALL],
     pub fit: [f32; ALL],
+    /// Share of his skills a player hurt on the pitch keeps.
+    pub sound: [f32; ALL],
     pub reach: [f32; ALL],
     /// First touch, as it is now.
     pub control: [f32; ALL],
@@ -230,6 +232,7 @@ impl State {
             energy: [0.0; ALL],
             form: [0.0; ALL],
             fit: [0.0; ALL],
+            sound: [1.0; ALL],
             reach: [0.0; ALL],
             control: [0.0; ALL],
             skills: [Skills::default(); ALL],
@@ -351,7 +354,7 @@ impl Engine {
         if team == 0 { lead } else { -lead }
     }
 
-    fn set_up(&mut self, input: &MatchInput) {
+    pub(crate) fn set_up(&mut self, input: &MatchInput) {
         self.trace.events.clear();
         self.trace.nominal_ends = [0; 4];
         self.play = Dice::new(input.seed, 1);
@@ -429,6 +432,7 @@ impl Engine {
         // ten centimetres are worth a point and a half in the air
         s.skills[p].aerial += (f32::from(player.height_cm) - 180.0) * 0.15;
         s.fit[p] = familiarity_factor(player.positions[s.position[p] as usize], &self.rules);
+        s.sound[p] = 1.0;
         s.energy[p] = f32::from(player.condition.min(100)) / 100.0;
         s.metres[p] = 0.0;
         s.load[p] = 0.0;
@@ -479,7 +483,7 @@ impl Engine {
         let (s, r) = (&mut self.s, &self.rules);
         let skills = &s.skills[p];
         let tired = (1.0 - s.energy[p]) * (1.5 - skills.grit / 20.0);
-        s.form[p] = s.fit[p] * (1.0 - (r.duel.fatigue_loss * tired).min(0.9));
+        s.form[p] = s.fit[p] * s.sound[p] * (1.0 - (r.duel.fatigue_loss * tired).min(0.9));
         let legs = 1.0 - (0.5 * r.duel.fatigue_loss * tired).min(0.5);
         s.top[p] = (r.movement.speed_base + r.movement.speed_per_point * skills.speed) * legs;
         s.burst[p] = r.movement.burst_base + r.movement.burst_per_point * skills.burst;

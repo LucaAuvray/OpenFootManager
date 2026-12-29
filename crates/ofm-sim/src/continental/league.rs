@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{
-    LpDraw, LpTeam, Played, Ranking, RoundSlot, Stage, assign_days, bracket_size,
-    draw_league_phase, leg_days, rank,
+    LpDraw, LpTeam, Played, Ranking, RoundSlot, Row, Stage, assign_days, bracket_size,
+    draw_league_phase, leg_days, rank_from,
 };
 use ofm_world::{EditionId, Outcome, Reason, TeamId, World};
 
@@ -19,8 +19,16 @@ const TRIES: usize = 200;
 /// The table of the league phase of a continental edition; empty before its draw.
 pub fn league_phase_ranking(w: &World, edition: EditionId) -> Ranking {
     let matches = || matches_of(w, edition, Stage::League);
-    let teams: BTreeSet<u32> = matches().flat_map(|f| [f.home.0, f.away.0]).collect();
-    let teams: Vec<u32> = teams.into_iter().collect();
+    let teams: BTreeSet<TeamId> = matches().flat_map(|f| [f.home, f.away]).collect();
+    let rows = (w.entries_of(edition).iter())
+        .map(|e| &w.entries[e.index()])
+        .filter(|e| teams.contains(&e.team))
+        .map(|e| Row {
+            team: e.team.0,
+            cards: e.cards,
+            ..Row::default()
+        })
+        .collect();
     let played: Vec<Played> = matches()
         .filter_map(|f| {
             let score = f.score?;
@@ -34,10 +42,10 @@ pub fn league_phase_ranking(w: &World, edition: EditionId) -> Ranking {
         .collect();
     let year = year_of(w, edition);
     let coefficients: Vec<(u32, u32)> = (teams.iter())
-        .map(|&t| (t, club_coefficient(w, TeamId(t), year - 1)))
+        .map(|&t| (t.0, club_coefficient(w, t, year - 1)))
         .collect();
-    rank(
-        &teams,
+    rank_from(
+        rows,
         &played,
         w.rules.defaults.points,
         &rules_of(w, edition).tie_breakers,

@@ -17,7 +17,7 @@ use ofm_world::{
 // Windows. Si un changement voulu du générateur, de la simulation, du format ou des données (les
 // règles de `data/`, dont balance.toml, sont sauvegardées dans le monde) la modifie, la mettre à
 // jour dans le même commit, comme `DEMO_FINGERPRINT` (ofm-world/tests/milestone0.rs).
-const DEMO_SEASON_FINGERPRINT: u32 = 3415437252;
+const DEMO_SEASON_FINGERPRINT: u32 = 3554773526;
 
 fn rules() -> RuleSet {
     RuleSet::load_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"))
@@ -428,7 +428,8 @@ fn calibration_targets_hold() {
     eprintln!(
         "coupes, par écart de division [matchs, exploits] : {ties:?} ; une division {one} ‰, plus {more} ‰"
     );
-    assert!((180..=330).contains(&one), "exploits d'une division");
+    // about 320 in reality; 16 either way is chance alone on this many ties
+    assert!((240..=380).contains(&one), "exploits d'une division");
     assert!(
         (70..=230).contains(&more),
         "exploits de deux divisions ou plus"

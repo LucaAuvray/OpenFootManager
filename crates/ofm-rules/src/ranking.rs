@@ -21,6 +21,8 @@ pub struct Row {
     pub goals_against: u16,
     /// Below zero when more were withdrawn than won.
     pub points: i16,
+    /// What its cards cost: the fewer, the better.
+    pub cards: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,8 +129,7 @@ impl Ctx<'_> {
                 .map(|r| i32::from(r.goals_for) - i32::from(r.goals_against))
                 .sum(),
             Criterion::OpponentsGoalsFor => met().map(|r| i32::from(r.goals_for)).sum(),
-            // shortcut: no cards before the match engine, compute it at milestone 2.
-            Criterion::Discipline => 0,
+            Criterion::Discipline => -i32::from(row.cards),
             Criterion::Coefficient => self
                 .coefficients
                 .iter()
@@ -350,7 +351,8 @@ mod tests {
                 lost: 1,
                 goals_for: 3,
                 goals_against: 1,
-                points: 3
+                points: 3,
+                cards: 0,
             }
         );
     }
@@ -590,6 +592,27 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn the_team_with_fewer_card_points_goes_first() {
+        let start = |(team, cards)| Row {
+            team,
+            cards,
+            ..Row::default()
+        };
+        let r = rank_from(
+            [(1, 12), (2, 9), (3, 12)].map(start).to_vec(),
+            &[],
+            PTS,
+            &[Criterion::Discipline, Criterion::Coefficient],
+            &[],
+            &[(3, 500)],
+            &mut Rng::from_seed(0),
+        );
+        assert_eq!(order(&r), [2, 3, 1]);
+        assert_eq!(r.splits[0].values, (-9, -12));
+        assert_eq!(r.splits[1].values, (500, 0));
     }
 
     #[test]

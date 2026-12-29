@@ -225,6 +225,7 @@ impl World {
                 edition,
                 round,
                 seed,
+                cards: 0,
             });
         }
     }
@@ -332,6 +333,7 @@ mod tests {
             edition: e,
             round: 1,
             seed: 1,
+            cards: 0,
         });
         let o = w.add_outcome(Outcome {
             team: TeamId(0),
@@ -380,6 +382,7 @@ mod tests {
                 edition: e,
                 round: 1,
                 seed: 1,
+                cards: 0,
             });
         }
         assert_eq!(w.league_at(TeamId(0), d(2027, 3, 12)), Some(e1));
@@ -403,6 +406,7 @@ mod tests {
             edition: e,
             round: 1,
             seed: 1,
+            cards: 0,
         });
         assert_eq!(w.league_at(TeamId(0), d(2027, 3, 12)), None);
     }
@@ -421,6 +425,7 @@ mod tests {
                     edition: e,
                     round: 1,
                     seed: 1,
+                    cards: 0,
                 });
             }
             w.add_fixture(Fixture {
@@ -481,6 +486,7 @@ mod tests {
             edition: e,
             round: 1,
             seed: 1,
+            cards: 0,
         });
         w.add_fixture(Fixture {
             edition: e,

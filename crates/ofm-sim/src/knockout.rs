@@ -113,6 +113,25 @@ pub(crate) fn draw(sim: &mut Simulation, edition: EditionId, round: u8) {
     }
 }
 
+/// Round of the final; `None` in a league.
+pub(crate) fn last_round(world: &World, edition: EditionId) -> Option<u8> {
+    let c = competition(world, edition);
+    Some(match c.kind {
+        CompetitionKind::League => return None,
+        CompetitionKind::Cup => cup_round_dates(world, edition).len() as u8,
+        CompetitionKind::Supercup if world.entries_of(edition).len() > 2 => 2,
+        CompetitionKind::Playoff => {
+            let upper = usize::from(c.tier) - 1;
+            let boundary = (world.rules).boundary(profile_index(world, edition), upper);
+            boundary.playoff.len() as u8
+        }
+        CompetitionKind::Continental => Stage::Final.round(),
+        CompetitionKind::Supercup
+        | CompetitionKind::Decider
+        | CompetitionKind::ContinentalSupercup => 1,
+    })
+}
+
 /// How a tie of `round` still level after its legs settles.
 pub(crate) fn tie_rule(world: &World, edition: EditionId, round: u8) -> Tie {
     let c = competition(world, edition);

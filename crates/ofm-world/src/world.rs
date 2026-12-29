@@ -854,6 +854,7 @@ pub(crate) fn played_world() -> World {
             edition,
             round: 1,
             seed: 1,
+            cards: 0,
         });
         if team == TeamId(0) {
             w.open_accounts(season); // both teams are of the same club
