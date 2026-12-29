@@ -7,7 +7,7 @@ use ofm_world::{BoardMarks, Cause, ClubId, Conference, Exit, PersonId, Pledge, Q
 
 use crate::market::{club_name, end_text, money};
 use crate::matches::person_name;
-use crate::{score_text, signed, team_name};
+use crate::{score_text, short, signed, team_name};
 
 /// The club he coaches, from tomorrow at the latest.
 pub fn own_club(w: &World, manager: usize) -> Option<ClubId> {
@@ -62,11 +62,15 @@ pub fn reaction_lines(w: &World, intent: Intent, reaction: Reaction) -> Vec<Stri
             }
         ),
         (Intent::Offer(offer), Reaction::Signed(day)) => {
-            format!("accord conclu : {} arrive le {day}", name(offer.person))
+            format!(
+                "accord conclu : {} arrive le {}",
+                name(offer.person),
+                short(day)
+            )
         }
         (_, Reaction::Failed(end)) => end_text(end),
         (Intent::Extend { player, .. }, Reaction::Extended(day)) => {
-            format!("{} prolonge jusqu'au {day}", name(player))
+            format!("{} prolonge jusqu'au {}", name(player), short(day))
         }
         (Intent::Release(player), Reaction::Freed(cost)) => format!(
             "{} est libre demain ; indemnité de rupture : {}",
@@ -167,8 +171,13 @@ pub fn standing_text(w: &World, person: PersonId) -> String {
     let lasting = (w.episodes_of(person).iter())
         .filter(|e| e.cause.lasts())
         .map(|e| cause_text(e.cause).to_owned());
-    let promised = (w.promises_of(person).iter())
-        .map(|p| format!("promis avant le {} : {}", p.until, pledge_text(p.pledge)));
+    let promised = (w.promises_of(person).iter()).map(|p| {
+        format!(
+            "promis avant le {} : {}",
+            short(p.until),
+            pledge_text(p.pledge)
+        )
+    });
     lasting.chain(promised).map(|t| format!(" ; {t}")).collect()
 }
 
@@ -208,7 +217,7 @@ pub(crate) fn recent_text(w: &World, person: PersonId) -> Option<String> {
             format!(
                 "{} le {} ({})",
                 cause_text(e.cause),
-                e.on,
+                short(e.on),
                 signed(e.by.into())
             )
         })
@@ -228,7 +237,7 @@ pub fn climate_text(climate: Climate) -> &'static str {
 pub fn coach_text(w: &World, club: ClubId) -> String {
     match w.head_coach(club, w.meta.today) {
         Some((person, contract)) => {
-            let start = w.contracts[contract.index()].start;
+            let start = short(w.contracts[contract.index()].start);
             format!("{}, en poste depuis le {start}", person_name(w, person))
         }
         None => "aucun, un adjoint assure l'intérim".into(),
@@ -351,7 +360,7 @@ pub fn board_lines(w: &World, club: ClubId) -> Vec<String> {
             .map(|(by, what)| (i32::from(by), what));
             lines.push(format!(
                 "      remplacé le {} par {} ({})",
-                n.on,
+                short(n.on),
                 person_name(w, n.person),
                 reasons_text(&why)
             ));

@@ -399,7 +399,10 @@ mod tests {
         let back = expected_return(&w, field).unwrap();
         assert!((45..=75).contains(&(back.days() - today.days())));
         let hurt = player_lines(&w, field);
-        assert!(says(&hurt, &format!("{name}, retour vers le {back}")));
+        assert!(says(
+            &hurt,
+            &format!("{name}, retour vers le {}", crate::short(back))
+        ));
         assert!(says(&hurt, "aucun progrès"));
 
         assert_eq!(

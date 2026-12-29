@@ -12,7 +12,7 @@ use ofm_world::{
     TeamSheet, World,
 };
 
-use crate::{continental, edition_title, name_of, score_text, team_name, weekday_text};
+use crate::{continental, edition_title, name_of, score_text, short, team_name, weekday_text};
 
 /// Players listed in each ranking of a competition.
 const TOP: usize = 10;
@@ -523,7 +523,7 @@ pub fn absence(w: &World, p: PersonId) -> String {
     let hurt = expected_return(w, p).map(|back| {
         let ailment = w.persons[p.index()].last_ailment();
         let name = ailment.map_or("blessé", |row| &w.rules.matches.ailments[row].name);
-        format!("{name}, retour vers le {back}")
+        format!("{name}, retour vers le {}", short(back))
     });
     let bans = w.bans_of(p).iter().map(|b| {
         let plural = if b.matches > 1 { "s" } else { "" };
@@ -725,7 +725,7 @@ mod tests {
             let name = person_name(&w, p);
             lines.iter().find(|l| l.contains(&name)).unwrap().as_str()
         };
-        assert!(of(players[0]).contains(&format!("blessé, retour vers le {back}")));
+        assert!(of(players[0]).contains(&format!("blessé, retour vers le {}", short(back))));
         assert!(of(players[1]).contains("suspendu 2 matchs"));
     }
 }

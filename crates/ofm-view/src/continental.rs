@@ -14,7 +14,7 @@ use ofm_world::{
     TeamKind, World,
 };
 
-use crate::{competition_of, name_of, ranking_lines, score_text, season_label, team_name};
+use crate::{competition_of, name_of, ranking_lines, score_text, season_label, short, team_name};
 
 /// Clubs listed by `coefficients --clubs`.
 const TOP_CLUBS: usize = 40;
@@ -88,7 +88,7 @@ fn playing(w: &World) -> Result<(SeasonId, &Confederation), String> {
     let s = &w.seasons[season.index()];
     if s.closed {
         let year = s.start.ymd().0 + 1;
-        let on = conf.open.resolve(year).max(w.meta.today);
+        let on = short(conf.open.resolve(year).max(w.meta.today));
         return Err(format!(
             "la saison continentale {} s'ouvre le {on}",
             year_label(year)
@@ -133,7 +133,7 @@ fn tie_lines(w: &World, edition: EditionId, stage: Stage) -> Vec<String> {
             .filter(|f| f.round == stage.round())
     };
     let leg_text = |f: &Fixture, first: TeamId| match &f.score {
-        None => format!("le {}", f.date),
+        None => format!("le {}", short(f.date)),
         Some(s) if f.home == first => score_text(s),
         Some(s) => {
             let flip = |(a, b)| (b, a);
@@ -519,7 +519,11 @@ pub fn qualification_lines(w: &World, team: TeamId) -> Vec<String> {
             places.push(format!("{} ({})", c.name, texts.join(", ")));
         }
     }
-    lines.push(format!("  Places de la nation : {}", places.join(" · ")));
+    if places.is_empty() {
+        lines.push("  Aucune place pour cette nation".into());
+    } else {
+        lines.push(format!("  Places de la nation : {}", places.join(" · ")));
+    }
     if let Some(position) = lowest {
         lines.push(format!(
             "  Il fallait finir {} au moins, ou gagner la coupe nationale",
@@ -553,7 +557,7 @@ pub fn info_lines(w: &World) -> Vec<String> {
                 .filter(|f| f.score.is_none())
                 .min_by_key(|f| f.date);
             let next = match next {
-                Some(f) => format!("{} le {}", round_label(w, f), f.date),
+                Some(f) => format!("{} le {}", round_label(w, f), short(f.date)),
                 None => format!("{}, plus de match prévu", c.name),
             };
             format!("  phase de ligue à {size} : {next}")
@@ -875,7 +879,7 @@ mod tests {
     fn a_new_world_answers_before_its_first_continental_season() {
         let w = new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
         let w = w.into_world();
-        let opening = "la saison continentale 2026-27 s'ouvre le 2026-07-01";
+        let opening = "la saison continentale 2026-27 s'ouvre le 01/07/2026";
         assert_eq!(info_lines(&w), [opening]);
         assert_eq!(qualification_lines(&w, TeamId(0)), [opening]);
         assert!(coefficient_lines(&w)[0].contains("2025-26    Total  Places 2027-28"));

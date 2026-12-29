@@ -10,7 +10,7 @@ use ofm_world::{
 
 use crate::matches::{absence, person_name, position_text};
 use crate::person::{level_text, trend, trend_text, week_text};
-use crate::{name_of, season_label, signed};
+use crate::{name_of, season_label, short, signed};
 
 /// Days of transfers shown.
 const YEAR: i32 = 365;
@@ -71,7 +71,7 @@ pub(crate) fn penalty_text(penalty: Penalty) -> String {
     match penalty {
         Penalty::Warning => "avertissement".into(),
         Penalty::Fine(amount) => format!("amende de {}", money(amount.into())),
-        Penalty::Embargo(until) => format!("interdiction de recruter jusqu'au {until}"),
+        Penalty::Embargo(until) => format!("interdiction de recruter jusqu'au {}", short(until)),
         Penalty::Points(points) => format!("{points} points retirés"),
     }
 }
@@ -220,7 +220,7 @@ pub fn contract_lines(w: &World, club: ClubId) -> Vec<String> {
             _ => String::new(),
         };
         if c.start > today {
-            note += &format!(", arrive le {}", c.start);
+            note += &format!(", arrive le {}", short(c.start));
         }
         note += &clauses_text(w, id);
         let absent = absence(w, c.person);
@@ -261,8 +261,10 @@ fn price_text(c: &Contract, free: bool) -> String {
 }
 
 /// Whether a contract brings a player to the first team of a club, from elsewhere or its academy.
+/// The squads the world was made with did not come from anywhere.
 fn is_arrival(w: &World, c: &Contract) -> bool {
-    c.start > w.meta.today.add_days(-YEAR)
+    let made = w.contracts[0].start;
+    c.start > w.meta.today.add_days(-YEAR).max(made)
         && w.teams[c.team.index()].kind == TeamKind::Senior
         && !w.persons[c.person.index()].is_staff()
 }

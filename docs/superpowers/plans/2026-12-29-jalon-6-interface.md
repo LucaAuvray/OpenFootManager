@@ -29,7 +29,7 @@
       acceptée, refusée, expirée ; clause libératoire ; aucun achat automatique quand le manager recrute ; bilan mondial de l'argent nul.
 - [x] **4. Vues.** Crate `ofm-view` : textes déplacés de la CLI (sorties inchangées), `Screen`, `View`, `Block`, `Cell`, `Act`, une
       fonction par écran. Tests : chaque écran a un contenu, ses liens mènent à un écran valide, aucune valeur « ? ».
-- [ ] **5. Fenêtre.** Crate `ofm-app` : `desk.rs` (fil de simulation), `draw.rs` (blocs), `shell.rs` (barre, navigation, historique),
+- [x] **5. Fenêtre.** Crate `ofm-app` : `desk.rs` (fil de simulation), `draw.rs` (blocs), `shell.rs` (barre, navigation, historique),
       `start.rs`, `theme.rs`, `pitch.rs` (terrain et film). Montrer une capture à l'utilisateur dès que l'effectif et la tactique s'affichent.
 - [ ] **6. Actualités.** `data/news.toml`, `ofm-sim/src/news.rs` ; arrêts de « Continuer ».
 - [ ] **7. En match.** `MatchInput.decisions`, table `World.decisions` (rejeu), `Simulation::preview`, `Intent::Decide`. Tests : sans décision, trace

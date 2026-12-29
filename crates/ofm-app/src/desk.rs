@@ -1,0 +1,464 @@
+//! The thread that owns the simulation. The window sends it orders and gets back what to show: it
+//! never holds the world.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::thread::{self, JoinHandle};
+
+use ofm_core::Date;
+use ofm_rules::RuleSet;
+use ofm_sim::{Intent, Refusal, Simulation, new_game, next_fixture};
+use ofm_view::life::{own_club, reaction_lines};
+use ofm_view::market::club_name;
+use ofm_view::view::{Screen, View};
+use ofm_view::{day_cell, menu, team_name, view};
+use ofm_world::{ClubId, FixtureId, GenParams, WorldSize, load, save};
+
+/// Days that go by at once without a club.
+const IDLE: i32 = 7;
+
+/// What the window asks for. Each order gets one last answer, `Answer::done`.
+pub enum Order {
+    New {
+        size: WorldSize,
+        seed: u64,
+        file: PathBuf,
+    },
+    Load(PathBuf),
+    Look(Screen),
+    Send(Box<Intent>),
+    /// Takes a club; the name counts the first time.
+    Take(ClubId, String),
+    /// Until something happens to him.
+    Continue,
+    /// Stops at the end of the day.
+    Halt,
+    Save,
+}
+
+/// What stays on screen whatever is looked at.
+#[derive(Clone, Debug, Default)]
+pub struct Head {
+    pub date: String,
+    pub club: String,
+    pub colors: Option<[[u8; 3]; 2]>,
+    pub menu: Vec<(&'static str, Screen)>,
+    /// His next match, and whether it is today.
+    pub next: String,
+    pub match_day: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    pub good: bool,
+    pub text: String,
+}
+
+#[derive(Default)]
+pub struct Answer {
+    pub head: Option<Head>,
+    pub view: Option<Box<View>>,
+    pub said: Vec<Said>,
+    /// The order is carried out.
+    pub done: bool,
+    /// No game is open: back to the start.
+    pub closed: bool,
+}
+
+/// The window's end of the thread.
+pub struct Desk {
+    orders: Option<Sender<Order>>,
+    pub answers: Receiver<Answer>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Desk {
+    /// `wake` is called each time an answer is ready.
+    pub fn open(data: PathBuf, wake: impl Fn() + Send + 'static) -> Desk {
+        let (orders, inbox) = channel();
+        let (outbox, answers) = channel();
+        let thread = thread::Builder::new()
+            .name("simulation".into())
+            .spawn(move || {
+                let mut clerk = Clerk {
+                    data,
+                    inbox,
+                    outbox,
+                    wake: Box::new(wake),
+                    game: None,
+                };
+                clerk.work();
+            })
+            .expect("the system can start a thread");
+        Desk {
+            orders: Some(orders),
+            answers,
+            thread: Some(thread),
+        }
+    }
+
+    /// False once the simulation has stopped for good.
+    pub fn send(&self, order: Order) -> bool {
+        self.orders.as_ref().is_some_and(|o| o.send(order).is_ok())
+    }
+
+    /// Finishes the day under way and saves; whatever was still asked for is dropped.
+    pub fn close(&mut self) {
+        self.orders = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join(); // a panic has already been reported
+        }
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+struct Game {
+    sim: Simulation,
+    file: PathBuf,
+    manager: Option<usize>,
+    screen: Screen,
+    /// The match whose line-up he was shown last.
+    announced: Option<FixtureId>,
+    /// Changed since it was written.
+    dirty: bool,
+}
+
+struct Clerk {
+    data: PathBuf,
+    inbox: Receiver<Order>,
+    outbox: Sender<Answer>,
+    wake: Box<dyn Fn() + Send>,
+    game: Option<Game>,
+}
+
+fn good(text: impl Into<String>) -> Said {
+    Said {
+        good: true,
+        text: text.into(),
+    }
+}
+
+fn bad(text: impl Into<String>) -> Said {
+    Said {
+        good: false,
+        text: text.into(),
+    }
+}
+
+impl Clerk {
+    fn work(&mut self) {
+        while let Ok(order) = self.inbox.recv() {
+            let said = self.carry_out(order);
+            self.reply(said, true);
+        }
+        if let Some(game) = self.game.as_mut().filter(|g| g.dirty)
+            && let Err(e) = save(game.sim.world(), &game.file)
+        {
+            eprintln!("partie non enregistrée : {e}");
+        }
+    }
+
+    fn reply(&self, said: Vec<Said>, done: bool) {
+        let answer = Answer {
+            head: self.game.as_ref().map(Game::head),
+            view: self.game.as_ref().map(|g| Box::new(g.look())),
+            said,
+            done,
+            closed: self.game.is_none(),
+        };
+        let _ = self.outbox.send(answer); // the window is gone: the loop ends next
+        (self.wake)();
+    }
+
+    fn carry_out(&mut self, order: Order) -> Vec<Said> {
+        let open = |sim: Simulation, file: PathBuf| {
+            let manager = (!sim.world().managers.is_empty()).then_some(0);
+            let club = manager.and_then(|m| own_club(sim.world(), m));
+            Game {
+                screen: club.map_or(Screen::Clubs(None), |_| Screen::News),
+                sim,
+                file,
+                manager,
+                announced: None,
+                dirty: false,
+            }
+        };
+        match order {
+            Order::New { size, seed, file } => {
+                let made = RuleSet::load_dir(&self.data)
+                    .map_err(|e| format!("règles de {} : {e}", self.data.display()))
+                    .and_then(|rules| {
+                        new_game(&GenParams::preset(size), rules, seed).map_err(|e| e.to_string())
+                    });
+                match made {
+                    Ok(sim) => {
+                        self.game = Some(open(sim, file));
+                        self.save()
+                    }
+                    Err(e) => vec![bad(e)],
+                }
+            }
+            Order::Load(file) => match load(&file) {
+                Ok(world) => {
+                    self.game = Some(open(Simulation::new(world), file));
+                    Vec::new()
+                }
+                Err(e) => vec![bad(format!("{} : {e}", file.display()))],
+            },
+            Order::Save => self.save(),
+            Order::Continue => self.go_on(),
+            Order::Halt => Vec::new(), // nothing runs
+            order => match &mut self.game {
+                Some(game) => game.obey(order),
+                None => Vec::new(),
+            },
+        }
+    }
+
+    fn save(&mut self) -> Vec<Said> {
+        let Some(game) = &mut self.game else {
+            return Vec::new();
+        };
+        if let Some(folder) = game.file.parent()
+            && let Err(e) = std::fs::create_dir_all(folder)
+        {
+            return vec![bad(format!("{} : {e}", folder.display()))];
+        }
+        match save(game.sim.world(), &game.file) {
+            Ok(()) => {
+                game.dirty = false;
+                vec![good("Partie enregistrée")]
+            }
+            Err(e) => vec![bad(format!("Partie non enregistrée : {e}"))],
+        }
+    }
+
+    /// Lets days go by until something waits for him. Between two days, the screens he asks for are
+    /// shown and he can stop.
+    fn go_on(&mut self) -> Vec<Said> {
+        loop {
+            let Some(game) = &mut self.game else {
+                return Vec::new();
+            };
+            if let Some(said) = game.kick_off() {
+                return said;
+            }
+            let mut said = game.day();
+            let today = game.sim.world().meta.today;
+            if today.ymd().2 == 1 {
+                // told only when it fails
+                said.extend(self.save().into_iter().filter(|s| !s.good));
+            }
+            if !said.is_empty() {
+                return said;
+            }
+            let mut halt = false;
+            loop {
+                match self.inbox.try_recv() {
+                    Ok(Order::Halt) => {
+                        halt = true;
+                        self.reply(Vec::new(), true);
+                    }
+                    Ok(Order::Continue) => self.reply(Vec::new(), true), // it already runs
+                    Ok(order) => {
+                        let said = self.carry_out(order);
+                        self.reply(said, true);
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => return Vec::new(),
+                }
+            }
+            if halt {
+                return Vec::new();
+            }
+            self.reply(Vec::new(), false);
+        }
+    }
+}
+
+impl Game {
+    fn club(&self) -> Option<ClubId> {
+        self.manager.and_then(|m| own_club(self.sim.world(), m))
+    }
+
+    fn look(&self) -> View {
+        view(self.sim.world(), self.manager, &self.screen)
+    }
+
+    /// His next match, and its day.
+    fn next(&self) -> Option<(FixtureId, Date)> {
+        let w = self.sim.world();
+        let f = next_fixture(w, w.senior_team(self.club()?))?;
+        Some((f, w.fixtures[f.index()].date))
+    }
+
+    fn fixture_text(&self, f: FixtureId) -> String {
+        let w = self.sim.world();
+        let f = &w.fixtures[f.index()];
+        format!("{} – {}", team_name(w, f.home), team_name(w, f.away))
+    }
+
+    fn head(&self) -> Head {
+        let w = self.sim.world();
+        let club = self.club();
+        let next = self.next();
+        let match_day = next.is_some_and(|(_, day)| day == w.meta.today);
+        Head {
+            date: day_cell(w.meta.today).text,
+            club: club.map_or("Sans club".into(), |c| club_name(w, c).to_owned()),
+            colors: club.map(|c| w.clubs[c.index()].colors),
+            menu: menu(w, self.manager),
+            next: next.map_or(String::new(), |(f, day)| {
+                format!("{}, {}", self.fixture_text(f), day_cell(day).text)
+            }),
+            match_day,
+        }
+    }
+
+    fn obey(&mut self, order: Order) -> Vec<Said> {
+        match order {
+            Order::Look(screen) => {
+                self.screen = screen;
+                Vec::new()
+            }
+            Order::Send(intent) => {
+                let sent = self.manager.ok_or(Refusal::NoClub);
+                match sent.and_then(|m| self.sim.submit(m, *intent)) {
+                    Ok(reaction) => {
+                        self.dirty = true;
+                        let lines = reaction_lines(self.sim.world(), *intent, reaction);
+                        let told = lines.into_iter().map(capital);
+                        // what he sees change does not need to be said
+                        let quiet = matches!(
+                            *intent,
+                            Intent::Line(_) | Intent::Train(_) | Intent::Focus { .. }
+                        );
+                        if quiet {
+                            Vec::new()
+                        } else {
+                            told.map(good).collect()
+                        }
+                    }
+                    Err(Refusal::NoClub) if self.club().is_some() => {
+                        vec![bad(
+                            "Vous prenez vos fonctions demain : continuez d'un jour",
+                        )]
+                    }
+                    Err(refusal) => vec![bad(capital(refusal.to_string()))],
+                }
+            }
+            Order::Take(club, name) => {
+                let name = name.trim();
+                let (first, last) = name.split_once(' ').unwrap_or(("", name));
+                match self
+                    .sim
+                    .take_charge(club, (first, last.trim()), self.manager)
+                {
+                    Ok(manager) => {
+                        self.manager = Some(manager);
+                        self.dirty = true;
+                        self.screen = Screen::News;
+                        let club = club_name(self.sim.world(), club);
+                        vec![good(format!("Vous dirigez {club} à partir de demain"))]
+                    }
+                    Err(refusal) => vec![bad(capital(refusal.to_string()))],
+                }
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// On the morning of a match, shows the line-up once before it is played.
+    fn kick_off(&mut self) -> Option<Vec<Said>> {
+        let (f, day) = self.next()?;
+        if day != self.sim.world().meta.today || self.announced == Some(f) {
+            return None;
+        }
+        self.announced = Some(f);
+        self.screen = Screen::Tactics;
+        Some(vec![good(format!(
+            "Jour de match : {}",
+            self.fixture_text(f)
+        ))])
+    }
+
+    /// Plays a day; says what should stop him.
+    fn day(&mut self) -> Vec<Said> {
+        let (had, coming) = (self.club(), self.next());
+        let warned = |game: &Game| {
+            let club = game.club();
+            club.is_some_and(|c| game.sim.world().seat(c).notice.is_some())
+        };
+        let already = warned(self);
+        self.sim.advance_day();
+        self.dirty = true;
+        let w = self.sim.world();
+        let mut said = Vec::new();
+        if let Some(club) = had.filter(|_| self.club().is_none()) {
+            self.screen = Screen::News;
+            return vec![bad(format!(
+                "Vous n'êtes plus l'entraîneur de {}",
+                club_name(w, club)
+            ))];
+        }
+        let played = coming.filter(|(f, _)| w.fixtures[f.index()].score.is_some());
+        let yesterday = w.meta.today.add_days(-1);
+        let manager = self.manager.map(|m| &w.managers[m]);
+        if manager.is_some_and(|m| m.bids.iter().any(|b| b.on == yesterday)) {
+            said.push(good("Un club vous fait une offre"));
+        }
+        if warned(self) && !already {
+            said.push(bad("La direction vous lance un ultimatum"));
+        }
+        if let Some((f, _)) = played {
+            let score = w.fixtures[f.index()].score.as_ref();
+            let score = score.map_or(String::new(), ofm_view::score_text);
+            said.insert(0, good(format!("{} : {score}", self.fixture_text(f))));
+            self.screen = Screen::Match(f);
+        } else if !said.is_empty() {
+            self.screen = Screen::News;
+        } else if had.is_none() && w.meta.today.days().rem_euclid(IDLE) == 0 {
+            said.push(good("Une semaine passe"));
+        }
+        said
+    }
+}
+
+fn capital(text: String) -> String {
+    let mut letters = text.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => text,
+    }
+}
+
+/// Where the games of this computer's user are.
+pub fn saves() -> PathBuf {
+    let set = |name: &str| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    if cfg!(windows) {
+        set("APPDATA").unwrap_or_default().join("OpenFootManager")
+    } else {
+        let home = || set("HOME").unwrap_or_default().join(".local/share");
+        set("XDG_DATA_HOME")
+            .unwrap_or_else(home)
+            .join("openfootmanager")
+    }
+}
+
+/// The rules shipped beside the program, or those of the folder it is started from.
+pub fn data() -> PathBuf {
+    let beside = std::env::current_exe().ok();
+    let beside = beside.and_then(|p| Some(p.parent()?.join("data")));
+    beside
+        .filter(|p| p.join("defaults.toml").is_file())
+        .unwrap_or("data".into())
+}
