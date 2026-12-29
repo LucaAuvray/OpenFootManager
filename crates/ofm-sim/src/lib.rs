@@ -33,7 +33,7 @@ use ofm_world::{
 
 pub use continental::{
     SeasonPoints, club_coefficient, exempt_rounds, league_phase_ranking, nation_coefficient,
-    nation_ranking, nation_season_value, qualifying_season, season_points,
+    nation_ranking, nation_season_value, nation_values, qualifying_season, season_points,
 };
 pub use development::{Progress, outlook, progress, training_week};
 pub use league::league_ranking;

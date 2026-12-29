@@ -64,7 +64,8 @@ pub fn season_points(w: &World, season: SeasonId) -> SeasonPoints {
             let bonus = league_phase_bonus(c, if over { place } else { size }, size);
             let floor = if over { c.bonus.minimum } else { 0 };
             nation_points(team, bonus);
-            *points.clubs.entry(team).or_default() += phase[&team].max(floor) + bonus;
+            *points.clubs.entry(team).or_default() +=
+                phase.get(&team).map_or(0, |p| *p).max(floor) + bonus;
         }
         for o in w.outcomes_of(e).iter().map(|o| &w.outcomes[o.index()]) {
             if let Reason::Eliminated { round, .. } = o.reason
@@ -118,15 +119,29 @@ pub(super) fn close(w: &mut World, season: SeasonId) {
 /// Value of the continental season starting in `year` for a nation, so far if it is being
 /// played; 0 if the nation did not play it.
 pub fn nation_season_value(w: &World, nation: NationId, year: i32) -> u32 {
-    if let Some(c) = w.nation_coefficients_of(nation).find(|c| c.year == year) {
-        return c.points;
-    }
-    let playing = (w.continental_seasons().last()).filter(|s| {
-        let s = &w.seasons[s.index()];
-        !s.closed && s.start.ymd().0 == year
-    });
-    let points = playing.map(|&s| season_points(w, s));
-    (points.and_then(|p| p.nations.get(&nation).copied())).map_or(0, |(total, clubs)| {
+    // Ranking a league phase asks for past seasons: counting the points of the one being played
+    // for them would never end.
+    settled(w, nation, year)
+        .unwrap_or_else(|| so_far(&points_under_way(w, year..=year), nation, year))
+}
+
+fn settled(w: &World, nation: NationId, year: i32) -> Option<u32> {
+    let mut own = w.nation_coefficients_of(nation);
+    own.find(|c| c.year == year).map(|c| c.points)
+}
+
+/// The points of the season being played and the year it started, if it is one of `years`.
+fn points_under_way(w: &World, years: RangeInclusive<i32>) -> Option<(i32, SeasonPoints)> {
+    let &last = w.continental_seasons().last()?;
+    let season = &w.seasons[last.index()];
+    let year = season.start.ymd().0;
+    (!season.closed && years.contains(&year)).then(|| (year, season_points(w, last)))
+}
+
+fn so_far(under_way: &Option<(i32, SeasonPoints)>, nation: NationId, year: i32) -> u32 {
+    let playing = under_way.as_ref().filter(|(y, _)| *y == year);
+    let points = playing.and_then(|(_, p)| p.nations.get(&nation));
+    points.map_or(0, |&(total, clubs)| {
         season_value(u64::from(total), u32::from(clubs))
     })
 }
@@ -146,12 +161,23 @@ pub fn nation_coefficient(w: &World, nation: NationId, last: i32) -> u32 {
 /// Nations from the best coefficient to the worst; the latest season settles a tie, then the one
 /// before, and so on.
 pub fn nation_ranking(w: &World, last: i32) -> Vec<NationId> {
-    let mut ranking: Vec<NationId> = (0..w.nations.len()).map(NationId::from_index).collect();
-    ranking.sort_by_cached_key(|&n| {
-        let latest_first: Vec<u32> = (years(w, last).rev())
-            .map(|year| nation_season_value(w, n, year))
-            .collect();
-        (Reverse((nation_coefficient(w, n, last), latest_first)), n)
+    nation_values(w, last).into_iter().map(|(n, _)| n).collect()
+}
+
+/// The same ranking, with what each season adds to the coefficient, the oldest first.
+pub fn nation_values(w: &World, last: i32) -> Vec<(NationId, Vec<u32>)> {
+    let under_way = points_under_way(w, years(w, last));
+    let of = |n: NationId| {
+        let value = |year| settled(w, n, year).unwrap_or_else(|| so_far(&under_way, n, year));
+        let values = years(w, last).map(value);
+        (n, values.collect::<Vec<u32>>())
+    };
+    let mut ranking: Vec<_> = (0..w.nations.len())
+        .map(|i| of(NationId::from_index(i)))
+        .collect();
+    ranking.sort_by_cached_key(|(n, values)| {
+        let latest_first: Vec<u32> = values.iter().rev().copied().collect();
+        (Reverse((values.iter().sum::<u32>(), latest_first)), *n)
     });
     ranking
 }
@@ -175,7 +201,7 @@ mod tests {
 
     use super::*;
     use crate::continental::{competitions, league_phase_ranking, matches_of};
-    use crate::test_support::{forty_finished, rules};
+    use crate::test_support::{forty_finished, forty_qualified, rules};
 
     #[test]
     fn ranking_sums_five_seasons_and_breaks_ties_on_the_latest() {
@@ -280,6 +306,25 @@ mod tests {
             .find(|t| [f.home, f.away].contains(t))
             .unwrap();
         assert_eq!(clubs[&out], exit);
+    }
+
+    #[test]
+    fn points_count_from_the_draw_of_the_league_phase() {
+        let mut sim = forty_qualified();
+        let season = *sim.world().continental_seasons().last().unwrap();
+        let ready = |w: &World| {
+            let drawn = |e| matches_of(w, e, Stage::League).next().is_some();
+            competitions(w).into_iter().all(drawn)
+        };
+        while !ready(sim.world()) {
+            sim.advance_day();
+        }
+        let w = sim.world();
+        let first = competitions(w)[0];
+        assert!(matches_of(w, first, Stage::League).all(|f| f.score.is_none()));
+        let points = season_points(w, season);
+        let team = TeamId(league_phase_ranking(w, first).rows[0].team);
+        assert!(points.clubs[&team] < 7_000, "{}", points.clubs[&team]);
     }
 
     #[test]

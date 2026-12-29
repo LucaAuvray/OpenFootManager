@@ -17,7 +17,7 @@ use ofm_world::{CompetitionKind, EditionId, EntryId, Fixture, FixtureId, Reason,
 
 pub use coefficient::{
     SeasonPoints, club_coefficient, nation_coefficient, nation_ranking, nation_season_value,
-    season_points,
+    nation_values, season_points,
 };
 pub use league::league_phase_ranking;
 pub(crate) use open::open;

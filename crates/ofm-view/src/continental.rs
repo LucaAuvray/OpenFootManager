@@ -6,8 +6,8 @@ use ofm_rules::{
     AccessRank, Confederation, ContinentalCompetition, Path, Place, Stage, Via, domestic_berths,
 };
 use ofm_sim::{
-    club_coefficient, exempt_rounds, league_phase_ranking, nation_coefficient, nation_ranking,
-    nation_season_value, qualifying_season,
+    club_coefficient, exempt_rounds, league_phase_ranking, nation_ranking, nation_values,
+    qualifying_season,
 };
 use ofm_world::{
     CompetitionKind, EditionId, Fixture, NationId, Qualification, Reason, Score, SeasonId, TeamId,
@@ -241,15 +241,14 @@ pub fn coefficient_lines(w: &World) -> Vec<String> {
     let names: Vec<&str> = w.nations.iter().map(|n| name_of(w, n.name)).collect();
     let width = names.iter().map(|n| n.chars().count()).max().unwrap_or(0);
     let mut header = format!("{:>4} {:<width$}", "Rang", "Nation");
-    for year in years.clone() {
+    for year in years {
         header += &format!(" {:>7}", year_label(year));
     }
     let places_in = year_label(last + i32::from(conf.access_delay));
     let mut lines = vec![format!("{header} {:>8}  Places {places_in}", "Total")];
-    for (rank, nation) in (1u8..).zip(nation_ranking(w, last)) {
+    for (rank, (nation, values)) in (1u8..).zip(nation_values(w, last)) {
         let mut line = format!("{rank:>4} {:<width$}", names[nation.index()]);
-        for year in years.clone() {
-            let value = nation_season_value(w, nation, year);
+        for &value in &values {
             line += &format!(" {:>7}", thousandths(value));
         }
         let access = AccessRank {
@@ -264,7 +263,7 @@ pub fn coefficient_lines(w: &World) -> Vec<String> {
                 format!("C{tier} {}", berths.iter().filter(here).count())
             })
             .collect();
-        let total = thousandths(nation_coefficient(w, nation, last));
+        let total = thousandths(values.iter().sum());
         lines.push(format!("{line} {total:>8}  {}", places.join(" · ")));
     }
     lines
