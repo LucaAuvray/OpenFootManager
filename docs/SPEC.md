@@ -236,7 +236,8 @@ quatre notes sont gardées comme raison. Le vendeur part de la valeur du joueur,
 rivalité entre les clubs et de son besoin d'argent. Chaque issue reste visible un mois (`ofm transferts
 --club`), et le club n'insiste pas pendant ce temps. Depuis le jalon 5, une cinquième note compte le moral d'un
 joueur malheureux ; celui qui a demandé à partir ne prolonge pas, et son club le cède au prix d'un joueur en trop.
-*Reporté :* agents en tant que personnes, promesses faites à la signature.
+Depuis le jalon 6, un manager humain peut recruter lui-même : le vendeur donne son prix, le joueur ses raisons, et après trois
+échecs plus personne n'écoute pendant un mois. *Reporté :* agents en tant que personnes, promesses faites à la signature.
 
 ### 8.3 Transferts
 
@@ -253,6 +254,8 @@ contrat peut signer pour la saison suivante. Un club qui n'a pas de quoi remplir
 dont un gardien) engage aussitôt des joueurs sans contrat, sauf pendant le premier mois de la saison, où il
 recompose son effectif. Prêts d'un an au plus, de plus de 21 ans : six donnés, six reçus,
 trois entre deux clubs. 5 % d'une indemnité vont aux clubs qui ont formé le joueur entre 12 et 23 ans.
+Les offres pour les joueurs d'un manager qui recrute attendent sa réponse quelques jours, puis expirent ; une clause
+libératoire se paie sans son avis (jalon 6).
 *Reporté :* bonus conditionnels, échange de joueurs, indemnité de formation.
 
 ### 8.4 Éligibilité et permis
@@ -373,6 +376,11 @@ enjeu alimente la motivation des joueurs, la couverture médiatique et la confia
 Deux équipes, leur tactique, leurs instructions, l'état des joueurs, le terrain, la météo,
 l'arbitre, l'enjeu. Aucune autre entrée : le match ne lit pas l'interface.
 
+**Dans le jeu (jalon 6).** Les décisions prises pendant le match (consignes, changements) sont des entrées datées à la
+demi-seconde. Le match du manager est joué une première fois, montré, puis rejoué à chaque décision : ce qui précède ne bouge
+pas. La journée joue ensuite le match avec les mêmes entrées, donc exactement celui qui a été vu. Un changement se
+fait au prochain arrêt de jeu ; un blessé est remplacé d'office si le manager n'a rien demandé.
+
 ### 11.2 Simulation
 
 Le match avance par ticks courts. À chaque tick, chaque joueur prend une décision (se déplacer,
@@ -458,8 +466,9 @@ Un joueur surutilisé progresse moins et se blesse plus : c'est le cœur du dile
 
 **Dans le jeu (jalon 4).** Six semaines types (`data/development.toml`) : vacances, préparation, sans match, un
 match, deux, trois ou plus. L'ordinateur choisit d'après le calendrier de l'équipe ; rien à sauvegarder. Deux
-matchs par semaine pendant un mois empêchent l'énergie de revenir tout à fait : l'entraîneur fait tourner. Le
-choix d'un manager humain et l'entraînement individuel viennent avec l'interface (jalon 6). La cohésion vient des
+matchs par semaine pendant un mois empêchent l'énergie de revenir tout à fait : l'entraîneur fait tourner. Un
+manager humain change ces semaines à partir du lundi suivant et peut donner à un joueur un travail individuel, qui
+avance une famille d'attributs et freine un peu les autres (jalon 6). La cohésion vient des
 mois passés ensemble (§12), pas d'un programme.
 
 ---
@@ -536,6 +545,13 @@ objectifs autres que le classement, changement de propriétaire.
 
 Principe : **aucun écran ne bloque la simulation**, et tout chiffre affiché est cliquable
 jusqu'à son calcul.
+
+**Dans le jeu (jalon 6).** Les douze écrans existent, plus la presse, la direction et la recherche d'un club. Un écran est
+une fonction pure du monde qui rend des blocs (tables, faits, boutons, terrain, film) ; la fenêtre (egui) sait dessiner chaque
+bloc une fois pour toutes. La simulation tourne dans son propre fil : elle reçoit des demandes et rend des vues datées.
+« Continuer » laisse passer les jours jusqu'à ce que quelque chose attende le manager : match, offre, conférence, ultimatum,
+blessure longue ; sans club, un club de son pays qui cherche un entraîneur. *Reporté :* comparaison de joueurs, projections
+financières, répétition de combinaisons, changement de formation en cours de match, sons, langues autres que le français.
 
 ---
 

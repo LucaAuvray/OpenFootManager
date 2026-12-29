@@ -35,7 +35,7 @@
 - [x] **7. En match.** `MatchInput.decisions`, table `World.decisions` (rejeu), `Simulation::preview`, `Intent::Decide`. Tests : sans décision, trace
       identique ; avec une décision à t, trace identique avant t ; le match montré est celui qui compte.
 - [x] **8. Critère.** `ofm-app/tests/milestone6.rs`, budgets d'écrans, CI (ubuntu, windows).
-- [ ] **9. Documents.** SPEC §13, §17, §22, SAVE-FORMAT, CLAUDE.md, README, conception §« Écarts et résultats ».
+- [x] **9. Documents.** SPEC §13, §17, §22, SAVE-FORMAT, CLAUDE.md, README, conception §« Écarts et résultats ».
 
 ## Points à vérifier en relecture
 

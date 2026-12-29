@@ -3,9 +3,13 @@
 **Jeu de gestion de football libre, rapide et moddable, écrit en Rust.**
 *Open-source football management game written in Rust. [English summary below](#english-summary).*
 
-> 🚧 **Pas encore jouable.** Le monde se simule en ligne de commande (jalons 0 à 5) : compétitions, matchs, transferts,
-> finances, progression des joueurs, vestiaire, presse et direction ; pas encore d'interface. C'est le meilleur
-> moment pour discuter des choix de fond.
+> 🚧 **Jouable, pas encore fini.** Une saison complète se joue dans une fenêtre (jalons 0 à 6) : composer, entraîner, recruter,
+> mener ses matchs, parler à ses joueurs, à la presse et à la direction. Manquent l'éditeur, les mods et le
+> multijoueur. Aucune version publiée : il faut compiler, et une partie peut ne plus s'ouvrir après une mise à jour.
+
+```sh
+cargo run --release -p ofm-app
+```
 
 ## Pourquoi
 
@@ -72,8 +76,8 @@ Mesurés en intégration continue : un objectif manqué fait échouer le build.
 
 ## Contribuer
 
-La simulation avance, l'interface n'est pas commencée. Le plus utile aujourd'hui : lire la spec et ouvrir
-une issue pour la critiquer, la compléter ou proposer un choix technique (interface, rendu 2D/3D).
+Le plus utile aujourd'hui : jouer une saison et ouvrir une issue pour dire ce qui bloque, ce qui ne se comprend pas ou
+ce qui sonne faux ; ou lire la spec pour la critiquer et la compléter.
 
 ## Clean-room et mentions légales
 
@@ -89,9 +93,9 @@ aucun code, nom, visuel, donnée ou valeur numérique d'un jeu existant n'est ut
 
 ## English summary
 
-OpenFootManager is a free and open-source football (soccer) management game written in Rust. It is
-not playable yet: worlds, competitions, matches, transfers, finances, the growth and decline of players, dressing
-rooms, the press and boards are simulated from the command line; the interface is still to come. The specification is in French.
+OpenFootManager is a free and open-source football (soccer) management game written in Rust. A full
+season can be played in a window: line-ups, training, transfers, matches led from the bench, dressing room, press and board.
+There is no release yet (build it with `cargo run --release -p ofm-app`), and the game and its specification are in French.
 
 Goals: a full match day simulated in under a second, a match in under 15 ms, explainable decisions
 everywhere, data-driven moddable rules, a headless deterministic engine, a 2D match view (3D

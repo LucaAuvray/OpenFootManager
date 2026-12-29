@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **9**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **10**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -88,7 +88,8 @@ monde standard, ramenées au nombre de matchs du monde complet (49,4 Mo : 1 % de
 | `EPIS` | `Vec<Episode>` : ce que les joueurs retiennent (reproche, promesse, mise à l'écart…), trié par joueur ; effacé après quatre mois |
 | `PROM` | `Vec<Promise>` : promesses en cours, triées par joueur |
 | `DEPA` | `Vec<Departure>` : entraîneurs partis dans l'année, pourquoi, et qui les a remplacés |
-| `MNGR` | `Vec<Manager>` : entraîneurs humains, leur dernière conférence et les questions déjà posées |
+| `MNGR` | `Vec<Manager>` : entraîneurs humains : dernière conférence, questions déjà posées, équipe voulue, semaines d'entraînement, travail individuel, offres reçues, joueurs proposés, options d'achat à lever, blessures récentes |
+| `DECI` | `Vec<(FixtureId, Decision)>` : ce qu'un humain a décidé pendant ses matchs, dans l'ordre ; le rejeu en a besoin, et les décisions partent avec les feuilles |
 
 L'identifiant d'une ligne est son indice dans sa table.
 
@@ -145,6 +146,9 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 10** (jalon 6) : ajout de la section `DECI` après `MNGR`. `Manager` gagne `plan`, `regimes`, `focus`, `recruits`, `bids`,
+  `listed`, `options` et `infirmary` ; `TeamSheet` gagne les rôles des joueurs. `RULE` porte les sujets du fil
+  d'actualités (`news`) et ce qu'un humain peut négocier. Sans humain, le monde simulé ne change pas.
 - **Version 9** (jalon 5) : ajout des sections `SEAT`, `EPIS`, `PROM`, `DEPA` et `MNGR` après `CHNG`. `Person` gagne `mood`
   et `trust`, `TeamSheet` gagne `spirit` et `drive`, les notes d'un joueur (`Marks`) gagnent `mood`. `RULE` porte les règles du
   vestiaire (`life`) et de la presse (`press`). Un entraîneur peut avoir une saison de joueur : il en était un.
@@ -179,7 +183,7 @@ avec la première version publique.
   `chances_per_level`.
 - **Version 1** (jalon 0) : les dix premières sections.
 
-## Invariants de la version 8
+## Invariants de la version 10
 
 Contrôlés par `World::validate()` avant la reconstruction des index (donc sans les lire) :
 
@@ -198,7 +202,8 @@ Contrôlés par `World::validate()` avant la reconstruction des index (donc sans
 - une personne n'a jamais deux contrats définitifs en même temps, ni deux prêts ; un prêt tient dans
   un contrat définitif ;
 - les clauses et les échéances sont triées, une échéance n'est jamais passée ;
-- l'ouverture d'un compte est la trésorerie du compte précédent du même club.
+- l'ouverture d'un compte est la trésorerie du compte précédent du même club ;
+- une décision porte sur un match connu, et les décisions d'un match sont dans l'ordre où elles ont été prises.
 
 L'agenda des échéances n'est pas sauvegardé : il se reconstruit au chargement, comme les index, à
 partir des tables et de `today` : rencontres non jouées, tirages de coupe en attente, fins de

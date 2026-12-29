@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 5 terminé** (vestiaire, presse, direction). Prochain : jalon 6 (SPEC §22).
+**État : jalon 6 terminé** (interface jouable). Prochain : jalon 7 (SPEC §22).
 
 ## Documents de référence (source de vérité)
 
@@ -45,14 +45,13 @@ Si le code s'écarte de la spec par choix, mettre la spec à jour dans le même 
 
 - Rust stable, workspace cargo. Les crates de simulation n'ont **aucune** dépendance graphique,
   réseau ou plateforme.
-- Décisions volontairement ouvertes, à trancher au jalon qui en a besoin (pas avant) : framework
-  d'interface (jalon 6), rendu 2D puis 3D optionnelle, format de règles déclaratif, API de
-  greffons (jalon 7), réseau multijoueur (jalon 8). Tranché : sauvegarde postcard + zstd +
-  CRC-32 (`docs/SAVE-FORMAT.md`).
+- Décisions volontairement ouvertes, à trancher au jalon qui en a besoin (pas avant) : rendu 3D
+  optionnel, format de règles déclaratif, API de greffons (jalon 7), réseau multijoueur (jalon 8). Tranché : sauvegarde postcard + zstd +
+  CRC-32 (`docs/SAVE-FORMAT.md`) ; interface en egui, connue du seul `ofm-app`.
 
 ## Architecture visée
 
-Les six crates ci-dessous existent. Corriger ce bloc quand le code change :
+Les huit crates ci-dessous existent. Corriger ce bloc quand le code change :
 
 ```
 crates/
@@ -60,7 +59,8 @@ crates/
   ofm-world/   entités et identifiants, index dérivés, relations datées, générateur, sauvegarde ;
                `matches.rs` : feuilles des matchs récents, saison des joueurs, suspensions ;
                `economy.rs` : comptes des clubs, clauses, échéances, sanctions, discussions, budgets ;
-               `life.rs` : sièges d'entraîneur, événements, promesses, départs, humains ;
+               `life.rs` : sièges d'entraîneur, événements, promesses, départs, humains (équipe voulue, semaines,
+               offres reçues, décisions en match) ;
                `columns.rs` : tables sauvegardées par colonnes
   ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, joueur, effectif,
                transferts, finances, palmares, coefficients, qualification, info ; `life.rs` : diriger, vestiaire,
@@ -69,7 +69,8 @@ crates/
                algorithmes purs (places continentales, phase de ligue, tableau final, coefficients) ;
                `economy.rs` : règles du marché, des finances, des effectifs et du contrôle ;
                `development.rs` : progression, entraînement, fatigue et risque de blessure ;
-               `life.rs` : moral, confiance, paroles, direction, supporters, entraîneurs, presse
+               `life.rs` : moral, confiance, paroles, direction, supporters, entraîneurs, presse ;
+               `news.rs` : sujets et textes du fil d'actualités
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
                simulé par agenda dérivé, coupe,
                supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
@@ -84,10 +85,16 @@ crates/
                estimé ; `training.rs` : semaine de chaque équipe, staff ; `medical.rs` : fatigue
                accumulée, risque, blessures à l'entraînement ; `life/` : ce que chaque match change au vestiaire et à la
                direction, entretiens et promesses, renvois et marché des entraîneurs, conférences,
-               intentions d'un humain (`Simulation::submit`)
+               intentions d'un humain (`Simulation::submit`) ; `market/human.rs` : offres d'un humain et réponses aux
+               siennes ; `news.rs` : fil d'actualités et ce qui arrête les jours ; `matchday.rs` : match en direct (`live`)
+  ofm-view/    ce qu'une personne voit du monde, sans graphisme : textes (CLI et fenêtre) ; `view.rs` : un écran décrit en
+               blocs ; `screens/` : une fonction pure par écran ; `film.rs` : le film d'un match
+  ofm-app/     binaire `openfootmanager`, seul à connaître egui : `desk.rs` (fil de simulation, demandes et réponses),
+               `shell.rs` (barre, navigation), `draw.rs` (dessin des blocs), `pitch.rs` et `film.rs` (terrain, match),
+               `start.rs`, `theme.rs`
   ofm-match/   moteur de match headless (dépend de core et de rules seulement) : `Engine::play`
                prend un `MatchInput`, rend une trace ; `Report` en tire score, statistiques,
-               notes, buts et causes du résultat
+               notes, buts et causes du résultat ; `bench.rs` : changements, décisions prises pendant le match
 data/          règles livrées, lues par `ofm nouveau` puis copiées dans la partie : defaults.toml
                (points, repos minimum, pauses internationales, remplacements, discipline), calendars/ (modèles de
                calendrier), nations/ (profils de nation : pyramide, barrages, départages, coupe,
@@ -96,7 +103,7 @@ data/          règles livrées, lues par `ofm nouveau` puis copiées dans la pa
                calibration_targets_hold et nation_levels_are_calibrated), market.toml et finance.toml (valeur, salaires,
                négociation, recettes et dépenses, vérifiés par milestone3), development.toml (progression,
                entraînement, fatigue, vérifiés par milestone4), dressing_room.toml et press.toml (vestiaire, direction,
-               entraîneurs ; questions et réponses, vérifiés par milestone5), match.toml (réglages du moteur, liste des
+               entraîneurs ; questions et réponses, vérifiés par milestone5), news.toml (sujets, textes et arrêts du fil d'actualités), match.toml (réglages du moteur, liste des
                blessures, calibrés par ofm-match/tests/ et les deux tests précédents), tactics.toml
                (formations et rôles)
 ```
@@ -173,8 +180,10 @@ cargo build --workspace
 cargo test --workspace                       # debug : les budgets de perf sont ignorés
 cargo test --workspace --release             # release : budgets de perf inclus (comme la CI)
 cargo test -p ofm-world <filtre>             # un seul test ou un module
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo fmt --all
+cargo run --release -p ofm-app               # le jeu ; parties dans %APPDATA%\OpenFootManager ou ~/.local/share/openfootmanager
+cargo run -p ofm-app --features captures --example captures -- <dossier> [<jours>]  # images des écrans, sans fenêtre
 cargo run --release -p ofm-cli -- nouveau monde.ofm --taille standard --graine 42 [--donnees data]
 cargo run --release -p ofm-cli -- simuler monde.ofm --saisons 1     # ou --jours <n>, --jusqu-au AAAA-MM-JJ
 cargo run --release -p ofm-cli -- classement monde.ofm [--competition <nom>]  # championnat ou coupe continentale
