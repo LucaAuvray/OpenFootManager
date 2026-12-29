@@ -158,9 +158,9 @@ fn progress_lines(found: &Progress, keeper: bool) -> Vec<String> {
             format!("sérieux {}", times(found.earnest)),
         ];
     }
+    // not what he has left to gain: with his level, it would give his potential away
     lines.push(format!(
-        "  marge de {}, dont {} % comblés en un an à son âge",
-        level_text(found.room as i32),
+        "  à son âge, {} % de ce qui reste à gagner vient en un an",
         (found.pace + 5) / 10
     ));
     lines.push(format!("  {}", factors.join(", ")));
@@ -280,8 +280,7 @@ pub fn player_lines(w: &World, person: PersonId) -> Vec<String> {
     ));
 
     let mut state = format!(
-        "État : forme {} %, l'équivalent de {} matchs dans les jambes, risque de blessure {} % de \
-         la normale",
+        "État : forme {} %, fatigue des derniers matchs {}, risque de blessure {} % de la normale",
         energy_at(p, today, &w.rules) / 10,
         hundredths(load_at(p, today, &w.rules.development.load).into()),
         injury_risk(w, person)
@@ -375,6 +374,16 @@ mod tests {
             assert!(says(&shown, text), "{text} :\n{}", shown.join("\n"));
         }
         assert!(!says(&shown, "prise de balle"));
+        // his true potential is nobody's to know: the same lines whatever it is, but for the rate
+        let reasons = |lines: &[String]| -> Vec<String> {
+            let hidden = ["Progression", "par attribut", "potentiel estimé"];
+            let told = |l: &&String| !hidden.iter().any(|h| l.contains(h));
+            lines.iter().filter(told).cloned().collect()
+        };
+        let mut other = w.clone();
+        let potential = &mut other.persons[field.index()].potential;
+        *potential = if *potential == 20 { 19 } else { *potential + 1 };
+        assert_eq!(reasons(&player_lines(&other, field)), reasons(&shown));
         let keeper = *squad.iter().find(|p| is_keeper(&w, **p)).unwrap();
         assert!(says(&player_lines(&w, keeper), "prise de balle"));
 
