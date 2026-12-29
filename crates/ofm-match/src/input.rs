@@ -18,6 +18,8 @@ pub struct PlayerInput {
     pub weak: Option<u8>,
     /// Personal orders, added to those of the role.
     pub orders: Tendencies,
+    /// What his mood adds to all he does, in per cent.
+    pub drive: i8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +31,8 @@ pub struct TeamInput {
     /// The starters in the order of the slots, then the bench. Fewer than eleven players leave
     /// the last slots empty.
     pub players: Vec<PlayerInput>,
+    /// What the dressing room adds to the skills of all, in hundredths of a point.
+    pub spirit: i8,
 }
 
 impl TeamInput {

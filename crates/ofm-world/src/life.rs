@@ -1,0 +1,517 @@
+//! What the people of a club think of each other: the seat of its coach, what players remember,
+//! what they were promised, the coaches who left, and the managers played by humans.
+
+use ofm_core::Date;
+use ofm_rules::{Context, Life};
+use serde::{Deserialize, Serialize};
+
+use crate::ids::*;
+use crate::model::*;
+use crate::world::{IntegrityError, World, ensure};
+
+/// Mood, trust, or the humour of the fans when nothing speaks for or against.
+pub const NEUTRAL: u8 = 50;
+
+/// A last chance: `wanted` points, `won` so far, in the `left` next matches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notice {
+    pub on: Date,
+    pub left: u8,
+    pub wanted: u8,
+    pub won: u8,
+}
+
+/// The seat of the coach of a club: what its board asks for, and what it remembers of him.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seat {
+    /// Place asked for in the league.
+    pub goal: u8,
+    /// Points more or less than expected lately, in hundredths.
+    pub form: i16,
+    /// Goodwill earned or spent on words and demands.
+    pub credit: i8,
+    pub fans: u8,
+    /// Matches of the coach in charge, up to 255.
+    pub matches: u8,
+    pub notice: Option<Notice>,
+    /// Last meeting of the squad, and last demand to the board.
+    pub met: Date,
+    pub asked: Date,
+}
+
+impl Default for Seat {
+    fn default() -> Seat {
+        Seat {
+            goal: 1,
+            form: 0,
+            credit: 0,
+            fans: NEUTRAL,
+            matches: 0,
+            notice: None,
+            met: Date::default(),
+            asked: Date::default(),
+        }
+    }
+}
+
+/// Something a player remembers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Cause {
+    Praise,
+    Criticism,
+    Comfort,
+    /// Said of him by his coach to the press.
+    Press,
+    PromiseMade,
+    PromiseKept,
+    PromiseBroken,
+    /// The coach keeps him out of the team, until he takes him back.
+    SetAside,
+    TakenBack,
+    /// A friend or a leader was set aside.
+    Friend,
+    /// He asked to leave, until he changes his mind.
+    WantsAway,
+}
+
+impl Cause {
+    /// It lasts until it is withdrawn.
+    pub fn lasts(self) -> bool {
+        matches!(self, Cause::SetAside | Cause::WantsAway)
+    }
+}
+
+/// An event that weighs on the mood of a player, and on what he thinks of his coach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Episode {
+    pub person: PersonId,
+    pub on: Date,
+    pub cause: Cause,
+    /// Points on the day it happened.
+    pub by: i8,
+}
+
+impl Episode {
+    /// What is left of it on `day`: it fades over `memory` days.
+    pub fn weight(&self, day: Date, memory: u16) -> i32 {
+        let left = i32::from(memory) - (day.days() - self.on.days());
+        if self.cause.lasts() {
+            self.by.into()
+        } else {
+            i32::from(self.by) * left.max(0) / i32::from(memory)
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Pledge {
+    /// This share of the minutes, in per cent; those he played, out of those he could have.
+    PlayingTime { share: u8, played: u16, of: u16 },
+    /// His club lets him go.
+    Leave,
+}
+
+/// Something a coach promised to a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Promise {
+    pub person: PersonId,
+    pub coach: PersonId,
+    pub on: Date,
+    pub until: Date,
+    pub pledge: Pledge,
+}
+
+/// How a coach left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Exit {
+    Sacked,
+    /// A larger club came for him.
+    Poached,
+    /// His contract was not renewed.
+    Expired,
+    /// He stopped coaching.
+    Retired,
+    Resigned,
+}
+
+/// Why a board trusts its coach or not: points added to 50.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoardMarks {
+    pub results: i8,
+    pub table: i8,
+    pub support: i8,
+    pub fans: i8,
+    pub money: i8,
+    pub credit: i8,
+}
+
+impl BoardMarks {
+    pub fn all(&self) -> [i8; 6] {
+        [
+            self.results,
+            self.table,
+            self.support,
+            self.fans,
+            self.money,
+            self.credit,
+        ]
+    }
+
+    pub fn confidence(&self) -> u8 {
+        let sum: i32 = self.all().map(i32::from).iter().sum();
+        (i32::from(NEUTRAL) + sum).clamp(0, 100) as u8
+    }
+}
+
+/// A coach who left a club, and what its board thought of him that day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Departure {
+    pub on: Date,
+    pub club: ClubId,
+    pub person: PersonId,
+    pub exit: Exit,
+    pub marks: BoardMarks,
+    pub next: Option<Appointment>,
+}
+
+/// The coach a club chose, and why: points that add up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Appointment {
+    pub on: Date,
+    pub person: PersonId,
+    pub skill: i8,
+    /// He is better known than the club, or less.
+    pub fame: i8,
+    pub home: i8,
+    /// He has no club to leave.
+    pub free: i8,
+    /// How the talks went.
+    pub talk: i8,
+}
+
+impl Appointment {
+    pub fn total(&self) -> i32 {
+        [self.skill, self.fame, self.home, self.free, self.talk]
+            .map(i32::from)
+            .iter()
+            .sum()
+    }
+}
+
+/// A question of the press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Question {
+    pub context: Context,
+    /// Which question of its topic.
+    pub number: u8,
+    /// The player it is about.
+    pub about: Option<PersonId>,
+    /// The reply given.
+    pub answer: Option<u8>,
+}
+
+impl Question {
+    /// What tells it apart from every other one.
+    pub fn key(&self) -> u16 {
+        1 + (self.context as u16) * 256 + u16::from(self.number)
+    }
+}
+
+/// Questions asked in a row, at most.
+pub const QUESTIONS: usize = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conference {
+    /// The match it follows; none on the day a coach arrives.
+    pub fixture: Option<FixtureId>,
+    pub questions: [Option<Question>; QUESTIONS],
+}
+
+/// A coach played by a human.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Manager {
+    pub person: PersonId,
+    pub press: Option<Conference>,
+    /// Keys of the last questions asked, the latest first; 0 for none.
+    pub asked: [u16; 16],
+}
+
+/// Rows of `person` in a table sorted by person.
+fn rows_of<T>(rows: &[T], person: PersonId, of: impl Fn(&T) -> PersonId) -> std::ops::Range<usize> {
+    let first = rows.partition_point(|r| of(r) < person);
+    first..first + rows[first..].partition_point(|r| of(r) == person)
+}
+
+impl World {
+    pub fn seat(&self, club: ClubId) -> &Seat {
+        &self.seats[club.index()]
+    }
+
+    /// The head coach of a club on a day, and his contract.
+    pub fn head_coach(&self, club: ClubId, on: Date) -> Option<(PersonId, ContractId)> {
+        let contracts = self.contracts_of_team(self.senior_team(club));
+        contracts.iter().rev().find_map(|&id| {
+            let c = &self.contracts[id.index()];
+            let coach = self.persons[c.person.index()].role == Role::Staff(Job::HeadCoach);
+            (coach && c.start <= on && on <= c.end).then_some((c.person, id))
+        })
+    }
+
+    /// The human who coaches a club today.
+    pub fn manager_of(&self, club: ClubId) -> Option<usize> {
+        if self.managers.is_empty() {
+            return None;
+        }
+        let (coach, _) = self.head_coach(club, self.meta.today)?;
+        self.managers.iter().position(|m| m.person == coach)
+    }
+
+    /// What a player remembers, the oldest first.
+    pub fn episodes_of(&self, person: PersonId) -> &[Episode] {
+        &self.episodes[rows_of(&self.episodes, person, |e| e.person)]
+    }
+
+    pub fn has_episode(&self, person: PersonId, cause: Cause) -> bool {
+        self.episodes_of(person).iter().any(|e| e.cause == cause)
+    }
+
+    pub fn add_episode(&mut self, e: Episode) {
+        let at = self.episodes.partition_point(|o| o.person <= e.person);
+        self.episodes.insert(at, e);
+    }
+
+    /// Forgets the events of a kind of a player.
+    pub fn drop_episodes(&mut self, person: PersonId, cause: Cause) {
+        let rows = rows_of(&self.episodes, person, |e| e.person);
+        let mut kept = self.episodes[rows.clone()].to_vec();
+        kept.retain(|e| e.cause != cause);
+        self.episodes.splice(rows, kept);
+    }
+
+    pub fn promises_of(&self, person: PersonId) -> &[Promise] {
+        &self.promises[rows_of(&self.promises, person, |p| p.person)]
+    }
+
+    pub fn promises_of_mut(&mut self, person: PersonId) -> &mut [Promise] {
+        let rows = rows_of(&self.promises, person, |p| p.person);
+        &mut self.promises[rows]
+    }
+
+    pub fn add_promise(&mut self, p: Promise) {
+        let at = self.promises.partition_point(|o| o.person <= p.person);
+        self.promises.insert(at, p);
+    }
+
+    /// Seats, episodes, promises, departures and managers. Reads no index: it runs before they
+    /// exist.
+    pub(crate) fn validate_life(&self) -> Result<(), IntegrityError> {
+        let role = |p: PersonId| self.persons.get(p.index()).map(|p| p.role);
+        let player = |p| matches!(role(p), Some(Role::Player | Role::Retired));
+        let known = |p| role(p).is_some();
+        ensure(
+            self.seats.len() == self.clubs.len(),
+            "seats",
+            self.seats.len(),
+            "un siège par club attendu",
+        )?;
+        for (i, s) in self.seats.iter().enumerate() {
+            ensure(
+                s.goal > 0 && s.fans <= 100,
+                "seats",
+                i,
+                "objectif ou humeur hors bornes",
+            )?;
+        }
+        for (i, e) in self.episodes.iter().enumerate() {
+            ensure(
+                player(e.person) && e.on <= self.meta.today,
+                "episodes",
+                i,
+                "joueur inconnu ou jour à venir",
+            )?;
+            ensure(
+                i == 0 || self.episodes[i - 1].person <= e.person,
+                "episodes",
+                i,
+                "événements en désordre",
+            )?;
+        }
+        for (i, p) in self.promises.iter().enumerate() {
+            ensure(
+                player(p.person) && known(p.coach) && p.on <= p.until,
+                "promises",
+                i,
+                "promesse impossible",
+            )?;
+            ensure(
+                i == 0 || self.promises[i - 1].person <= p.person,
+                "promises",
+                i,
+                "promesses en désordre",
+            )?;
+        }
+        for (i, d) in self.departures.iter().enumerate() {
+            ensure(
+                d.club.index() < self.clubs.len()
+                    && known(d.person)
+                    && d.next.is_none_or(|a| known(a.person)),
+                "departures",
+                i,
+                "club ou entraîneur inconnus",
+            )?;
+            ensure(
+                i == 0 || self.departures[i - 1].on <= d.on,
+                "departures",
+                i,
+                "départs en désordre",
+            )?;
+        }
+        for (i, m) in self.managers.iter().enumerate() {
+            ensure(
+                role(m.person) == Some(Role::Staff(Job::HeadCoach))
+                    && self.managers[..i].iter().all(|o| o.person != m.person),
+                "managers",
+                i,
+                "un manager est un entraîneur, une seule fois",
+            )?;
+            let Some(press) = &m.press else { continue };
+            let asked = |q: &Question| {
+                let topic = self.rules.press.topic(q.context);
+                usize::from(q.number) < topic.questions.len()
+                    && (q.answer).is_none_or(|a| usize::from(a) < topic.replies.len())
+                    && q.about.is_none_or(known)
+            };
+            ensure(
+                press.questions.iter().flatten().all(asked)
+                    && (press.fixture).is_none_or(|f| f.index() < self.fixtures.len()),
+                "managers",
+                i,
+                "question inconnue",
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn life(&self) -> &Life {
+        &self.rules.life
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::test_rules;
+    use crate::{GenParams, WorldSize, from_bytes, generate, to_bytes};
+
+    fn demo() -> World {
+        generate(&GenParams::preset(WorldSize::Demo), &test_rules(), 7)
+    }
+
+    fn players(w: &World) -> impl Iterator<Item = PersonId> + '_ {
+        (0..w.persons.len())
+            .map(PersonId::from_index)
+            .filter(|p| w.persons[p.index()].is_player())
+    }
+
+    #[test]
+    fn an_event_fades_unless_it_lasts() {
+        let on = Date::from_ymd(2026, 9, 1).unwrap();
+        let of = |cause| Episode {
+            person: PersonId(0),
+            on,
+            cause,
+            by: -20,
+        };
+        let weights =
+            |cause| [0, 30, 60, 120, 300].map(|days| of(cause).weight(on.add_days(days), 120));
+        assert_eq!(weights(Cause::PromiseBroken), [-20, -15, -10, 0, 0]);
+        assert_eq!(weights(Cause::SetAside), [-20; 5]);
+    }
+
+    #[test]
+    fn events_and_promises_are_kept_by_player_and_saved() {
+        let mut w = demo();
+        let today = w.meta.today;
+        let three: Vec<PersonId> = players(&w).take(3).collect();
+        for (i, &person) in [three[2], three[0], three[1], three[0]].iter().enumerate() {
+            let cause = [Cause::Praise, Cause::WantsAway][i % 2];
+            let by = i as i8 - 2;
+            w.add_episode(Episode {
+                person,
+                on: today,
+                cause,
+                by,
+            });
+        }
+        let (coach, _) = w.head_coach(ClubId(0), today).unwrap();
+        w.add_promise(Promise {
+            person: three[1],
+            coach,
+            on: today,
+            until: today.add_days(60),
+            pledge: Pledge::Leave,
+        });
+        assert_eq!(w.episodes_of(three[0]).len(), 2);
+        assert!(w.has_episode(three[0], Cause::WantsAway));
+        assert_eq!(w.promises_of(three[1]).len(), 1);
+        assert!(w.promises_of(three[0]).is_empty());
+        assert_eq!(w.validate(), Ok(()));
+        assert!(from_bytes(&to_bytes(&w)).unwrap() == w);
+        w.drop_episodes(three[0], Cause::WantsAway);
+        assert!(w.episodes_of(three[0]).is_empty());
+        assert_eq!(w.episodes.len(), 2);
+    }
+
+    #[test]
+    fn every_club_has_a_coach_a_goal_and_fans() {
+        let w = demo();
+        let mut best = 0;
+        for c in (0..w.clubs.len()).map(ClubId::from_index) {
+            let (coach, _) = w.head_coach(c, w.meta.today).expect("a coach");
+            assert!(w.persons[coach.index()].reputation > 0);
+            let league = w.league_at(w.senior_team(c), w.meta.today).unwrap();
+            let clubs = w.entries_of(league).len();
+            assert!((1..=clubs).contains(&usize::from(w.seat(c).goal)));
+            assert_eq!(w.seat(c).fans, NEUTRAL);
+            best += usize::from(w.seat(c).goal == 1);
+        }
+        // one club of each league is asked to win it
+        let leagues = (w.editions.iter())
+            .filter(|e| {
+                w.competitions[e.competition.index()].kind == CompetitionKind::League
+                    && !w.seasons[e.season.index()].synthetic
+            })
+            .count();
+        assert_eq!(best, leagues);
+        let free = |p: &PersonId| w.contracts_of_person(*p).is_empty();
+        let looking = (0..w.persons.len())
+            .map(PersonId::from_index)
+            .filter(|p| w.persons[p.index()].is_staff())
+            .filter(free)
+            .count();
+        assert!(looking > 0, "aucun entraîneur libre");
+    }
+
+    #[test]
+    fn a_world_with_a_broken_seat_or_a_false_manager_is_refused() {
+        let refused = |change: &dyn Fn(&mut World)| {
+            let mut w = demo();
+            change(&mut w);
+            w.validate().unwrap_err().table
+        };
+        assert_eq!(refused(&|w| w.seats.truncate(1)), "seats");
+        assert_eq!(refused(&|w| w.seats[0].fans = 101), "seats");
+        assert_eq!(
+            refused(&|w| {
+                let person = players(w).next().unwrap();
+                w.managers.push(Manager {
+                    person,
+                    press: None,
+                    asked: [0; 16],
+                });
+            }),
+            "managers"
+        );
+        assert_eq!(refused(&|w| w.persons[0].mood = 101), "persons");
+    }
+}

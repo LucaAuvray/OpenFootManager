@@ -1,0 +1,160 @@
+# Moral des joueurs, confiance dans l'entraîneur, direction, supporters. Une courbe est une suite de points [x, effet]
+# reliés par des droites ; les effets sont en points sur une échelle de 0 à 100, les parts en millièmes.
+
+# Moral d'un joueur : `base` plus chacun des effets. `step` : part du chemin faite à chaque match de son équipe.
+[mood]
+base = 55
+step = 150
+# Part des minutes attendue, en % : joueur en trop, remplaçant, titulaire ; puis ce qu'il en reste selon l'âge.
+expected_time = [8, 30, 66]
+patience = [[17, 300], [19, 550], [22, 900], [24, 1_000], [32, 1_000], [35, 700]]
+# Écart entre la part jouée et la part attendue, en points de %.
+playing_time = [[-70, -38], [-35, -22], [-15, -6], [-5, 0], [10, 3], [40, 8]]
+# Points gagnés de plus que prévu ces derniers temps, en centièmes.
+results = [[-600, -16], [-250, -7], [0, 0], [250, 6], [600, 11]]
+# Salaire contre celui que son club paie à ce niveau, en %.
+wage = [[-60, -14], [-35, -6], [-18, 0], [15, 1], [80, 5]]
+# Dixièmes de niveau au-dessus de l'effectif.
+level = [[8, 0], [20, -7], [40, -15]]
+# Part de ce qu'il pense de l'entraîneur.
+coach = 250
+# Il demande à partir au-dessous du premier seuil, et y renonce au-dessus du second.
+leave = [20, 42]
+
+# Confiance d'un joueur dans son entraîneur.
+[trust]
+base = 52
+step = 150
+# Compétence de l'entraîneur moins le niveau de l'effectif, en dixièmes de niveau.
+coach = [[-60, -14], [-20, -4], [0, 0], [30, 5], [60, 9]]
+results = [[-600, -24], [-250, -10], [0, 0], [250, 8], [600, 15]]
+# Parts de l'effet du temps de jeu sur le moral, et de l'avis des cadres.
+playing_time = 550
+leaders = 450
+# Ce qui reste de l'ancienne opinion quand un nouvel entraîneur arrive.
+kept = 150
+
+# Poids d'un joueur dans le groupe : par point d'autorité (en dixièmes), par mois au club, par âge, par place.
+[influence]
+leadership = 6
+seniority = [[0, 0], [12, 2], [48, 6], [96, 8]]
+age = [[17, 0], [21, 1], [26, 3], [30, 6], [35, 7]]
+place = [0, 2, 5]
+leaders = 4
+
+# Soutien du groupe : uni, partagé, perdu. `spirit` : ce qu'il ajoute à l'équipe, en centièmes de point d'aptitude ;
+# `together` : même unité, selon les mois passés ensemble ; `drive` : points de moral par cran d'un joueur.
+[support]
+united = 60
+split = 40
+lost = 28
+spirit = [[0, -75], [28, -45], [40, -12], [50, 0], [65, 12], [100, 25]]
+together = [[0, -8], [8, -3], [18, 0], [36, 6], [60, 9]]
+drive = 13
+
+# Paroles : chances de succès en %, à confiance moyenne, puis effet si elles portent et si elles tombent à plat.
+[words]
+praise = { odds = 60, good = 7, bad = -2 }
+criticise = { odds = 40, good = 5, bad = -11 }
+reassure = { odds = 50, good = 7, bad = -5 }
+calm = { odds = 62, good = 3, bad = -2 }
+encourage = { odds = 55, good = 5, bad = -3 }
+demand = { odds = 42, good = 6, bad = -8 }
+# Points de chances selon ce qui est mérité, par point de confiance au-dessus de 50 et de compétence au-dessus de
+# 10 (en dixièmes), par point de fierté (en centièmes), et quand le vestiaire est perdu.
+deserved = 22
+trust = 8
+skill = 15
+pride = 15
+lost = -35
+# Jours avant de reparler au même joueur, avant une autre réunion, et pendant lesquels on s'en souvient.
+again = 14
+meeting_again = 14
+memory = 120
+# Un entraîneur géré par l'ordinateur ne s'y met que si le moral ou le soutien passe sous ces seuils.
+worried = [34, 42]
+
+# Promesses : durée en jours, part des minutes promise à un remplaçant et à un titulaire, écart toléré, effet quand elle est faite, tenue, rompue.
+[words.promise]
+days = 75
+share = [30, 45]
+slack = 12
+made = 9
+kept = 10
+broken = -24
+# Entraîneur géré par l'ordinateur : avantage donné au joueur à qui il a promis du temps de jeu, en millièmes.
+kept_by = 90
+
+# Mise à l'écart et retour : le joueur, puis ses amis et, s'il est cadre, tout le groupe.
+[words.aside]
+player = -30
+friends = -8
+group = -5
+back = 14
+
+[board]
+# Confiance : 50 plus chacun des effets. Points gagnés de plus que prévu ces derniers temps, en centièmes ; ce
+# qu'il en reste au match suivant ; points attendus d'un match selon l'écart entre les onze, en centièmes.
+results = [[-700, -45], [-350, -24], [-120, -7], [0, 0], [250, 9], [700, 22]]
+kept = 880
+expected = [[-400, 28], [-300, 40], [-200, 58], [-100, 102], [0, 137], [100, 171], [200, 222], [300, 242], [400, 252]]
+# Place moins objectif, en % du championnat, à la fin de la saison ; compté à partir de `table_from` journées.
+table = [[-60, 18], [-20, 8], [0, 0], [15, -8], [40, -20], [80, -30]]
+table_from = 6
+support = [[0, -22], [28, -13], [40, -4], [50, 0], [100, 5]]
+fans = [[0, -10], [50, 0], [100, 8]]
+overdraft = -5
+overspent = -3
+# Crédit : ce qu'il en reste d'un match à l'autre.
+credit_kept = 930
+# Ultimatum sous `notice`, plus ou moins `patience` selon le club : ce % des points attendus en `matches` matchs.
+# Départ immédiat sous `sack`. Rien avant `grace` matchs.
+notice = 34
+patience = 8
+sack = 12
+matches = 4
+points = 90
+relief = 8
+grace = 15
+# Contrat prolongé à partir de cette confiance ; à la fin d'une saison, un entraîneur sous contrat part au-dessous
+# de l'autre.
+renew = 43
+summer = 39
+
+# Demandes à la direction : crédit perdu, jours avant la suivante, puis gain en millièmes du revenu prévu ou de la
+# masse salariale.
+[board.demands]
+cost = 9
+again = 60
+odds = 35
+transfers = 40
+wages = 50
+relief = 10
+
+[fans]
+# Effet d'un point de plus que prévu, en centièmes ; ce qu'il reste de leur humeur ; vente d'un titulaire.
+result = 250
+kept = 960
+sale = -4
+# Affluence en plus ou en moins, en millièmes, quand leur humeur est à 100 ou à 0.
+crowd = 150
+
+[coaches]
+# Jours d'intérim, puis compétence perdue par l'adjoint qui assure l'intérim.
+search = [3, 21]
+interim = 3
+# Entraîneurs regardés dans le pays, puis ailleurs ; chances d'aller chercher celui d'un club plus petit, en %.
+candidates = [30, 10]
+poach = 12
+# Jours avant qu'un entraîneur renvoyé reprenne un club.
+rest = 120
+# Durée d'un contrat, en saisons ; âges entre lesquels un entraîneur s'arrête ; jours sans club avant de renoncer.
+seasons = [1, 3]
+stop = [62, 72]
+idle = 1_095
+# Réputation gagnée ou perdue par point de plus ou de moins que prévu ; perdue à chaque renvoi, en millièmes.
+fame = 12
+sacked = 80
+# Âges et part des anciens joueurs parmi les débutants, en %.
+beginners = [36, 50]
+former = 67

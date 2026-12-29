@@ -14,6 +14,7 @@ use ofm_world::{
 };
 
 use crate::knockout::{competition, decisive_leg, last_round};
+use crate::life::Outcome;
 use crate::medical::{keep_out, load_at};
 use crate::selection::{Pick, orders, pick, same_discipline};
 use crate::{finance, in_parallel};
@@ -27,11 +28,13 @@ struct Played {
     report: Report,
     /// Players who served a match of suspension.
     suspended: Vec<PersonId>,
+    /// Hundredths of a level between the elevens, home ground included.
+    gap: i32,
 }
 
 /// Plays the matches of a day on `threads` threads. Each match depends on the world of the
 /// morning alone and the results are applied by fixture: the number of threads changes nothing.
-pub(crate) fn play(world: &mut World, fixtures: &[FixtureId], threads: usize) {
+pub(crate) fn play(world: &mut World, fixtures: &[FixtureId], threads: usize) -> Vec<Outcome> {
     let referees = appoint(world, fixtures);
     let shared: &World = world;
     let played = in_parallel(
@@ -40,11 +43,21 @@ pub(crate) fn play(world: &mut World, fixtures: &[FixtureId], threads: usize) {
         || Engine::new(&shared.rules.matches),
         |engine, i| play_one(shared, fixtures[i], referees[i], engine),
     );
+    let mut outcomes = Vec::with_capacity(played.len());
     for p in played {
+        let minutes =
+            |t: usize| std::array::from_fn(|i| p.report.players[t * MAX_SQUAD + i].minutes);
+        outcomes.push(Outcome {
+            fixture: p.sheet.fixture,
+            gap: p.gap,
+            minutes: [minutes(0), minutes(1)],
+            suspended: p.suspended.clone(),
+        });
         let fixture = p.sheet.fixture;
         apply(world, p);
         finance::gate(world, fixture);
     }
+    outcomes
 }
 
 fn play_one(world: &World, f: FixtureId, referee: Option<PersonId>, engine: &mut Engine) -> Played {
@@ -78,6 +91,7 @@ fn play_one(world: &World, f: FixtureId, referee: Option<PersonId>, engine: &mut
         sheet,
         report,
         suspended,
+        gap: (gap * 100.0) as i32,
     }
 }
 
@@ -126,6 +140,7 @@ fn match_input(world: &World, sheet: &MatchSheet) -> MatchInput {
                 risk: t.risk[i],
                 weak: t.weak[i].checked_sub(1),
                 orders: Tendencies::default(),
+                drive: t.drive[i],
             }
         };
         TeamInput {
@@ -133,6 +148,7 @@ fn match_input(world: &World, sheet: &MatchSheet) -> MatchInput {
             roles,
             orders: t.orders,
             players: t.players().iter().enumerate().map(player).collect(),
+            spirit: t.spirit,
         }
     };
     MatchInput {
@@ -272,6 +288,7 @@ fn apply(world: &mut World, played: Played) {
         sheet,
         report,
         suspended,
+        ..
     } = played;
     let f = sheet.fixture;
     let (home, away) = report.score.regulation;

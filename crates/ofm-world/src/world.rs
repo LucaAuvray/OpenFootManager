@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::continental::*;
 use crate::economy::{Account, Clause, Payment, Sanction, Talk};
 use crate::ids::*;
+use crate::life::{Departure, Episode, Manager, Promise, Seat};
 use crate::matches::{Ban, Change, MatchSheet, PlayerSeason};
 use crate::model::*;
 use crate::names::Names;
@@ -59,6 +60,15 @@ pub struct World {
     pub talks: Vec<Talk>,
     /// How the players of `sheets` changed since, by day then by player.
     pub changes: Vec<Change>,
+    /// By club.
+    pub seats: Vec<Seat>,
+    /// What players remember, by player.
+    pub episodes: Vec<Episode>,
+    /// By player.
+    pub promises: Vec<Promise>,
+    /// The coaches who left over the last year, by day.
+    pub departures: Vec<Departure>,
+    pub managers: Vec<Manager>,
     pub(crate) index: Indexes,
 }
 
@@ -299,6 +309,11 @@ impl World {
             + table(&self.sanctions)
             + table(&self.talks)
             + table(&self.changes)
+            + table(&self.seats)
+            + table(&self.episodes)
+            + table(&self.promises)
+            + table(&self.departures)
+            + table(&self.managers)
             + groups(&i.accounts_by_club)
             + groups(&i.player_seasons_by_person)
             + groups(&i.player_seasons_by_edition)
@@ -396,6 +411,9 @@ impl World {
             ("player_seasons", self.player_seasons.len()),
             ("bans", self.bans.len()),
             ("changes", self.changes.len()),
+            ("episodes", self.episodes.len()),
+            ("promises", self.promises.len()),
+            ("departures", self.departures.len()),
         ];
         for (table, len) in tables {
             ensure(len <= u32::MAX as usize, table, len, "table trop grande")?;
@@ -517,6 +535,12 @@ impl World {
             )?;
             ensure(p.energy <= 1_000, "persons", i, "énergie hors bornes")?;
             ensure(
+                p.mood <= 100 && p.trust <= 100,
+                "persons",
+                i,
+                "moral ou confiance hors bornes",
+            )?;
+            ensure(
                 p.is_staff() == (1..=20).contains(&p.skill) && p.skill <= 20,
                 "persons",
                 i,
@@ -574,6 +598,7 @@ impl World {
         self.validate_competitions()?;
         self.validate_continental()?;
         self.validate_economy()?;
+        self.validate_life()?;
         self.validate_matches()
     }
 
@@ -826,6 +851,7 @@ pub(crate) fn tiny_world() -> World {
             kind: ContractKind::Permanent,
             fee: 0,
         }],
+        seats: vec![Seat::default()],
         rules: test_rules(),
         ..World::default()
     };
@@ -888,6 +914,8 @@ pub(crate) fn played_world() -> World {
             energy: [100; MAX_SQUAD],
             risk: [100; MAX_SQUAD],
             weak: [0; MAX_SQUAD],
+            spirit: 0,
+            drive: [0; MAX_SQUAD],
         }
     };
     for (i, (home, away)) in [(TeamId(0), TeamId(1)), (TeamId(1), TeamId(0))]

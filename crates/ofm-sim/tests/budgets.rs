@@ -10,7 +10,7 @@ use ofm_core::Date;
 use ofm_rules::{Pyramid, RuleSet, pyramid_sizes};
 use ofm_sim::{Simulation, new_game};
 use ofm_world::generate::PERSONS_PER_CLUB;
-use ofm_world::{CompetitionKind, GenParams, WorldSize, load, save, to_bytes};
+use ofm_world::{CompetitionKind, GenParams, WorldSize, load, save};
 
 /// The cores of the machine the budget of a day is written for.
 const CORES: u32 = 8;

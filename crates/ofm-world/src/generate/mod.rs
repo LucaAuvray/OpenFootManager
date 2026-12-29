@@ -7,7 +7,7 @@ mod seasons;
 
 pub(crate) use people::club_spread;
 pub use people::{
-    Newcomer, PERSONS_PER_CLUB, SENIOR_SHAPE, STAFF_PER_CLUB, U19_SHAPE, add_newcomer,
+    Newcomer, PERSONS_PER_CLUB, SENIOR_SHAPE, STAFF_PER_CLUB, U19_SHAPE, add_newcomer, add_staff,
 };
 
 use std::collections::HashSet;
@@ -16,6 +16,7 @@ use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{RuleSet, pyramid_sizes};
 
 use crate::ids::*;
+use crate::life::Seat;
 use crate::model::*;
 use crate::world::{Meta, World};
 
@@ -208,6 +209,7 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
 
     let free = (u64::from(params.persons) - in_clubs) as u32;
     people::add_free_people(&mut w, seed, free, params.start, &pools);
+    w.seats = vec![Seat::default(); w.clubs.len()];
     w.rebuild_indexes();
 
     for ((nation, .., first_year), tiers) in plans.iter().zip(&divisions) {

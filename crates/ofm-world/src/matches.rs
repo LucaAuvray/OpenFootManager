@@ -25,6 +25,10 @@ pub struct TeamSheet {
     pub risk: [u8; MAX_SQUAD],
     /// The injury each may have again: its row in the rules plus one, 0 for none.
     pub weak: [u8; MAX_SQUAD],
+    /// What the dressing room adds to the skills of all, in hundredths of a point.
+    pub spirit: i8,
+    /// How far the mood of each is from the usual one, in steps, from -3 to 3.
+    pub drive: [i8; MAX_SQUAD],
 }
 
 impl TeamSheet {
@@ -256,9 +260,13 @@ impl World {
 
     /// Sheets, seasons and suspensions. Reads no index: it runs before they exist.
     pub(crate) fn validate_matches(&self) -> Result<(), IntegrityError> {
+        // some of those who have played coach now
         let player = |p: PersonId| {
-            (self.persons.get(p.index()))
-                .is_some_and(|person| matches!(person.role, Role::Player | Role::Retired))
+            let role = self.persons.get(p.index()).map(|person| person.role);
+            matches!(
+                role,
+                Some(Role::Player | Role::Retired | Role::Staff(Job::HeadCoach))
+            )
         };
         let played = |f: FixtureId| self.fixtures.get(f.index()).filter(|f| f.score.is_some());
         let mut last = None;
@@ -302,6 +310,12 @@ impl World {
                     "énergie hors bornes",
                 )?;
                 ensure(t.orders.in_range(), "sheets", i, "consigne hors de -2..=2")?;
+                ensure(
+                    t.drive.iter().all(|d| (-3..=3).contains(d)),
+                    "sheets",
+                    i,
+                    "élan hors de -3..=3",
+                )?;
                 let ailments = self.rules.matches.ailments.len();
                 ensure(
                     t.weak.iter().all(|&w| usize::from(w) <= ailments),

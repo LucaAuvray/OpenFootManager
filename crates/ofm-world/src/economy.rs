@@ -165,18 +165,20 @@ pub struct Sanction {
     pub breach: Breach,
 }
 
-/// The four marks a player gives an offer.
+/// The marks a player gives an offer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Marks {
     pub wage: i16,
     pub playing_time: i16,
     pub level: i16,
     pub home: i16,
+    /// How happy he is where he is.
+    pub mood: i16,
 }
 
 impl Marks {
     pub fn total(&self) -> i16 {
-        self.wage + self.playing_time + self.level + self.home
+        self.wage + self.playing_time + self.level + self.home + self.mood
     }
 }
 
@@ -293,14 +295,17 @@ impl World {
         id
     }
 
-    /// A player stops: he keeps his name and his history, not his attributes.
+    /// A player or a coach stops: he keeps his name and his history, not his attributes.
     pub fn retire(&mut self, person: PersonId) {
         let p = &mut self.persons[person.index()];
-        debug_assert!(p.is_player());
+        debug_assert!(p.is_player() || p.is_staff());
         p.role = Role::Retired;
         p.attrs = [0; ofm_rules::Attr::COUNT];
         p.potential = 0;
-        (p.load, p.ailment, p.fit_from) = (0, 0, Date::default());
+        (p.skill, p.load, p.ailment, p.fit_from) = (0, 0, 0, Date::default());
+        // the state of a player who has none any more: a constant weighs nothing in a save
+        (p.mood, p.trust) = (crate::NEUTRAL, crate::NEUTRAL);
+        (p.energy, p.played_on) = (1_000, Date::default());
     }
 
     pub fn add_contract(&mut self, c: Contract) -> ContractId {
@@ -524,6 +529,16 @@ impl World {
                     lines,
                 });
             }
+            self.set_goals(league);
+        }
+    }
+
+    /// The board of each club asks for the place its wages pay for.
+    fn set_goals(&mut self, league: EditionId) {
+        let mut clubs: Vec<ClubId> = self.clubs_in(league).collect();
+        clubs.sort_by_key(|&c| (std::cmp::Reverse(self.account(c).wage_budget), c));
+        for (i, club) in clubs.into_iter().enumerate() {
+            self.seats[club.index()].goal = (i + 1).min(255) as u8;
         }
     }
 
@@ -867,6 +882,7 @@ mod tests {
                 playing_time: 5,
                 level: -3,
                 home: 0,
+                mood: 0,
             }),
         });
         assert_eq!(

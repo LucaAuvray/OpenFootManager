@@ -1,0 +1,252 @@
+//! What a human may do: he sends an intent, the simulation checks it, carries it out and tells what
+//! came of it. Nothing else changes the world on his behalf.
+
+use std::fmt;
+
+use ofm_core::{Date, Rng};
+use ofm_world::generate::add_staff;
+use ofm_world::{Cause, ClubId, Exit, Job, Manager, PersonId, Pledge, World};
+
+use super::board::{self, Demand, No};
+use super::press::{self, Echo};
+use super::talks::{self, Heard, Meeting, Say, Tell};
+use super::{Group, coaches};
+use crate::Simulation;
+
+/// Age, and skill at most, of a human who starts.
+const AGE: i32 = 40;
+const SKILL: (u16, u16) = (7, 14);
+/// Points of reputation in a level of skill.
+const FAME_PER_LEVEL: u16 = 480;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Intent {
+    Talk {
+        player: PersonId,
+        say: Say,
+    },
+    Gather(Tell),
+    SetAside(PersonId),
+    TakeBack(PersonId),
+    /// To the question of this number of the last conference, from 0.
+    Answer {
+        question: u8,
+        reply: u8,
+    },
+    Ask(Demand),
+    Resign,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reaction {
+    Heard(Heard),
+    Meeting(Meeting),
+    /// How many of his team-mates take it badly.
+    SetAside {
+        upset: u8,
+    },
+    TakenBack,
+    Echo(Echo),
+    /// Money added to a budget.
+    Granted(i64),
+    Resigned,
+}
+
+/// Why nothing was done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// He has no club.
+    NoClub,
+    /// The player is not in his squad.
+    NotHisPlayer,
+    /// The player, the squad or the board will not hear him before so many days.
+    TooSoon(i32),
+    /// The same promise already runs.
+    AlreadyPromised,
+    AlreadyAside,
+    NotAside,
+    NoQuestion,
+    NoReply,
+    Board(No),
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refusal::NoClub => write!(f, "sans club : aucune équipe à diriger"),
+            Refusal::NotHisPlayer => write!(f, "ce joueur ne fait pas partie de l'effectif"),
+            Refusal::TooSoon(1) => write!(f, "trop tôt : à partir de demain"),
+            Refusal::TooSoon(days) => write!(f, "trop tôt : dans {days} jours"),
+            Refusal::AlreadyPromised => write!(f, "cette promesse lui a déjà été faite"),
+            Refusal::AlreadyAside => write!(f, "ce joueur est déjà à l'écart"),
+            Refusal::NotAside => write!(f, "ce joueur n'est pas à l'écart"),
+            Refusal::NoQuestion => write!(f, "aucune question en attente sous ce numéro"),
+            Refusal::NoReply => write!(f, "aucune réponse sous ce numéro"),
+            Refusal::Board(No::Broke) => {
+                write!(f, "la direction refuse : le club n'en a pas les moyens")
+            }
+            Refusal::Board(No::Distrust(odds)) => write!(
+                f,
+                "la direction refuse : elle ne vous fait pas assez confiance ({odds} % de chances)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+/// The club a human coaches today.
+pub(crate) fn club_of(w: &World, manager: usize) -> Option<ClubId> {
+    let person = w.managers.get(manager)?.person;
+    let today = w.meta.today;
+    (w.contracts_of_person(person).iter().rev())
+        .map(|c| (&w.contracts[c.index()], w.club_of(*c)))
+        .find(|(c, _)| c.start <= today && today <= c.end)
+        .map(|(_, club)| club)
+}
+
+fn wait(last: Date, days: i32, today: Date) -> Result<(), Refusal> {
+    let left = last.days() + days - today.days();
+    if left > 0 {
+        return Err(Refusal::TooSoon(left));
+    }
+    Ok(())
+}
+
+impl Simulation {
+    /// A human takes charge of a club today, a new one or `manager`; the coach in place leaves.
+    /// Returns the manager to act with. Who has just signed starts tomorrow: he cannot sign again
+    /// today, nor can his club.
+    pub fn take_charge(
+        &mut self,
+        club: ClubId,
+        name: (&str, &str),
+        manager: Option<usize>,
+    ) -> Result<usize, Refusal> {
+        if let Some(present) = self.world.manager_of(club) {
+            return Ok(present);
+        }
+        let w = &self.world;
+        let today = w.meta.today;
+        let signed = |person: PersonId| {
+            (w.contracts_of_person(person).last())
+                .is_some_and(|c| w.contracts[c.index()].start > today)
+        };
+        let coach = w.head_coach(club, today.add_days(1)).map(|(p, _)| p);
+        let human = manager.and_then(|m| w.managers.get(m)).map(|m| m.person);
+        if coach.into_iter().chain(human).any(signed) {
+            return Err(Refusal::TooSoon(1));
+        }
+        let manager = manager.unwrap_or_else(|| self.newcomer(club, name));
+        if let Some(left) = club_of(&self.world, manager) {
+            coaches::leave(self, left, Exit::Resigned);
+        }
+        coaches::leave(self, club, Exit::Sacked);
+        let person = self.world.managers[manager].person;
+        coaches::take_over(self, club, person);
+        press::welcome(&mut self.world, manager, club);
+        Ok(manager)
+    }
+
+    fn newcomer(&mut self, club: ClubId, (first, last): (&str, &str)) -> usize {
+        let w = &mut self.world;
+        let today = w.meta.today;
+        let nation = w.nation_of_team(w.senior_team(club));
+        let fame = w.clubs[club.index()].reputation;
+        let (y, m, _) = today.ymd();
+        let birth = Date::from_ymd(y - AGE, m, 1).expect("the first of a month");
+        let skill = (fame / FAME_PER_LEVEL).clamp(SKILL.0, SKILL.1) as u8;
+        let mut rng = Rng::from_seed(0); // his age is the only thing drawn, and it is set below
+        let role = (Job::HeadCoach, skill, fame);
+        let anyone = [PersonId(0); 2];
+        let person = add_staff(w, &mut rng, anyone, nation, role, (AGE, AGE), today);
+        let (first, last) = (w.names.intern(first), w.names.intern(last));
+        let p = &mut w.persons[person.index()];
+        (p.first_name, p.last_name, p.birth) = (first, last, birth);
+        if let Some(all) = &mut self.coaches {
+            all[nation.index()].push(person); // the last id
+        }
+        w.managers.push(Manager {
+            person,
+            press: None,
+            asked: [0; 16],
+        });
+        w.managers.len() - 1
+    }
+
+    /// Carries out what a human asks for, or tells why not.
+    pub fn submit(&mut self, manager: usize, intent: Intent) -> Result<Reaction, Refusal> {
+        let w = &self.world;
+        let club = club_of(w, manager).ok_or(Refusal::NoClub)?;
+        let (rules, today) = (&w.rules.life, w.meta.today);
+        let his = |player: PersonId| {
+            let group = Group::new(w, club, today);
+            let found = group.mates.iter().any(|m| m.person == player);
+            if found {
+                Ok(())
+            } else {
+                Err(Refusal::NotHisPlayer)
+            }
+        };
+        match intent {
+            Intent::Talk { player, say } => {
+                his(player)?;
+                let left = talks::talked_lately(w, player);
+                if left > 0 {
+                    return Err(Refusal::TooSoon(left));
+                }
+                let same = w.promises_of(player).iter().any(|p| match p.pledge {
+                    Pledge::Leave => say == Say::PromiseExit,
+                    Pledge::PlayingTime { .. } => say == Say::PromiseTime,
+                });
+                if same {
+                    return Err(Refusal::AlreadyPromised);
+                }
+                Ok(Reaction::Heard(talks::say(self, club, player, say)))
+            }
+            Intent::Gather(tell) => {
+                wait(w.seat(club).met, rules.words.meeting_again.into(), today)?;
+                Ok(Reaction::Meeting(talks::tell(self, club, tell)))
+            }
+            Intent::SetAside(player) => {
+                his(player)?;
+                if w.has_episode(player, Cause::SetAside) {
+                    return Err(Refusal::AlreadyAside);
+                }
+                let upset = talks::set_aside(self, club, player);
+                Ok(Reaction::SetAside { upset })
+            }
+            Intent::TakeBack(player) => {
+                his(player)?;
+                if !w.has_episode(player, Cause::SetAside) {
+                    return Err(Refusal::NotAside);
+                }
+                talks::take_back(self, player);
+                Ok(Reaction::TakenBack)
+            }
+            Intent::Answer { question, reply } => {
+                let press = w.managers[manager].press.as_ref();
+                let q = press
+                    .and_then(|p| *p.questions.get(usize::from(question))?)
+                    .filter(|q| q.answer.is_none())
+                    .ok_or(Refusal::NoQuestion)?;
+                if usize::from(reply) >= w.rules.press.topic(q.context).replies.len() {
+                    return Err(Refusal::NoReply);
+                }
+                let at = question.into();
+                let echo = press::answer(&mut self.world, manager, club, at, reply);
+                Ok(Reaction::Echo(echo))
+            }
+            Intent::Ask(demand) => {
+                wait(w.seat(club).asked, rules.board.demands.again.into(), today)?;
+                let confidence = board::view(w, club).confidence;
+                let granted = board::demand(&mut self.world, club, demand, confidence);
+                granted.map(Reaction::Granted).map_err(Refusal::Board)
+            }
+            Intent::Resign => {
+                coaches::leave(self, club, Exit::Resigned);
+                Ok(Reaction::Resigned)
+            }
+        }
+    }
+}

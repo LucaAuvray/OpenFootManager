@@ -244,6 +244,9 @@ pub struct Person {
     pub fit_from: Date,
     /// That injury: its row in the rules plus one, 0 once it is forgotten.
     pub ailment: u8,
+    /// Of a player, from 0 to 100: how happy he is at his club, and what he thinks of his coach.
+    pub mood: u8,
+    pub trust: u8,
 }
 
 impl Person {
@@ -341,6 +344,8 @@ pub(crate) fn sample_player() -> Person {
         load: 0,
         fit_from: Date::default(),
         ailment: 0,
+        mood: crate::NEUTRAL,
+        trust: crate::NEUTRAL,
     }
 }
 

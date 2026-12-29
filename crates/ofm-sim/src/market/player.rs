@@ -2,7 +2,7 @@
 
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::Position;
-use ofm_world::{ClubId, ContractKind, Marks, NationId, PersonId, World, share};
+use ofm_world::{Cause, ClubId, ContractKind, Marks, NationId, PersonId, World, share};
 
 use super::squad::Status;
 use crate::development::outlook;
@@ -132,11 +132,20 @@ pub(crate) fn answer(
     } else {
         0
     };
+    let sad = i32::from(p.mood) < rules.unhappy.into();
+    let unrest = if w.has_episode(person, Cause::WantsAway) {
+        i16::from(rules.wants_away)
+    } else if sad {
+        (i16::from(rules.unhappy) - i16::from(p.mood)) / 2
+    } else {
+        0
+    };
     Marks {
         wage: wage as i16,
         playing_time: steps * i16::from(rules.playing_time),
         level: level as i16,
         home,
+        mood: present.map_or(0, |_| if staying { -unrest } else { unrest }),
     }
 }
 

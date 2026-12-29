@@ -389,6 +389,7 @@ impl Engine {
         self.s.edge[0] -= lost;
         self.s.edge[1] += lost;
         for (team, side) in input.teams.iter().enumerate() {
+            self.s.edge[team] += f32::from(side.spirit) / 100.0;
             self.set_up_team(input, team, side);
         }
         self.check_numbers();
@@ -436,7 +437,8 @@ impl Engine {
         s.skills[p] = self.rules.skills.of(&player.attrs);
         // ten centimetres are worth a point and a half in the air
         s.skills[p].aerial += (f32::from(player.height_cm) - 180.0) * 0.15;
-        s.fit[p] = familiarity_factor(player.positions[s.position[p] as usize], &self.rules);
+        s.fit[p] = familiarity_factor(player.positions[s.position[p] as usize], &self.rules)
+            * (1.0 + f32::from(player.drive) / 100.0);
         s.sound[p] = 1.0;
         s.risk[p] = f32::from(player.risk) / 100.0;
         s.weak[p] = player.weak;

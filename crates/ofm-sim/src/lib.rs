@@ -8,6 +8,7 @@ mod finance;
 mod generation;
 mod knockout;
 mod league;
+mod life;
 mod market;
 mod matchday;
 mod medical;
@@ -25,7 +26,9 @@ use std::{mem, thread};
 use ofm_core::{Agenda, Date};
 use ofm_rules::{RuleSet, RulesError, Stage, check_continental};
 use ofm_world::generate::clubs_per_nation;
-use ofm_world::{ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId, World, generate};
+use ofm_world::{
+    ClubId, ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId, World, generate,
+};
 
 pub use continental::{
     SeasonPoints, club_coefficient, exempt_rounds, league_phase_ranking, nation_coefficient,
@@ -33,6 +36,10 @@ pub use continental::{
 };
 pub use development::{Progress, outlook, progress, training_week};
 pub use league::league_ranking;
+pub use life::{
+    BoardView, Climate, Demand, DressingRoom, Echo, Heard, Intent, Meeting, Mind, MoodReasons, No,
+    Reaction, Refusal, Say, Standing, Tell, TrustReasons, board_view, dressing_room, mind,
+};
 pub use market::{transfer_window, value as player_value};
 pub use matchday::{Replay, replay};
 pub use medical::{Character, character, expected_return, injury_risk, load_at};
@@ -148,6 +155,8 @@ pub(crate) enum Due {
     SeasonEnd(SeasonId),
     /// Every four weeks: players grow and decline.
     Review,
+    /// A club without a coach finds one.
+    Hire(ClubId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,6 +207,8 @@ pub struct Simulation {
     drawn_scores: bool,
     /// Players to search in, built when the market needs it.
     scouts: Option<market::Scouting>,
+    /// Coaches to choose among, built when a club needs one.
+    coaches: Option<life::Coaches>,
 }
 
 impl Simulation {
@@ -221,6 +232,9 @@ impl Simulation {
         }
         agenda.push(finance::month_end(world.meta.today), Due::Payday);
         agenda.push(development::next_review(world.meta.today), Due::Review);
+        for (on, due) in life::searches(&world) {
+            agenda.push(on, due);
+        }
         for (i, s) in world.seasons.iter().enumerate() {
             // a continental season is closed by the opening of the next one
             if !s.closed && s.nation.is_some() {
@@ -233,6 +247,7 @@ impl Simulation {
             threads: thread::available_parallelism().map_or(1, usize::from),
             drawn_scores: false,
             scouts: None,
+            coaches: None,
         }
     }
 
@@ -288,7 +303,10 @@ impl Simulation {
                         finance::payday(&mut self.world);
                         market::month(self);
                         match today.ymd().1 {
-                            1 | 7 => generation::retire(self),
+                            1 | 7 => {
+                                generation::retire(self);
+                                life::give_up(self);
+                            }
                             _ => {}
                         }
                     }
@@ -304,10 +322,12 @@ impl Simulation {
                 Due::Review => {
                     if !self.drawn_scores {
                         development::review(self);
+                        life::review(self);
                     }
                     let next = development::next_review(today.add_days(1));
                     self.agenda.push(next, Due::Review);
                 }
+                Due::Hire(club) => life::hire(self, club),
             }
         }
         if !progressed {
@@ -368,17 +388,19 @@ impl Simulation {
         days
     }
 
-    /// Plays the matches of the day, then the closings they trigger.
+    /// Plays the matches of the day, then the closings they trigger, then what clubs make of them.
     fn play(&mut self, matches: &[FixtureId]) {
-        if self.drawn_scores {
+        let outcomes = if self.drawn_scores {
             matchday::draw_scores(&mut self.world, matches);
+            Vec::new()
         } else {
-            matchday::play(&mut self.world, matches, self.threads);
-        }
+            matchday::play(&mut self.world, matches, self.threads)
+        };
         let touched = (matches.iter())
             .map(|f| self.world.fixtures[f.index()].edition)
             .collect();
         self.progress(&touched);
+        life::after_matches(self, &outcomes);
     }
 
     /// Reacts to the day's results, edition by edition: league closings and deciders, knockout
@@ -397,8 +419,8 @@ impl Simulation {
         }
     }
 
-    // shortcut: the staff sign again without a word, until their market exists; so does everyone
-    // when scores are drawn by lot
+    // shortcut: the staff but the coach sign again without a word, until their market exists; so does
+    // everyone when scores are drawn by lot
     fn renew(&mut self, c: ContractId) {
         let years = i32::from(self.world.rules.balance.renewal_years);
         let contract = &mut self.world.contracts[c.index()];
@@ -503,7 +525,7 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::*;
     use super::*;
-    use ofm_world::{Contract, Fixture, NationId, TeamId};
+    use ofm_world::{Contract, Fixture, Job, NationId, Role, TeamId};
 
     #[test]
     fn a_fixture_is_played_on_its_day() {
@@ -534,10 +556,14 @@ mod tests {
         let mut w = demo();
         let today = w.meta.today;
         let of = |staff: bool| {
-            let is_staff = |c: &Contract| w.persons[c.person.index()].is_staff();
+            // the board judges the coach: see `life`
+            let role = |c: &Contract| w.persons[c.person.index()].role;
             w.contracts
                 .iter()
-                .position(|c| is_staff(c) == staff)
+                .position(|c| match role(c) {
+                    Role::Staff(job) => staff && job != Job::HeadCoach,
+                    _ => !staff,
+                })
                 .unwrap()
         };
         let (staff, player) = (of(true), of(false));

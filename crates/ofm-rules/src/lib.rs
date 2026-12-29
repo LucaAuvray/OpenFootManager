@@ -8,6 +8,7 @@ mod development;
 mod economy;
 mod format;
 mod league_phase;
+mod life;
 mod match_rules;
 mod player;
 mod ranking;
@@ -47,6 +48,10 @@ pub use format::{
     seeded_pairs,
 };
 pub use league_phase::{LpDraw, LpMatch, LpTeam, draw_league_phase};
+pub use life::{
+    BoardRules, CoachRules, Context, Life, MoodRules, Press, PromiseRules, Reply, SupportRules,
+    Tone, Topic, TrustRules, Word, WordRules,
+};
 pub use match_rules::{
     Ailment, AilmentKind, InjuryCause, MatchRules, SkillMixes, Skills, Weather, WeatherEffect,
     WeatherRules,

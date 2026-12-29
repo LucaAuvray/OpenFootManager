@@ -182,3 +182,31 @@ fn no_order_is_a_free_win() {
     }
     assert!(free.is_empty(), "{free:?}");
 }
+
+/// Points a match of the home team, over the same matches with and without `set`.
+fn points_lost(set: impl Fn(&mut MatchInput) + Sync) -> f64 {
+    let rules = rules();
+    let of = |changed: bool| {
+        let t = mass(&rules, 2 * MATCHES, |seed| {
+            let mut input = fixture(&rules, seed, 130, 130);
+            if changed {
+                set(&mut input);
+            }
+            input
+        });
+        3.0 * t.mean("home wins") + t.mean("draws")
+    };
+    of(false) - of(true)
+}
+
+#[test]
+fn a_team_that_plays_against_its_coach_loses_points() {
+    let lost = points_lost(|input| {
+        input.teams[0].spirit = -50;
+        for p in &mut input.teams[0].players {
+            p.drive = -2;
+        }
+    });
+    eprintln!("vestiaire perdu : {lost:.2} point par match");
+    assert!((0.15..=0.8).contains(&lost), "{lost:.2}");
+}

@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **8**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **9**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -85,6 +85,11 @@ mince** : toute table qui grandit avec les saisons doit être pesée avant d'êt
 | `SANC` | `Vec<Sanction>` : sanctions du contrôle financier |
 | `TALK` | `Vec<Talk>` : issue des négociations récentes, avec sa raison ; gardées quelques jours |
 | `CHNG` | `Vec<Change>` : points d'attributs gagnés ou perdus par les joueurs présents sur une feuille gardée, triés par jour puis par joueur ; le rejeu d'un match les défait, et ils partent avec les feuilles |
+| `SEAT` | `Vec<Seat>` : un siège d'entraîneur par club : objectif, résultats récents, crédit, supporters, ultimatum |
+| `EPIS` | `Vec<Episode>` : ce que les joueurs retiennent (reproche, promesse, mise à l'écart…), trié par joueur ; effacé après quatre mois |
+| `PROM` | `Vec<Promise>` : promesses en cours, triées par joueur |
+| `DEPA` | `Vec<Departure>` : entraîneurs partis dans l'année, pourquoi, et qui les a remplacés |
+| `MNGR` | `Vec<Manager>` : entraîneurs humains, leur dernière conférence et les questions déjà posées |
 
 L'identifiant d'une ligne est son indice dans sa table.
 
@@ -141,6 +146,9 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 9** (jalon 5) : ajout des sections `SEAT`, `EPIS`, `PROM`, `DEPA` et `MNGR` après `CHNG`. `Person` gagne `mood`
+  et `trust`, `TeamSheet` gagne `spirit` et `drive`, les notes d'un joueur (`Marks`) gagnent `mood`. `RULE` porte les règles du
+  vestiaire (`life`) et de la presse (`press`). Un entraîneur peut avoir une saison de joueur : il en était un.
 - **Version 8** (jalon 4) : ajout de la section `CHNG` après `TALK`. `Person` gagne `skill` (staff), `load` (matchs récents, en
   centièmes) et `ailment` (dernière blessure, ligne de `match.toml` plus un) ; `Role::Staff` porte le métier ;
   `MatchSheet` gagne le risque et le point faible de chaque joueur ; `TalkEnd` gagne deux raisons. `RULE` porte les

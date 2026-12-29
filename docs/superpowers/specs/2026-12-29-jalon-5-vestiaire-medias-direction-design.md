@@ -128,3 +128,22 @@ d'entraîneurs de l'année et leurs raisons), `MNGR` (humains). Le budget reste 
     résultats sous les attentes, retour à la moyenne ensuite, part des mécontents et des vestiaires perdus.
 - Reproductibilité : nombre de fils, rechargement au milieu d'un ultimatum, rejeu de chaque feuille gardée.
 - Budgets : journée la plus chargée, sauvegarde après dix saisons. `milestone2` à `milestone4` restent verts.
+
+## 11. Écarts et résultats
+
+- Le verdict de fin de saison tombe au **dernier match national**, pas le 30 juin : tous le même jour, ils laissaient 107
+  clubs sur 500 sans entraîneur au 1er juillet ; il en reste trois.
+- L'influence ne compte pas la réputation : l'autorité et la place dans l'effectif la disent déjà.
+- Un nouveau venu a **quinze matchs** de répit avant tout ultimatum.
+- Un candidat est choisi sur **cinq** notes, l'entretien en plus. Un entraîneur renvoyé attend **quatre mois** avant un autre club ;
+  sans cela, l'un d'eux passait par quatre clubs en une saison.
+- L'indemnité versée au club d'un entraîneur débauché est une ligne « ruptures de contrat » des deux côtés : les ventes de
+  joueurs restent équilibrées.
+- **Mesures** (monde standard, trois saisons) : 62 % des clubs changent d'entraîneur en un an, 0,83 changement par club, 70 %
+  d'août à avril ; en poste depuis 358 jours en moyenne, moins que les 451 à 506 réels. Renvoi après 3,1 points de moins
+  que prévu, 0,9 huit semaines plus tard. Moral moyen 53, 4,2 % de mécontents, 2,3 % veulent partir ; vestiaires
+  perdus 1,3 %, divisés 7 %, corrects 70 %, unis 22 %.
+- Dix clubs dirigés durement puis justement, même graine : dix vestiaires perdus contre aucun, neuf renvois contre quatre, 0,76
+  point par match contre 1,37.
+- Le champion sort des quatre meilleurs effectifs dans 73 % de 160 championnats (71 % sans effet du vestiaire) : le vestiaire ne
+  fausse pas le classement. Le seuil du test, sur 32 championnats, passe de 70 à 60 % : 8 points d'écart y sont du hasard.

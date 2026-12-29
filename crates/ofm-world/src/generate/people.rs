@@ -6,6 +6,7 @@ use ofm_rules::{Attr, DateRule, Family, Position};
 use super::{KIND_FREE, naming, stream};
 use crate::economy::{division_level, share};
 use crate::ids::*;
+use crate::life::NEUTRAL;
 use crate::model::*;
 use crate::names::Names;
 use crate::world::World;
@@ -86,6 +87,10 @@ const CLUB_SPREAD_TENTHS: i32 = 16;
 const PLAYER_SPREAD_TENTHS: i32 = 15;
 /// How far from the level of the club its staff may be, in levels.
 const STAFF_SPREAD: i32 = 4;
+/// How far from the reputation of the club that of its staff may be.
+const COACH_FAME: i32 = 1_000;
+/// Points of reputation in a level of a coach without a club.
+const FAME_PER_LEVEL: i32 = 480;
 /// Ages of a professional squad, and out of how many players each one is found.
 const SENIOR_AGES: [(i32, u32); 20] = [
     (17, 5),
@@ -177,6 +182,25 @@ pub fn add_newcomer(
     w.add_person(p)
 }
 
+/// Adds a member of a staff to the world: his job, his skill and his reputation. His names are those of
+/// two `namesakes`.
+pub fn add_staff(
+    w: &mut World,
+    rng: &mut Rng,
+    namesakes: [PersonId; 2],
+    nation: NationId,
+    (job, skill, reputation): (Job, u8, u16),
+    ages: (i32, i32),
+    on: Date,
+) -> PersonId {
+    let [first, last] = namesakes.map(|p| &w.persons[p.index()]);
+    let names = (first.first_name, last.last_name);
+    let age = rng.range(ages.0, ages.1);
+    let mut p = person(rng, names, nation, Role::Staff(job), age, on);
+    (p.skill, p.reputation) = (skill, reputation.min(10_000));
+    w.add_person(p)
+}
+
 /// Senior squad, under-19 squad and staff of one club, each with a contract.
 pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
     let senior = TeamId::from_index(2 * ctx.club.index());
@@ -212,13 +236,16 @@ pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
         let mut p = person(rng, names, nation, Role::Staff(job), age, ctx.start);
         let skill = (club_level + 5).div_euclid(10) + rng.range(-STAFF_SPREAD, STAFF_SPREAD);
         p.skill = skill.clamp(1, 20) as u8;
+        // as well known as his club, more or less
+        let known = i32::from(w.clubs[ctx.club.index()].reputation);
+        p.reputation = (known + rng.range(-COACH_FAME, COACH_FAME)).clamp(1, 10_000) as u16;
         let of_a_player = w.rules.market.wage.at(i64::from(club_level));
         let wage = share(of_a_player, rng.range(80, 400));
         sign(w, rng, p, senior, 5, wage, ctx);
     }
 }
 
-/// Referees, journalists, agents, officials, then free players without a contract.
+/// Referees, journalists, agents, officials, coaches and players without a contract.
 pub(crate) fn add_free_people(
     w: &mut World,
     seed: u64,
@@ -231,6 +258,11 @@ pub(crate) fn add_free_people(
         (Role::Journalist, count * 25 / 1000, (25, 65)),
         (Role::Agent, count * 2 / 100, (25, 65)),
         (Role::Official, count * 25 / 1000, (25, 65)),
+        (
+            Role::Staff(Job::HeadCoach),
+            (count * 4 / 1000).max(count.min(2)),
+            (36, 62),
+        ),
     ];
     let others: u32 = groups.iter().map(|g| g.1).sum();
     let groups = groups
@@ -254,6 +286,11 @@ pub(crate) fn add_free_people(
                 let level = rng.range(25, 125);
                 let position = *rng.pick(&Position::ALL);
                 fill_player(&mut p, &mut rng, position, level, age);
+            } else if p.is_staff() {
+                let skill = rng.range(4, 17);
+                p.skill = skill as u8;
+                p.reputation = (skill * FAME_PER_LEVEL + rng.range(-COACH_FAME, COACH_FAME))
+                    .clamp(1, 10_000) as u16;
             }
             w.persons.push(p);
             i += 1;
@@ -331,6 +368,8 @@ fn person(
         load: 0,
         fit_from: Date::default(),
         ailment: 0,
+        mood: NEUTRAL,
+        trust: NEUTRAL,
     }
 }
 
@@ -471,8 +510,8 @@ mod tests {
         let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
         let count = |r| w.persons.iter().filter(|p| p.role == r).count();
         assert_eq!(w.persons.len(), 120_000);
-        assert_eq!(count(Role::Player), 109_316);
-        assert_eq!(w.persons.iter().filter(|p| p.is_staff()).count(), 2_000);
+        assert_eq!(count(Role::Player), 108_930);
+        assert_eq!(w.persons.iter().filter(|p| p.is_staff()).count(), 2_386);
         assert_eq!(count(Role::Referee), 1_930);
         assert_eq!(count(Role::Journalist), 2_412);
         assert_eq!(count(Role::Agent), 1_930);

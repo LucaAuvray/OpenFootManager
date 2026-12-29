@@ -377,6 +377,10 @@ pub struct AnswerRules {
     pub level: u8,
     /// Mark lost by leaving one's country, won by coming back; won by staying at one's club.
     pub home: u8,
+    /// Mood under which a player listens to others, half a mark a point, and the mark once he has
+    /// asked to leave.
+    pub unhappy: u8,
+    pub wants_away: u8,
 }
 
 impl Market {

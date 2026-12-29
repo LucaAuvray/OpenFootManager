@@ -27,7 +27,7 @@ pub fn money(amount: i64) -> String {
     }
 }
 
-fn club_name(w: &World, club: ClubId) -> &str {
+pub fn club_name(w: &World, club: ClubId) -> &str {
     name_of(w, w.clubs[club.index()].name)
 }
 
@@ -385,8 +385,10 @@ fn end_text(end: TalkEnd) -> String {
                 (m.playing_time, "temps de jeu"),
                 (m.level, "niveau du club"),
                 (m.home, "attaches"),
+                (m.mood, "moral"),
             ];
             let parts: Vec<String> = (marks.iter())
+                .filter(|(mark, what)| *what != "moral" || *mark != 0)
                 .map(|(mark, what)| format!("{what} {}", signed(i32::from(*mark))))
                 .collect();
             format!("le joueur refuse ({})", parts.join(", "))

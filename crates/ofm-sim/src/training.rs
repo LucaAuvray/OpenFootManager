@@ -70,10 +70,11 @@ pub(crate) fn gains(w: &World, team: TeamId, day: Date) -> [i64; Family::COUNT] 
     sums.map(|sum| sum / WEEKS as i64)
 }
 
-/// Skill of each member of the staff of a club, in the order of `Job::ALL`; 1 for an empty place.
+/// Skill of each member of the staff of a club, in the order of `Job::ALL`; 1 for an empty place, but
+/// that of the coach, whom the one of the academy stands in for.
 pub(crate) fn staff(w: &World, club: ClubId) -> [i64; Job::ALL.len()] {
     let mut skills = [1; Job::ALL.len()];
-    let mut missing = skills.len();
+    let (mut missing, mut coached) = (skills.len(), false);
     for c in w.contracts_of_team(w.senior_team(club)) {
         let c = &w.contracts[c.index()];
         let p = &w.persons[c.person.index()];
@@ -82,11 +83,17 @@ pub(crate) fn staff(w: &World, club: ClubId) -> [i64; Job::ALL.len()] {
             && w.meta.today <= c.end
         {
             skills[job as usize] = p.skill.into();
+            coached |= job == Job::HeadCoach;
             missing -= 1;
             if missing == 0 {
                 break; // they signed first: the players who came since are not read
             }
         }
+    }
+    let (coach, youth) = (Job::HeadCoach as usize, Job::YouthCoach as usize);
+    if missing > 0 && !coached {
+        let lacks = i64::from(w.rules.life.coaches.interim);
+        skills[coach] = (skills[youth] - lacks).max(1);
     }
     skills
 }

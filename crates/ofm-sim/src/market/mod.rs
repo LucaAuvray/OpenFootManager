@@ -14,8 +14,8 @@ use std::mem;
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{CalendarModel, NationProfile, Position};
 use ofm_world::{
-    ClubId, Contract, ContractId, ContractKind, Interest, NationId, PersonId, Talk, TalkEnd, World,
-    share,
+    ClubId, Contract, ContractId, ContractKind, Interest, Job, NationId, PersonId, Role, Talk,
+    TalkEnd, World, share,
 };
 
 use deal::{
@@ -30,11 +30,11 @@ pub(crate) use player::last_age;
 pub use player::value;
 pub(crate) use scouting::Scouting;
 pub(crate) use squad::MATCH_SQUAD;
-pub(crate) use squad::Squad as ClubSquad;
+pub(crate) use squad::{Squad as ClubSquad, Status};
 
 use crate::development::outlook;
 use crate::finance::month_end;
-use crate::{Due, Simulation, in_parallel};
+use crate::{Due, Simulation, in_parallel, life};
 
 /// Nations other than its own a club looks at each time.
 const ABROAD: usize = 4;
@@ -127,7 +127,8 @@ pub(crate) fn cut(sim: &mut Simulation, id: ContractId, on: Date) {
     }
 }
 
-/// The last day of a contract: a loan may end in a sale, the staff stay, the players are free.
+/// The last day of a contract: a loan may end in a sale, a coach is judged, the rest of the staff stay,
+/// the players are free.
 pub(crate) fn contract_ends(sim: &mut Simulation, id: ContractId) {
     let w = &sim.world;
     let c = &w.contracts[id.index()];
@@ -135,7 +136,11 @@ pub(crate) fn contract_ends(sim: &mut Simulation, id: ContractId) {
         return; // changed earlier today
     }
     if c.kind == ContractKind::Loan {
+        let person = c.person;
         end_of_loan(sim, id);
+        life::join(&mut sim.world, person);
+    } else if w.persons[c.person.index()].role == Role::Staff(Job::HeadCoach) {
+        life::contract_ends(sim, id);
     } else if w.persons[c.person.index()].is_staff() {
         sim.renew(id);
     }

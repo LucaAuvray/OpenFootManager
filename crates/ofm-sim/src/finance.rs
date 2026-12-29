@@ -3,8 +3,8 @@
 
 use ofm_core::Date;
 use ofm_world::{
-    ClubId, CompetitionKind, ContractKind, EditionId, FixtureId, Line, Reason, SeasonId, World,
-    share,
+    ClubId, CompetitionKind, ContractKind, EditionId, FixtureId, Line, NEUTRAL, Reason, SeasonId,
+    World, share,
 };
 
 use crate::matchday::is_neutral;
@@ -100,6 +100,11 @@ fn attendance(w: &World, fixture: FixtureId, league: EditionId) -> (i64, i64) {
     let forecast = w.forecast_of(league, home);
     let stadium = &w.stadiums[f.venue.index()];
     let crowd = share(forecast.crowd, appeal.clamp(600, 1_400));
+    let mood = i64::from(w.seat(home).fans) - i64::from(NEUTRAL);
+    let crowd = share(
+        crowd,
+        1_000 + mood * i64::from(w.rules.life.fans.crowd) / 50,
+    );
     (crowd.min(i64::from(stadium.capacity)), forecast.price)
 }
 

@@ -9,6 +9,7 @@ use ofm_sim::{
 };
 use ofm_world::{ClubId, ContractKind, Foot, NationId, PersonId, World};
 
+use crate::life::mind_lines;
 use crate::market::money;
 use crate::matches::{absence, hundredths, person_name, position_text};
 use crate::{find_labelled, name_of, season_label, team_name};
@@ -297,6 +298,8 @@ pub fn player_lines(w: &World, person: PersonId) -> Vec<String> {
             ailment.name, p.fit_from
         ));
     }
+
+    lines.extend(mind_lines(w, person));
 
     for family in Family::ALL {
         if family == Family::Goalkeeping && !keeper {

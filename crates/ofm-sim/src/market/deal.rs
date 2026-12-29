@@ -3,8 +3,8 @@
 
 use ofm_core::{Date, Rng, Stream};
 use ofm_world::{
-    ClauseKind, ClubId, Contract, ContractId, ContractKind, Interest, Line, Marks, NationId,
-    Payment, Penalty, PersonId, Talk, TalkEnd, TeamKind, World, share,
+    Cause, ClauseKind, ClubId, Contract, ContractId, ContractKind, Interest, Line, Marks, NationId,
+    Payment, Penalty, PersonId, Pledge, Talk, TalkEnd, TeamKind, World, share,
 };
 
 use super::player::{Offer, answer, approachable, clubs_since, last_age, seasons_offered, value};
@@ -13,6 +13,7 @@ use super::{Mode, contract_end, cut, season_start, sign};
 use crate::Simulation;
 use crate::finance::month_end;
 use crate::generation::LEAVES_ACADEMY;
+use crate::life::join;
 
 /// Youngest age of an international transfer, and of any transfer.
 const ADULT: i32 = 18;
@@ -94,6 +95,14 @@ fn spares(w: &World, seller: &Squad, person: PersonId, on: Date) -> bool {
     }
 }
 
+/// Whether a club has stopped holding a player back: he asked to go, or his coach promised it.
+pub(crate) fn lets_go(w: &World, person: PersonId) -> bool {
+    w.has_episode(person, Cause::WantsAway)
+        || w.promises_of(person)
+            .iter()
+            .any(|p| p.pledge == Pledge::Leave)
+}
+
 /// What the club `seller` asks for one of its players: `None` when it has no one to replace him.
 /// The flag tells a release clause.
 pub(crate) fn asking(
@@ -106,7 +115,9 @@ pub(crate) fn asking(
 ) -> (Option<i64>, bool) {
     let rules = &w.rules.market.seller;
     let status = seller.status(w, person);
+    let leaves = lets_go(w, person);
     let part = match status {
+        _ if leaves => rules.surplus,
         Some(Status::Key) => rules.key,
         Some(Status::Rotation) | None => rules.rotation,
         Some(Status::Surplus) => rules.surplus,
@@ -166,7 +177,7 @@ pub(crate) fn offered(w: &World, club: ClubId, on: Date) -> Vec<(NationId, Perso
     let seniors = (squad.members.iter())
         .filter(|m| !m.borrowed && (too_dear(m) || lasting(m.contract)))
         .filter(|m| match squad.status(w, m.person) {
-            _ if too_dear(m) => true,
+            _ if too_dear(m) || lets_go(w, m.person) => true,
             Some(Status::Surplus) => true,
             Some(Status::Rotation) => can_be_lent(w, m.contract, on),
             _ => false,
@@ -390,6 +401,17 @@ pub(crate) fn conclude(sim: &mut Simulation, d: &Deal) {
     let bought = d
         .from
         .filter(|c| sim.world.contracts[c.index()].end >= d.start);
+    if let Some(from) = bought {
+        let owner = sim.world.club_of(from);
+        let seller = Squad::new(&sim.world, owner, today);
+        let key = seller.status(&sim.world, d.person) == Some(Status::Key);
+        if key && d.kind == ContractKind::Permanent {
+            let by = sim.world.rules.life.fans.sale;
+            let fans = &mut sim.world.seats[owner.index()].fans;
+            *fans = fans.saturating_add_signed(by);
+        }
+    }
+    join(&mut sim.world, d.person);
     if let (Some(from), ContractKind::Permanent) = (bought, d.kind) {
         pay_fee(sim, d.club, from, d.person, d.fee);
         cut(sim, from, d.start.add_days(-1));

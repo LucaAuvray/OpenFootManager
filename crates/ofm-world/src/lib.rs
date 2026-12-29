@@ -4,6 +4,7 @@ mod continental;
 mod economy;
 pub mod generate;
 mod ids;
+mod life;
 mod matches;
 mod model;
 mod names;
@@ -17,6 +18,10 @@ pub use economy::{
 };
 pub use generate::{GenParams, WorldSize, generate};
 pub use ids::*;
+pub use life::{
+    Appointment, BoardMarks, Cause, Conference, Departure, Episode, Exit, Manager, NEUTRAL, Notice,
+    Pledge, Promise, QUESTIONS, Question, Seat,
+};
 pub use matches::{Ban, BanReason, Change, MatchSheet, PlayerSeason, SeasonDetail, TeamSheet};
 pub use model::*;
 pub use names::Names;

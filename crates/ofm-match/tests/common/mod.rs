@@ -38,6 +38,7 @@ pub fn player(rng: &mut Rng, position: Position, tenths: i32) -> PlayerInput {
         risk: 100,
         weak: None,
         orders: Tendencies::default(),
+        drive: 0,
     }
 }
 
@@ -73,6 +74,7 @@ pub fn team(rules: &RuleSet, rng: &mut Rng, formation: usize, tenths: i32) -> Te
             .map(|(p, level)| player(rng, p, level))
             .collect(),
         formation,
+        spirit: 0,
     }
 }
 

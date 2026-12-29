@@ -205,7 +205,7 @@ fn check_squads(w: &World) {
 fn check_careers(w: &World) {
     for p in (0..w.persons.len()).map(PersonId::from_index) {
         let contracts = w.contracts_of_person(p);
-        if contracts.len() < 3 {
+        if contracts.len() < 3 || w.persons[p.index()].is_staff() {
             continue;
         }
         for &last in contracts {

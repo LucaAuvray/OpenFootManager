@@ -326,7 +326,7 @@ columnar! {
     Person {
         first_name as Bytes, last_name as Bytes, birth as Bytes, nation, role, reputation as Bytes,
         skill, foot, height_cm, weight_kg, attrs, positions, potential, energy, played_on, load,
-        fit_from, ailment,
+        fit_from, ailment, mood, trust,
     }
     Contract { person as Step, team, start, end, weekly_wage, kind, fee }
     Fixture { edition, round, leg, date, home as Bytes, away as Bytes, venue, score, moved_from }

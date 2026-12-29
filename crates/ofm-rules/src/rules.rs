@@ -4,6 +4,7 @@
 use crate::continental::{Confederation, from_continental_texts};
 use crate::development::Development;
 use crate::economy::{Control, Finance, Market, Registration, TransferWindow, check_windows};
+use crate::life::{Life, Press};
 use crate::match_rules::MatchRules;
 use crate::tactics::Tactics;
 use crate::{DateRule, Interval};
@@ -324,6 +325,8 @@ pub struct RuleSet {
     pub market: Market,
     pub finance: Finance,
     pub development: Development,
+    pub life: Life,
+    pub press: Press,
     pub calendars: Vec<CalendarModel>,
     pub profiles: Vec<NationProfile>,
     /// Continental competitions; `None` when `data/continental/` is absent.
@@ -758,6 +761,8 @@ impl RuleSet {
             &read_file(dir, "market.toml")?,
             &read_file(dir, "finance.toml")?,
             &read_file(dir, "development.toml")?,
+            &read_file(dir, "dressing_room.toml")?,
+            &read_file(dir, "press.toml")?,
             &pairs(&calendars),
             &pairs(&nations),
         )?;
@@ -819,6 +824,8 @@ impl RuleSet {
         self.development
             .check()
             .map_err(in_file("development.toml"))?;
+        self.life.check().map_err(in_file("dressing_room.toml"))?;
+        self.press.check().map_err(in_file("press.toml"))?;
         ensure(!self.calendars.is_empty(), "", "aucun modèle de calendrier")
             .map_err(in_file("calendars/"))?;
         ensure(!self.profiles.is_empty(), "", "aucun profil de nation")
@@ -866,6 +873,8 @@ pub(crate) fn from_texts(
     market: &str,
     finance: &str,
     development: &str,
+    life: &str,
+    press: &str,
     calendars: &[(&str, &str)],
     nations: &[(&str, &str)],
 ) -> Result<RuleSet, RulesError> {
@@ -880,6 +889,8 @@ pub(crate) fn from_texts(
         market: parse("market.toml", market)?,
         finance: parse("finance.toml", finance)?,
         development: parse("development.toml", development)?,
+        life: parse("dressing_room.toml", life)?,
+        press: parse("press.toml", press)?,
         calendars: calendars
             .iter()
             .map(|(file, text)| parse(file, text))
@@ -992,6 +1003,8 @@ mod tests {
             &read("market.toml"),
             &read("finance.toml"),
             &read("development.toml"),
+            &read("dressing_room.toml"),
+            &read("press.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -1012,6 +1025,8 @@ mod tests {
             &read("market.toml"),
             &read("finance.toml"),
             &read("development.toml"),
+            &read("dressing_room.toml"),
+            &read("press.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -1036,6 +1051,8 @@ mod tests {
             &read("market.toml"),
             &read("finance.toml"),
             &read("development.toml"),
+            &read("dressing_room.toml"),
+            &read("press.toml"),
             &[("calendars/c.toml", &late)],
             &[("nations/x.toml", &read("nations/compact.toml"))],
         )
@@ -1077,6 +1094,8 @@ mod tests {
                 &read("market.toml"),
                 &read("finance.toml"),
                 &read("development.toml"),
+                &read("dressing_room.toml"),
+                &read("press.toml"),
                 &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
                 &[("nations/x.toml", &nation)],
             )
@@ -1097,6 +1116,8 @@ mod tests {
             &read("market.toml"),
             &read("finance.toml"),
             &read("development.toml"),
+            &read("dressing_room.toml"),
+            &read("press.toml"),
             &[("calendars/c.toml", &cal)],
             &[("nations/x.toml", &read("nations/compact.toml"))],
         )
@@ -1153,6 +1174,8 @@ mod tests {
                 &read("market.toml"),
                 &read("finance.toml"),
                 &read("development.toml"),
+                &read("dressing_room.toml"),
+                &read("press.toml"),
                 &[("calendars/c.toml", &cal)],
                 &[("nations/x.toml", &nation)],
             )
@@ -1167,6 +1190,8 @@ mod tests {
             &read("market.toml"),
             &read("finance.toml"),
             &read("development.toml"),
+            &read("dressing_room.toml"),
+            &read("press.toml"),
             &[("calendars/a.toml", &cal()), ("calendars/b.toml", &cal())],
             &[("nations/x.toml", &nation())],
         )
@@ -1191,6 +1216,8 @@ mod tests {
             &text("market.toml"),
             &text("finance.toml"),
             &text("development.toml"),
+            &text("dressing_room.toml"),
+            &text("press.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &text("nations/compact.toml"))],
         )
@@ -1268,6 +1295,61 @@ mod tests {
                 "families.physical.fragile",
             ),
             ("development.toml", "winger = 9", "winger = 90", "maturity"),
+            (
+                "dressing_room.toml",
+                "step = 150",
+                "step = 1_500",
+                "mood.step",
+            ),
+            (
+                "dressing_room.toml",
+                "[[8, 0], [20, -7], [40, -15]]",
+                "[[8, 0], [20, -7], [40, -150]]",
+                "mood.level",
+            ),
+            ("dressing_room.toml", "lost = 28", "lost = 45", "support"),
+            (
+                "dressing_room.toml",
+                "broken = -24",
+                "broken = 24",
+                "words.promise.broken",
+            ),
+            (
+                "dressing_room.toml",
+                "sack = 12",
+                "sack = 90",
+                "board.notice",
+            ),
+            (
+                "dressing_room.toml",
+                "stop = [62, 72]",
+                "stop = [45, 72]",
+                "coaches.stop",
+            ),
+            (
+                "press.toml",
+                "{ tone = \"own_up\", text = \"Les",
+                "{ tone = \"own\", text = \"Les",
+                "topics[0]",
+            ),
+            (
+                "press.toml",
+                "context = \"lost_group\"",
+                "context = \"notice\"",
+                "topics",
+            ),
+            (
+                "press.toml",
+                "\"Votre poste se joue-t-il sur les prochains matchs ?\"",
+                "\"Et {joueur} ?\"",
+                "topics[0]",
+            ),
+            (
+                "press.toml",
+                "contre {adversaire} :",
+                "contre {rival} :",
+                "topics[8]",
+            ),
             ("match.toml", "odds = [25,", "odds = [95,", "weather"),
             ("match.toml", "striker = [", "winger2 = [", ""),
             (

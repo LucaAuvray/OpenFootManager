@@ -1,0 +1,222 @@
+# Conférences de presse de l'entraîneur humain. Un ton a ses effets, en points sur 100 : sur la confiance de
+# l'effectif, sur celle du joueur cité, sur le crédit auprès de la direction, sur l'humeur des supporters.
+# {joueur}, {adversaire}, {club} et {score} sont remplacés dans les questions.
+
+[tones]
+calm = { squad = 0, player = 1, board = 1, fans = 0 }
+praise = { squad = 2, player = 4, board = 0, fans = 1 }
+shield = { squad = 2, player = 6, board = -1, fans = -1 }
+own_up = { squad = 3, player = 1, board = -2, fans = 1 }
+blame = { squad = -6, player = -12, board = 0, fans = 1 }
+demand = { squad = -2, player = -4, board = 1, fans = 2 }
+excuse = { squad = 0, player = 0, board = -2, fans = -3 }
+ambition = { squad = 1, player = 1, board = -2, fans = 3 }
+modest = { squad = 0, player = 0, board = 1, fans = -1 }
+open_door = { squad = -1, player = 2, board = 0, fans = -3 }
+silence = { squad = 0, player = -2, board = -1, fans = -2 }
+
+[[topics]]
+context = "notice"
+questions = [
+  "On dit que votre direction vous a fixé un ultimatum. Vous sentez-vous en sursis ?",
+  "Avez-vous encore le soutien de vos dirigeants ?",
+  "Votre poste se joue-t-il sur les prochains matchs ?",
+  "Comprenez-vous l'impatience de vos dirigeants ?",
+]
+replies = [
+  { tone = "own_up", text = "Les résultats sont ma responsabilité, et je vais les redresser." },
+  { tone = "calm", text = "Je travaille, le reste ne m'appartient pas." },
+  { tone = "blame", text = "Ce n'est pas moi qui suis sur le terrain." },
+  { tone = "excuse", text = "Avec de tels moyens, personne ne ferait mieux." },
+]
+
+[[topics]]
+context = "lost_group"
+questions = [
+  "Vos joueurs vous écoutent-ils encore ?",
+  "On parle d'une cassure entre le groupe et vous. Est-ce exact ?",
+  "Plusieurs cadres semblent vous avoir lâché. Que répondez-vous ?",
+  "Avez-vous perdu votre vestiaire ?",
+]
+replies = [
+  { tone = "own_up", text = "J'ai fait des erreurs avec ce groupe, à moi de les réparer." },
+  { tone = "calm", text = "Ce qui se dit au vestiaire y reste." },
+  { tone = "demand", text = "Ceux qui ne veulent pas suivre connaissent la porte." },
+  { tone = "blame", text = "Certains joueurs ne pensent qu'à eux." },
+]
+
+[[topics]]
+context = "unhappy"
+questions = [
+  "{joueur} semblait très contrarié cette semaine. Où en est-il ?",
+  "Quel avenir pour {joueur} au club ?",
+  "L'entourage de {joueur} fait savoir qu'il n'est pas heureux. Votre réaction ?",
+  "Avez-vous parlé avec {joueur} de sa situation ?",
+  "{joueur} fait-il toujours partie de vos plans ?",
+]
+replies = [
+  { tone = "shield", text = "C'est un joueur important, et je compte sur lui." },
+  { tone = "demand", text = "Qu'il me réponde sur le terrain." },
+  { tone = "open_door", text = "S'il veut partir, nous écouterons les offres." },
+  { tone = "blame", text = "Son attitude n'est pas digne de ce club." },
+  { tone = "silence", text = "Pas de commentaire." },
+]
+
+[[topics]]
+context = "rumour"
+questions = [
+  "On prête à {joueur} des envies d'ailleurs. Va-t-il rester ?",
+  "Un autre club s'est renseigné sur {joueur}. Est-il à vendre ?",
+  "Craignez-vous de perdre {joueur} au prochain mercato ?",
+  "{joueur} a-t-il un bon de sortie ?",
+]
+replies = [
+  { tone = "shield", text = "Il n'est pas à vendre." },
+  { tone = "calm", text = "Il est sous contrat, et il travaille bien." },
+  { tone = "open_door", text = "Tout joueur a son prix." },
+  { tone = "silence", text = "Je ne commente pas les rumeurs." },
+]
+
+[[topics]]
+context = "bad_run"
+questions = [
+  "L'équipe ne gagne plus. Comment l'expliquez-vous ?",
+  "Encore des points perdus. Jusqu'où cela peut-il aller ?",
+  "Êtes-vous inquiet de cette série ?",
+  "Qu'est-ce qui ne fonctionne plus dans cette équipe ?",
+  "Les supporters grondent. Que leur dites-vous ?",
+]
+replies = [
+  { tone = "own_up", text = "C'est à moi de trouver les solutions." },
+  { tone = "praise", text = "Le groupe travaille dur, les résultats vont venir." },
+  { tone = "demand", text = "J'attends une réaction, et vite." },
+  { tone = "blame", text = "Les joueurs ne font pas ce que je demande." },
+  { tone = "excuse", text = "Nous n'avons pas de chance avec l'arbitrage." },
+]
+
+[[topics]]
+context = "good_run"
+questions = [
+  "Jusqu'où cette équipe peut-elle aller ?",
+  "Quel est le secret de votre belle série ?",
+  "Faut-il revoir vos ambitions à la hausse ?",
+  "Personne n'attendait {club} à ce niveau. Et vous ?",
+]
+replies = [
+  { tone = "praise", text = "Tout le mérite revient aux joueurs." },
+  { tone = "ambition", text = "Nous n'avons peur de personne." },
+  { tone = "modest", text = "Restons calmes, la saison est longue." },
+  { tone = "demand", text = "Je veux encore plus." },
+]
+
+[[topics]]
+context = "injuries"
+questions = [
+  "L'infirmerie se remplit. Avez-vous assez de joueurs ?",
+  "Comment gérez-vous toutes ces absences ?",
+  "Faut-il revoir la charge de travail, avec autant de blessés ?",
+  "Les blessures vont-elles vous obliger à recruter ?",
+]
+replies = [
+  { tone = "praise", text = "Ceux qui jouent méritent leur place." },
+  { tone = "calm", text = "Cela fait partie du métier." },
+  { tone = "excuse", text = "Avec tous ces absents, impossible de faire mieux." },
+  { tone = "ambition", text = "J'attends des renforts." },
+]
+
+[[topics]]
+context = "arrival"
+questions = [
+  "Pourquoi avoir choisi {club} ?",
+  "Quel sera votre premier chantier ?",
+  "Qu'attendez-vous de ce groupe ?",
+  "Que promettez-vous aux supporters de {club} ?",
+]
+replies = [
+  { tone = "praise", text = "Il y a beaucoup de talent dans cet effectif." },
+  { tone = "modest", text = "Je suis d'abord là pour écouter et observer." },
+  { tone = "ambition", text = "Je suis venu pour gagner." },
+  { tone = "demand", text = "Tout le monde repart de zéro, sans passe-droit." },
+]
+
+[[topics]]
+context = "big_win"
+questions = [
+  "{score} contre {adversaire} : le match parfait ?",
+  "Votre équipe a tout réussi contre {adversaire}. Êtes-vous comblé ?",
+  "Une telle victoire change-t-elle votre saison ?",
+  "Avez-vous été surpris par la faiblesse de {adversaire} ?",
+]
+replies = [
+  { tone = "praise", text = "Les joueurs ont été remarquables." },
+  { tone = "modest", text = "Ce n'est que trois points." },
+  { tone = "demand", text = "Nous pouvions en marquer davantage." },
+  { tone = "ambition", text = "Voilà notre vrai niveau." },
+]
+
+[[topics]]
+context = "heavy_defeat"
+questions = [
+  "{score} contre {adversaire} : comment expliquer un tel naufrage ?",
+  "Avez-vous eu honte de votre équipe contre {adversaire} ?",
+  "Que dire aux supporters après cette défaite contre {adversaire} ?",
+  "Avez-vous senti vos joueurs lâcher ?",
+]
+replies = [
+  { tone = "own_up", text = "Je me suis trompé dans la préparation." },
+  { tone = "calm", text = "On analysera à froid, entre nous." },
+  { tone = "blame", text = "Certains n'ont pas le niveau." },
+  { tone = "demand", text = "Ils me doivent une réponse au prochain match." },
+]
+
+[[topics]]
+context = "win"
+questions = [
+  "Une victoire contre {adversaire} : que retenez-vous ?",
+  "Êtes-vous satisfait du contenu contre {adversaire} ?",
+  "Ces trois points étaient-ils mérités ?",
+  "Qui a fait la différence aujourd'hui ?",
+  "Ce succès vous rassure-t-il ?",
+  "Où l'équipe doit-elle encore progresser ?",
+]
+replies = [
+  { tone = "praise", text = "Je suis fier de l'équipe." },
+  { tone = "calm", text = "Un match sérieux, ni plus ni moins." },
+  { tone = "demand", text = "Le résultat est bon, pas la manière." },
+  { tone = "ambition", text = "Nous visons plus haut." },
+]
+
+[[topics]]
+context = "draw"
+questions = [
+  "Un point pris ou deux points perdus contre {adversaire} ?",
+  "Que manquait-il pour battre {adversaire} ?",
+  "Ce nul vous laisse-t-il des regrets ?",
+  "Avez-vous été trop prudents ?",
+  "Ce résultat reflète-t-il le match ?",
+  "Êtes-vous frustré ce soir ?",
+]
+replies = [
+  { tone = "calm", text = "C'est un résultat logique." },
+  { tone = "praise", text = "Les joueurs se sont bien battus." },
+  { tone = "demand", text = "Nous devions gagner ce match." },
+  { tone = "excuse", text = "L'arbitre nous a privés de la victoire." },
+]
+
+[[topics]]
+context = "defeat"
+questions = [
+  "Où le match contre {adversaire} vous a-t-il échappé ?",
+  "Cette défaite est-elle un coup d'arrêt ?",
+  "Regrettez-vous vos choix contre {adversaire} ?",
+  "Votre équipe a-t-elle manqué d'envie ?",
+  "Que faut-il corriger en priorité ?",
+  "Cette défaite est-elle injuste ?",
+]
+replies = [
+  { tone = "own_up", text = "J'assume cette défaite." },
+  { tone = "calm", text = "Il faut passer vite à la suite." },
+  { tone = "blame", text = "Trop de joueurs sont passés à côté." },
+  { tone = "excuse", text = "Le calendrier ne nous aide pas." },
+  { tone = "demand", text = "Ce n'est pas acceptable." },
+]

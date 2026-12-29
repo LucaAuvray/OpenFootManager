@@ -292,6 +292,7 @@ mod tests {
                     risk: 100,
                     weak: None,
                     orders: Tendencies::default(),
+                    drive: 0,
                 }
             })
             .collect();
@@ -300,6 +301,7 @@ mod tests {
             roles: [Tendencies::default(); ELEVEN],
             orders: Orders::default(),
             players,
+            spirit: 0,
         };
         MatchInput {
             seed: 1,

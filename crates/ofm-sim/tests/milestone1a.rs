@@ -17,7 +17,7 @@ use ofm_world::{
 // Windows. Si un changement voulu du générateur, de la simulation, du format ou des données (les
 // règles de `data/`, dont balance.toml, sont sauvegardées dans le monde) la modifie, la mettre à
 // jour dans le même commit, comme `DEMO_FINGERPRINT` (ofm-world/tests/milestone0.rs).
-const DEMO_SEASON_FINGERPRINT: u32 = 1788876943;
+const DEMO_SEASON_FINGERPRINT: u32 = 1908634913;
 
 fn rules() -> RuleSet {
     RuleSet::load_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"))
@@ -469,8 +469,10 @@ fn calibration_targets_hold() {
         "victoires à domicile"
     );
     assert!((220..=300).contains(&permille(draws)), "nuls");
+    // the target is 70 % in the long run (73 % of 160 championships on five seeds, milestone 5);
+    // 8 points either way is chance alone on the 32 of this test
     assert!(
-        top_four * 10 >= elites * 7,
+        top_four * 100 >= elites * 60,
         "champion parmi les quatre plus forts"
     );
     assert!(strongest < elites, "le plus fort toujours champion");

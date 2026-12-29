@@ -132,6 +132,10 @@ blessures, suspensions, bonheur au club, relations (entraîneur, coéquipiers, s
 L'état évolue par petites touches chaque jour et brutalement lors d'événements (match, réunion,
 transfert). Il influence les performances, la probabilité de blessure et les décisions de carrière.
 
+**Dans le jeu (jalon 5).** Deux nombres de 0 à 100 par joueur, le moral et la confiance dans son entraîneur, avancent
+vers une cible après chaque match de son équipe (et au bilan des quatre semaines quand elle ne joue pas). La cible est
+la somme de raisons recalculées à la demande : rien à sauvegarder pour l'expliquer (§12).
+
 ### 6.3 Progression et déclin
 
 La progression dépend de l'âge, du temps de jeu, de la qualité de l'entraînement, du niveau de
@@ -175,7 +179,10 @@ d'influence sur la simulation.
 
 **Dans le jeu (jalon 4).** Quatre métiers par club, avec une compétence de 1 à 20 : entraîneur principal
 (technique, mental), préparateur physique (physique, blessures), entraîneur des jeunes (centre de formation),
-médecin (blessures). Ils ne changent pas encore de club.
+médecin (blessures).
+
+**Dans le jeu (jalon 5).** Les entraîneurs principaux changent de club : renvoi, contrat non prolongé, départ vers
+un club plus grand, retraite, démissions des humains (§16, §18). Les autres métiers restent en place et sont remplacés à 65 ans.
 
 ---
 
@@ -227,7 +234,9 @@ réputation, rôle, délai).
 bornées (salaire, temps de jeu, niveau du club, attaches) et accepte si leur somme est positive ; sinon les
 quatre notes sont gardées comme raison. Le vendeur part de la valeur du joueur, de son importance, de la
 rivalité entre les clubs et de son besoin d'argent. Chaque issue reste visible un mois (`ofm transferts
---club`), et le club n'insiste pas pendant ce temps. *Reporté :* agents en tant que personnes, promesses.
+--club`), et le club n'insiste pas pendant ce temps. Depuis le jalon 5, une cinquième note compte le moral d'un
+joueur malheureux ; celui qui a demandé à partir ne prolonge pas, et son club le cède au prix d'un joueur en trop.
+*Reporté :* agents en tant que personnes, promesses faites à la signature.
 
 ### 8.3 Transferts
 
@@ -416,6 +425,27 @@ transfert), sanctions, mise à l'écart. Chaque promesse est un engagement daté
 Un joueur mécontent doit exprimer une **raison** (temps de jeu, salaire, ambitions, conflit,
 résultats) et une **attente** chiffrée, sinon le système est incompréhensible.
 
+**Dans le jeu (jalon 5).** Règles dans `data/dressing_room.toml`, code dans `ofm-sim/src/life/`.
+
+- **Moral** : temps de jeu (part des minutes attendue selon sa place et son âge, contre la part jouée), résultats,
+  salaire, niveau du club, entraîneur, événements récents. **Confiance** : compétence de l'entraîneur, résultats, temps
+  de jeu, avis des cadres, événements.
+- **Influence** : autorité, âge, ancienneté, place dans l'effectif. Les quatre premiers sont les cadres. Le **soutien** est la
+  moyenne des confiances pondérée par l'influence. Au-dessous de 28, **le vestiaire est perdu**.
+- **Sur le terrain** : le soutien et les années passées ensemble valent quelques centièmes de point d'aptitude par
+  équipe, le moral jusqu'à 3 % par joueur. Un vestiaire perdu coûte environ 0,3 point par match. Les deux sont
+  écrits dans la feuille de match, pour le rejeu.
+- **Paroles** : féliciter, critiquer, rassurer, promettre du temps de jeu ou un départ (une fois par quinzaine et par joueur) ;
+  réunion pour calmer, encourager ou exiger. Les chances dépendent de la confiance, de la compétence de
+  l'entraîneur, de la fierté du joueur et de ce qui est mérité.
+- **Promesse** : soixante-quinze jours, jugée sur les minutes que le joueur pouvait jouer ; blessé tout du long, elle s'éteint.
+  Rompue, elle coûte plus du double de ce qu'elle rapporte tenue.
+- **Mise à l'écart** : il ne joue plus ; ses compatriotes le prennent mal, et tout le groupe s'il est cadre.
+
+Aucune étude ne chiffre les joueurs mécontents ni les vestiaires perdus : la fréquence visée (environ 4 % de
+mécontents, environ un club sur cent dont le vestiaire est perdu à un moment donné) est une estimation. *Reporté :* liens stockés
+entre joueurs, conflits entre deux joueurs, mises à l'écart décidées par l'ordinateur.
+
 ---
 
 ## 13. Entraînement et développement
@@ -429,8 +459,8 @@ Un joueur surutilisé progresse moins et se blesse plus : c'est le cœur du dile
 **Dans le jeu (jalon 4).** Six semaines types (`data/development.toml`) : vacances, préparation, sans match, un
 match, deux, trois ou plus. L'ordinateur choisit d'après le calendrier de l'équipe ; rien à sauvegarder. Deux
 matchs par semaine pendant un mois empêchent l'énergie de revenir tout à fait : l'entraîneur fait tourner. Le
-choix d'un manager humain et l'entraînement individuel viennent avec l'interface (jalon 6), la cohésion avec le
-vestiaire (jalon 5).
+choix d'un manager humain et l'entraînement individuel viennent avec l'interface (jalon 6). La cohésion vient des
+mois passés ensemble (§12), pas d'un programme.
 
 ---
 
@@ -459,6 +489,12 @@ joueurs, relation avec le board, réputation du manager, réaction des supporter
 Le système doit rester **non répétitif** : banque de questions par contexte, avec variantes et
 mémoire des réponses récentes.
 
+**Dans le jeu (jalon 5).** Après chaque match d'un entraîneur humain, une à trois questions parmi treize situations
+(`data/press.toml`) : arrivée, ultimatum, vestiaire perdu, joueur malheureux ou sur le départ, série, blessés, score du match. Les
+seize dernières questions ne sont pas reposées. Chaque réponse a un ton, et chaque ton ses effets sur l'effectif, le
+joueur cité, la direction et les supporters. Sans réponse, la conférence expire au match suivant. *Reporté :*
+conférences des entraîneurs de l'ordinateur, interviews, déclarations spontanées.
+
 ---
 
 ## 16. Conseil d'administration et vision
@@ -469,6 +505,15 @@ Il évalue le manager par la confiance, mise à jour après chaque événement s
 
 Toute demande du manager (budget, infrastructures, recrutement) a un coût politique et une
 probabilité de refus motivée.
+
+**Dans le jeu (jalon 5).** L'objectif est la place que paie la masse salariale du club dans son championnat. La
+confiance part de 50 et ajoute six parts, toutes visibles (`ofm direction`) : résultats récents comparés à ce que
+valaient les deux onze, classement, vestiaire, supporters, finances, crédit. Sous un seuil propre à chaque club,
+l'entraîneur reçoit un **ultimatum** : tant de points en quatre matchs. Raté, il part. Un nouveau venu a quinze matchs de
+répit. Au dernier match national de la saison, la direction décide aussi de prolonger ou non, et peut se séparer d'un
+entraîneur qui n'a plus sa confiance. Demandes possibles : transferts, salaires, temps ; chacune coûte du crédit.
+Sur trois saisons, 62 % des clubs changent d'entraîneur en un an (65 % en réalité). *Reporté :* vision, infrastructures,
+objectifs autres que le classement, changement de propriétaire.
 
 ---
 
@@ -507,6 +552,12 @@ candidats et conclut au plus une affaire ; les réflexions se font en parallèle
 affaires s'appliquent une par une dans un ordre fixe. Le choix porte son score en quatre parts : besoin,
 valeur, finances, calendrier. Depuis le jalon 4, un club ne revend pas avant six mois un joueur venu d'ailleurs,
 renonce à celui qui sera absent plus d'un mois et cherche un remplaçant à celui qui l'est pour plus de deux.
+
+**Dans le jeu (jalon 5).** Un club sans entraîneur est confié à un adjoint pendant trois à vingt et un jours, puis
+choisit parmi une quarantaine de candidats selon cinq notes gardées comme raison : compétence, réputation, pays,
+disponibilité, entretien. Un entraîneur renvoyé ne reprend pas de club avant quatre mois, et jamais dans l'année celui
+qui l'a renvoyé. L'entraîneur de l'ordinateur reçoit le plus influent des mécontents, réunit l'équipe
+quand elle se divise et tient compte de ses promesses en composant son onze.
 
 ---
 

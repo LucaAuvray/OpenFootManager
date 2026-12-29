@@ -1,6 +1,7 @@
 //! `ofm`: headless command line for OpenFootManager.
 
 mod continental;
+mod life;
 mod market;
 mod matches;
 mod person;
@@ -30,6 +31,16 @@ const USAGE: &str = "usage :
   ofm effectif <fichier> --club <nom> [--nation <nom>]
   ofm transferts <fichier> [--club <nom>] [--nation <nom>]
   ofm finances <fichier> --club <nom> [--nation <nom>]
+  ofm diriger <fichier> --club <nom> [--nation <nom>] [--nom <prénom nom>]
+  ofm vestiaire <fichier> [--club <nom> [--nation <nom>]]
+  ofm direction <fichier> [--club <nom> [--nation <nom>]]
+  ofm parler <fichier> --joueur <nom>
+      --dire feliciter|critiquer|rassurer|promettre-du-temps|promettre-un-depart
+  ofm reunion <fichier> --ton calme|encourager|exiger
+  ofm ecarter|reintegrer <fichier> --joueur <nom>
+  ofm presse <fichier> [--question <n> --reponse <n>]
+  ofm demander <fichier> --objet transferts|salaires|temps
+  ofm demissionner <fichier>
   ofm palmares <fichier> [--nation <nom>]
   ofm coefficients <fichier> [--clubs]
   ofm qualification <fichier> --club <nom> [--nation <nom>]
@@ -129,6 +140,8 @@ enum Command {
     Info {
         path: PathBuf,
     },
+    /// What the human coach reads, says and asks.
+    Life(PathBuf, life::Order),
 }
 
 /// `--name value` pairs, in order.
@@ -354,7 +367,10 @@ fn parse(args: &[String]) -> Result<Command, String> {
             [] => Err("info : fichier manquant".into()),
             _ => Err("info : un seul fichier attendu".into()),
         },
-        other => Err(format!("commande inconnue : {other}")),
+        other => match life::parse(other, rest) {
+            Some(parsed) => parsed.map(|(path, order)| Command::Life(path, order)),
+            None => Err(format!("commande inconnue : {other}")),
+        },
     }
 }
 
@@ -412,6 +428,7 @@ fn main() -> ExitCode {
             qualification(&path, &club, nation.as_deref())
         }
         Command::Info { path } => info(&path),
+        Command::Life(path, order) => life::run(&path, &order),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

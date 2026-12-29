@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 4 terminé** (entraînement, blessures, progression). Prochain : jalon 5 (SPEC §22).
+**État : jalon 5 terminé** (vestiaire, presse, direction). Prochain : jalon 6 (SPEC §22).
 
 ## Documents de référence (source de vérité)
 
@@ -60,13 +60,16 @@ crates/
   ofm-world/   entités et identifiants, index dérivés, relations datées, générateur, sauvegarde ;
                `matches.rs` : feuilles des matchs récents, saison des joueurs, suspensions ;
                `economy.rs` : comptes des clubs, clauses, échéances, sanctions, discussions, budgets ;
+               `life.rs` : sièges d'entraîneur, événements, promesses, départs, humains ;
                `columns.rs` : tables sauvegardées par colonnes
   ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, joueur, effectif,
-               transferts, finances, palmares, coefficients, qualification, info
+               transferts, finances, palmares, coefficients, qualification, info ; `life.rs` : diriger, vestiaire,
+               direction, parler, reunion, ecarter, reintegrer, presse, demander, demissionner
   ofm-rules/   règles en TOML (calendriers, formats, classement, match, tactiques, confédération),
                algorithmes purs (places continentales, phase de ligue, tableau final, coefficients) ;
                `economy.rs` : règles du marché, des finances, des effectifs et du contrôle ;
-               `development.rs` : progression, entraînement, fatigue et risque de blessure
+               `development.rs` : progression, entraînement, fatigue et risque de blessure ;
+               `life.rs` : moral, confiance, paroles, direction, supporters, entraîneurs, presse
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
                simulé par agenda dérivé, coupe,
                supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
@@ -79,7 +82,9 @@ crates/
                du vendeur et du joueur, prêts, prolongations ; `generation.rs` : jeunes, retraites ;
                `development.rs` : bilan des joueurs toutes les quatre semaines et ses raisons, potentiel
                estimé ; `training.rs` : semaine de chaque équipe, staff ; `medical.rs` : fatigue
-               accumulée, risque, blessures à l'entraînement
+               accumulée, risque, blessures à l'entraînement ; `life/` : ce que chaque match change au vestiaire et à la
+               direction, entretiens et promesses, renvois et marché des entraîneurs, conférences,
+               intentions d'un humain (`Simulation::submit`)
   ofm-match/   moteur de match headless (dépend de core et de rules seulement) : `Engine::play`
                prend un `MatchInput`, rend une trace ; `Report` en tire score, statistiques,
                notes, buts et causes du résultat
@@ -90,7 +95,8 @@ data/          règles livrées, lues par `ofm nouveau` puis copiées dans la pa
                dates), balance.toml (contrats et niveau des nations, calibrés par
                calibration_targets_hold et nation_levels_are_calibrated), market.toml et finance.toml (valeur, salaires,
                négociation, recettes et dépenses, vérifiés par milestone3), development.toml (progression,
-               entraînement, fatigue, vérifiés par milestone4), match.toml (réglages du moteur, liste des
+               entraînement, fatigue, vérifiés par milestone4), dressing_room.toml et press.toml (vestiaire, direction,
+               entraîneurs ; questions et réponses, vérifiés par milestone5), match.toml (réglages du moteur, liste des
                blessures, calibrés par ofm-match/tests/ et les deux tests précédents), tactics.toml
                (formations et rôles)
 ```
@@ -179,6 +185,15 @@ cargo run --release -p ofm-cli -- joueur monde.ofm --nom <nom> [--club <nom>] [-
 cargo run --release -p ofm-cli -- effectif monde.ofm --club <nom> [--nation <nom>]  # niveau, tendance, valeur, salaire, blessés
 cargo run --release -p ofm-cli -- transferts monde.ofm [--club <nom>] [--nation <nom>]  # sans club : les plus chers
 cargo run --release -p ofm-cli -- finances monde.ofm --club <nom> [--nation <nom>]
+cargo run --release -p ofm-cli -- diriger monde.ofm --club <nom> [--nation <nom>] [--nom "<prénom nom>"]  # prendre un club
+cargo run --release -p ofm-cli -- vestiaire monde.ofm [--club <nom> [--nation <nom>]]  # moral, confiance et raisons
+cargo run --release -p ofm-cli -- direction monde.ofm [--club <nom> [--nation <nom>]]  # confiance, objectif, ultimatum, départs
+cargo run --release -p ofm-cli -- parler monde.ofm --joueur <nom> --dire feliciter|critiquer|rassurer|promettre-du-temps|promettre-un-depart
+cargo run --release -p ofm-cli -- reunion monde.ofm --ton calme|encourager|exiger
+cargo run --release -p ofm-cli -- ecarter monde.ofm --joueur <nom>     # reintegrer : l'inverse
+cargo run --release -p ofm-cli -- presse monde.ofm [--question <n> --reponse <n>]
+cargo run --release -p ofm-cli -- demander monde.ofm --objet transferts|salaires|temps
+cargo run --release -p ofm-cli -- demissionner monde.ofm
 cargo run --release -p ofm-cli -- palmares monde.ofm [--nation <nom>]
 cargo run --release -p ofm-cli -- coefficients monde.ofm [--clubs]
 cargo run --release -p ofm-cli -- qualification monde.ofm --club <nom> [--nation <nom>]

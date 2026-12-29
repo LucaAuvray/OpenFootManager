@@ -29,6 +29,8 @@ pub struct Character {
     pub frail: i64,
     /// Which way, and how far, clubs misjudge what he may become: from -1 000 to 1 000.
     pub misjudged: i64,
+    /// How badly he takes to be told off, from -100 to 100.
+    pub pride: i32,
 }
 
 /// Derived from the seed of the game: nothing to save.
@@ -41,6 +43,7 @@ pub fn character(w: &World, person: PersonId) -> Character {
         earnest: 1_000 + i64::from(around(rules.earnest.into())),
         frail: 1_000 + i64::from(around(rules.frail.into())),
         misjudged: around(1_000).into(),
+        pride: around(100),
     }
 }
 

@@ -5,11 +5,12 @@ use ofm_core::Date;
 use ofm_match::aptitude;
 use ofm_rules::{ELEVEN, Formation, MAX_SQUAD, MatchRules, Orders, Position, RuleSet};
 use ofm_world::{
-    CompetitionKind, FixtureId, NationId, Person, PersonId, Role, TeamId, TeamKind, TeamSheet,
-    World,
+    Cause, CompetitionKind, FixtureId, NationId, Person, PersonId, Pledge, Promise, Role, TeamId,
+    TeamKind, TeamSheet, World,
 };
 
 use crate::knockout::competition;
+use crate::life::{Group, drive};
 use crate::medical::{care, comes_back, load_at, risk, weak_spot};
 
 /// Days after which a player is as fresh as he can be.
@@ -58,7 +59,12 @@ impl Candidate {
         let rules = &world.rules.matches;
         let p = &world.persons[person.index()];
         let energy = energy_at(p, on, &world.rules);
-        let fresh = 1.0 - rules.coach.rest * f32::from(1_000 - energy) / 1_000.0;
+        let mut fresh = 1.0 - rules.coach.rest * f32::from(1_000 - energy) / 1_000.0;
+        // a coach keeps his word when he can
+        let promised = |p: &Promise| matches!(p.pledge, Pledge::PlayingTime { .. });
+        if world.promises_of(person).iter().any(promised) {
+            fresh *= 1.0 + f32::from(world.rules.life.words.promise.kept_by) / 1_000.0;
+        }
         let mut worth = Position::ALL.map(|at| aptitude(&p.attrs, &p.positions, at, rules));
         for w in &mut worth {
             *w *= fresh;
@@ -119,6 +125,8 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
                 (world.bans_of(p).iter()).any(|b| same_discipline(world, b.fixture, fixture));
             if banned {
                 suspended.push(p);
+            } else if world.has_episode(p, Cause::SetAside) {
+                // his coach does not want to see him
             } else if person.fit_from <= on {
                 out.push(Candidate::new(world, p, on));
             }
@@ -179,13 +187,17 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
         energy: [0; MAX_SQUAD],
         risk: [0; MAX_SQUAD],
         weak: [0; MAX_SQUAD],
+        spirit: 0,
+        drive: [0; MAX_SQUAD],
     };
     let care = care(world, club);
+    sheet.spirit = Group::new(world, club, on).spirit(world);
     for (place, &c) in order.iter().enumerate() {
         sheet.players[place] = squad[c].person;
         sheet.energy[place] = squad[c].energy;
         sheet.risk[place] = risk(world, squad[c].person, on, care);
         sheet.weak[place] = weak_spot(&world.persons[squad[c].person.index()], on, &world.rules);
+        sheet.drive[place] = drive(world, squad[c].person);
     }
     Pick {
         sheet,

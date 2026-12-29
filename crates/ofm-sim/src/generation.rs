@@ -252,10 +252,11 @@ mod tests {
                 "un retraité sous contrat"
             );
         }
-        // a few boys a club come in, and no one else is created
-        let boys = w.persons.len() - first;
-        assert!((24..10 * 24).contains(&boys), "{boys}");
-        assert!((first..w.persons.len()).all(|i| age(PersonId::from_index(i)) <= 16));
+        // a few boys a club come in, and no other player is created
+        let new = (first..w.persons.len()).map(PersonId::from_index);
+        let boys: Vec<PersonId> = new.filter(|p| w.persons[p.index()].is_player()).collect();
+        assert!((24..10 * 24).contains(&boys.len()), "{}", boys.len());
+        assert!(boys.into_iter().all(|p| age(p) <= 16));
         assert_eq!(w.validate(), Ok(()));
     }
 

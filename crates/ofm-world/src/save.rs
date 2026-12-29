@@ -16,7 +16,7 @@ use crate::names::Names;
 use crate::world::{IntegrityError, World};
 
 pub const MAGIC: [u8; 8] = *b"OFMSAVE\0";
-pub const FORMAT_VERSION: u32 = 8;
+pub const FORMAT_VERSION: u32 = 9;
 /// Largest uncompressed section accepted on load: a forged size never triggers a huge allocation.
 pub const MAX_SECTION_BYTES: usize = 1 << 30;
 /// Largest uncompressed `RULE` or `CEDT` section: they hold `Vec` and `String` inside their rows,
@@ -34,11 +34,11 @@ const COMPRESSION: i32 = 3;
 
 const HEADER_BYTES: usize = 16;
 const SECTION_HEADER_BYTES: usize = 12;
-const TAGS: [[u8; 4]; 29] = [
+const TAGS: [[u8; 4]; 34] = [
     *b"META", *b"NAME", *b"NATN", *b"CITY", *b"STAD", *b"CLUB", *b"TEAM", *b"COMP", *b"PERS",
     *b"CONT", *b"RULE", *b"SEAS", *b"EDIT", *b"ENTR", *b"FIXT", *b"OUTC", *b"QUAL", *b"CEDT",
     *b"NCOE", *b"CCOE", *b"SHEE", *b"PSEA", *b"BANS", *b"CLAU", *b"PAYM", *b"ACCT", *b"SANC",
-    *b"TALK", *b"CHNG",
+    *b"TALK", *b"CHNG", *b"SEAT", *b"EPIS", *b"PROM", *b"DEPA", *b"MNGR",
 ];
 
 #[derive(Debug)]
@@ -158,6 +158,11 @@ pub(crate) fn encode_sections(world: &World) -> Vec<([u8; 4], Vec<u8>)> {
         encode(&world.sanctions),
         encode(&world.talks),
         encode_columns(&world.changes),
+        encode(&world.seats),
+        encode(&world.episodes),
+        encode(&world.promises),
+        encode(&world.departures),
+        encode(&world.managers),
     ];
     TAGS.into_iter().zip(stored).collect()
 }
@@ -322,7 +327,12 @@ pub fn from_bytes(bytes: &[u8]) -> Result<World, SaveError> {
             25 => w.accounts = decode_columns(section, stored, b)?,
             26 => w.sanctions = decode_table(section, stored, 0, b)?,
             27 => w.talks = decode_table(section, stored, 0, b)?,
-            _ => w.changes = decode_columns(section, stored, b)?,
+            28 => w.changes = decode_columns(section, stored, b)?,
+            29 => w.seats = decode_table(section, stored, 0, b)?,
+            30 => w.episodes = decode_table(section, stored, 0, b)?,
+            31 => w.promises = decode_table(section, stored, 0, b)?,
+            32 => w.departures = decode_table(section, stored, 0, b)?,
+            _ => w.managers = decode_table(section, stored, 0, b)?,
         }
     }
     if let Some(k) = seen.iter().position(|s| !s) {

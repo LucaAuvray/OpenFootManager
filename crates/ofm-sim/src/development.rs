@@ -2,7 +2,7 @@
 
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{Attr, Family, Position, WeekKind};
-use ofm_world::{Change, ClubId, Fixture, Job, Person, PersonId, TeamId, TeamKind, World};
+use ofm_world::{Change, ClubId, Job, Person, PersonId, TeamId, TeamKind, World};
 
 use crate::medical::{Character, character, load_at};
 use crate::training::{OLD_DAYS, gains, staff, week_of};
@@ -62,23 +62,35 @@ impl Setting {
             .filter(|p| p.is_player())
             .map(|p| p.ability().into())
             .collect();
-        // the national season and the continental one may close at different times
-        let played = |f: &&Fixture| {
-            let season = w.editions[f.edition.index()].season;
-            f.score.is_some() && !w.seasons[season.index()].closed
-        };
-        let recent = (w.fixtures_of_team(team).iter().rev())
-            .map(|f| &w.fixtures[f.index()])
-            .take_while(|f| on.days() - f.date.days() < OLD_DAYS);
         Setting {
             // boys train at the rhythm of their club
             training: gains(w, senior, on),
             staff: Family::ALL.map(by_family),
             level: squad.iter().sum::<i64>() / squad.len().max(1) as i64,
-            matches: recent.filter(played).count() as i64,
+            matches: season_so_far(w, team, on).0,
             academy,
         }
     }
+}
+
+/// Matches a team has played this season, and what they would weigh today, in hundredths of a match, on
+/// a player who had played them all.
+pub(crate) fn season_so_far(w: &World, team: TeamId, on: Date) -> (i64, i64) {
+    let load = &w.rules.development.load;
+    let (mut matches, mut full) = (0, 0);
+    let recent = (w.fixtures_of_team(team).iter().rev())
+        .map(|f| &w.fixtures[f.index()])
+        .take_while(|f| on.days() - f.date.days() < OLD_DAYS);
+    for f in recent.filter(|f| f.score.is_some()) {
+        // the national season and the continental one may close at different times
+        let season = w.editions[f.edition.index()].season;
+        matches += i64::from(!w.seasons[season.index()].closed);
+        let ago = on.days() - f.date.days();
+        if ago <= FORGOTTEN {
+            full += i64::from(load.after(100, ago));
+        }
+    }
+    (matches, full)
 }
 
 /// Why a player goes up or down: what he had left to gain, what multiplies it, in thousandths,
@@ -131,7 +143,7 @@ fn body_age(w: &World, p: &Person, who: &Character, on: Date) -> i64 {
 
 /// Share of the minutes a player played this season, in per cent, when his team has played
 /// `matches`; until it has played enough, that of the season before counts too.
-fn playing_share(w: &World, person: PersonId, on: Date, matches: i64) -> i64 {
+pub(crate) fn playing_share(w: &World, person: PersonId, on: Date, matches: i64) -> i64 {
     let (mut now, mut before, mut known) = (0, 0, false);
     for id in w.player_seasons_of(person).iter() {
         let row = &w.player_seasons[id.index()];
@@ -394,7 +406,7 @@ mod tests {
     use crate::test_support::{demo, rules};
     use crate::{new_game, replay};
     use ofm_core::Weekday;
-    use ofm_world::{FixtureId, GenParams, WorldSize};
+    use ofm_world::{Fixture, FixtureId, GenParams, WorldSize};
 
     fn d(y: i32, m: u8, day: u8) -> Date {
         Date::from_ymd(y, m, day).unwrap()
