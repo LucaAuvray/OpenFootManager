@@ -101,7 +101,7 @@ regroupement se font sur les identifiants et les index, jamais sur les chaînes.
   la saison et du championnat, trêve, jours du week-end sur lesquels se répartit une journée,
   soir de semaine, journées de fête, dates de coupe, de supercoupe, de match d'appui et de
   barrages), sous contraintes (repos minimum de 3 jours entre deux matchs d'une équipe, périodes
-  bloquées), jamais écrit à la main. Un modèle impossible à tenir est refusé à la création de la
+  bloquées), jamais écrit à la main. Une saison commence le lendemain de la précédente. Un modèle impossible à tenir est refusé à la création de la
   partie, pas en cours de saison.
 
 ---
@@ -188,7 +188,10 @@ doit être distinct du salaire affiché.
 joueur est engagé par trois clubs au plus dans une saison. Un transfert finit l'ancien contrat la veille et
 en ouvre un autre ; un prêt est un second contrat, qui court pendant celui du club propriétaire et dont le
 salaire est la part payée par l'emprunteur. À la fin de son contrat, un joueur est libre ; le staff est
-prolongé d'office. Clauses : libération, pourcentage à la revente, option et obligation d'achat. *Reporté :*
+prolongé d'office. Clauses : libération, pourcentage à la revente, option et obligation d'achat. L'argent d'une
+obligation, agents compris, est mis de côté à la signature du prêt, au prix convenu ; pour un jeune qui peut
+encore mûrir, dont personne ne connaît la valeur à venir, le prêt n'a qu'une option. Un club ne propose jamais à
+un joueur plus d'un cinquième de sa masse salariale (`top_wage`) : le reste de l'effectif partirait. *Reporté :*
 primes individuelles, rôle promis, marché du staff, numéros de maillot.
 
 ### 8.2 Négociation
@@ -217,7 +220,9 @@ d'effectif, situation financière, calendrier. Un club en difficulté financièr
 
 **Dans le jeu (jalon 3).** Fenêtres datées par calendrier de nation, 12 et 8 semaines au plus, 16 en tout. Hors
 fenêtre, seul un joueur sans contrat s'engage tout de suite ; un joueur à moins de six mois de la fin de son
-contrat peut signer pour la saison suivante. Prêts d'un an au plus, de plus de 21 ans : six donnés, six reçus,
+contrat peut signer pour la saison suivante. Un club qui n'a pas de quoi remplir une feuille de match (18 joueurs,
+dont un gardien) engage aussitôt des joueurs sans contrat, sauf pendant le premier mois de la saison, où il
+recompose son effectif. Prêts d'un an au plus, de plus de 21 ans : six donnés, six reçus,
 trois entre deux clubs. 5 % d'une indemnité vont aux clubs qui ont formé le joueur entre 12 et 23 ans.
 *Reporté :* bonus conditionnels, échange de joueurs, indemnité de formation.
 
@@ -256,7 +261,7 @@ avertissement, amende, restriction de recrutement, retrait de points, exclusion.
 **Dans le jeu (jalon 3).** Deux contrôles à la clôture de la saison (`control`) : pertes cumulées sur trois
 saisons pour toute nation, coût de l'effectif sur les revenus pour les clubs engagés en coupe continentale.
 Une récidive dans les quatre saisons passe au degré suivant ; l'interdiction de recruter dure jusqu'à la fin de
-la première fenêtre. *Reporté :* plafond d'investissement, exclusion.
+la première fenêtre, et n'empêche pas d'engager des joueurs sans contrat jusqu'à 18. *Reporté :* plafond d'investissement, exclusion.
 
 ### 9.4 Lisibilité
 

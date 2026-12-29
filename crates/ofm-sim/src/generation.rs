@@ -18,7 +18,7 @@ use crate::market::{
 use crate::plan::leagues;
 
 /// Age at which a player leaves the academy.
-const LEAVES_ACADEMY: i32 = 19;
+pub(crate) const LEAVES_ACADEMY: i32 = 19;
 /// Ages of those who join it, and the seasons they sign for.
 const NEWCOMERS: (i32, i32) = (15, 16);
 const FIRST_CONTRACT: i32 = 3;
@@ -200,10 +200,11 @@ pub(crate) fn grow(sim: &mut Simulation) {
         grow_up(&mut w.persons[id.index()], &mut rng);
         worth.push((before, value(w, id, w.meta.today)));
     }
-    // the prices agreed for a boy would give the grown player away
+    // the prices agreed for a boy would give the grown player away; one that has to be paid is
+    // never agreed for a boy, and stays as it is
     for c in &mut w.clauses {
         let person = w.contracts[c.contract.index()].person;
-        let (Ok(i), ClauseKind::Release(a) | ClauseKind::Option(a) | ClauseKind::Obligation(a)) =
+        let (Ok(i), ClauseKind::Release(a) | ClauseKind::Option(a)) =
             (grown.binary_search(&person), &mut c.kind)
         else {
             continue;
@@ -312,11 +313,14 @@ mod tests {
         let contract = w.owner_contract(boys[1], w.meta.today).unwrap();
         let worth = value(&w, boys[1], w.meta.today);
         w.add_clause(contract, ClauseKind::Release(3 * worth as u32));
+        w.add_clause(contract, ClauseKind::Obligation(1_000));
         let mut sim = Simulation::new(w);
         grow(&mut sim);
         let grown = value(&sim.world, boys[1], sim.world.meta.today);
         let clause = sim.world.clauses_of(contract)[0].kind;
         assert!(grown > 2 * worth);
+        let bound = sim.world.clauses_of(contract)[1].kind;
+        assert_eq!(bound, ClauseKind::Obligation(1_000), "un prix convenu");
         assert_eq!(clause, ClauseKind::Release(3 * grown as u32));
         let gain = |i: usize| {
             let at = boys[i].index();

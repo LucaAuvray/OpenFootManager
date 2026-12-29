@@ -354,6 +354,7 @@ mod tests {
         assert_eq!(w.edition_of(CompetitionId(0), s), Some(e));
         assert_eq!(w.competitions_of(NationId(0)), &[CompetitionId(0)]);
         assert_eq!(w.teams_in_edition(e).collect::<Vec<_>>(), [TeamId(0)]);
+        w.open_accounts(s);
         let before = w.clone();
         w.rebuild_indexes();
         assert_eq!(w, before);

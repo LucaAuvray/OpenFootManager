@@ -1,5 +1,6 @@
 //! Exit criterion of milestone 3 (SPEC §22): a whole market runs without inconsistency. Three
-//! seeds of the standard world over three seasons, looked at every day.
+//! seeds of the standard world over three seasons, one of them over six: the first clubs are banned
+//! from signing after the third. Signings are looked at every day, the rest every month.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,10 +11,11 @@ use ofm_rules::{Position, RuleSet};
 use ofm_sim::{Simulation, new_game, transfer_window};
 use ofm_world::{
     ClubId, CompetitionKind, Contract, ContractId, ContractKind, GenParams, Line, NationId,
-    PersonId, TalkEnd, TeamKind, World, WorldSize,
+    Penalty, PersonId, Sanction, TalkEnd, TeamKind, World, WorldSize,
 };
 
-const SEASONS: i32 = 3;
+/// Seeds, and seasons played with each.
+const RUNS: [(u64, i32); 3] = [(1, 3), (2, 6), (3, 3)];
 
 fn rules() -> RuleSet {
     let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data");
@@ -44,6 +46,8 @@ struct Tally {
     /// Bought at the end of a loan.
     kept: usize,
     refused: usize,
+    /// Signed by a club that may only take players without a club.
+    banned: usize,
 }
 
 /// Every contract written on `on`, seen the day after.
@@ -73,10 +77,20 @@ fn check_signings(w: &World, on: Date, from: usize, tally: &mut Tally) {
         // borrowed until today, and now bought
         let borrowed = (others().any(|o| o.kind == ContractKind::Loan && o.end == on)) && own;
         let window = transfer_window(w, nation, on).is_some();
+        // the sanctions of today come before the market
+        let banned = (w.sanctions.iter()).any(|s| {
+            s.club == team.club && matches!(s.penalty, Penalty::Embargo(until) if on <= until)
+        });
+        if banned && !own {
+            assert!(!owned && c.fee == 0, "club interdit : {}", what());
+            tally.banned += 1;
+        }
         if c.start > on.add_days(1) {
             assert!(c.start.days() - on.days() <= 185, "trop tôt : {}", what());
             let last = others().filter(|o| o.end >= on).map(|o| o.end).max();
-            assert_eq!(last, Some(c.start.add_days(-1)), "{}", what());
+            // or his club had to break his contract today, to respect the lists
+            let ends = [Some(c.start.add_days(-1)), window.then_some(on)];
+            assert!(ends.contains(&last), "{last:?} : {}", what());
             assert_eq!(c.fee, 0);
             tally.ahead += 1;
         } else if borrowed {
@@ -163,8 +177,8 @@ fn check_money(w: &World) {
     }
 }
 
-/// Enough players everywhere, no one retired among them: a bench as well, but for the weeks
-/// around the first window of a season, when clubs replace those who have just left.
+/// Enough players everywhere, no one retired among them: an eleven, a bench and a keeper, but for
+/// the first day of a season, when many have just left: an eleven is enough to start again from.
 fn check_squads(w: &World) {
     let today = w.meta.today;
     for club in clubs(w) {
@@ -173,11 +187,9 @@ fn check_squads(w: &World) {
             .collect();
         let keeper = |p: &&PersonId| w.persons[p.index()].best_position() == Position::Goalkeeper;
         let season = w.season_at(nation_of(w, club), today).expect("a season");
-        let begun = today.days() - w.seasons[season.index()].start.days();
-        let settled = begun > 92;
-        let least = if settled { 18 } else { 14 };
+        let settled = today.days() - w.seasons[season.index()].start.days() >= 31;
         assert!(
-            squad.len() >= least,
+            squad.len() >= if settled { 18 } else { 11 },
             "{club:?} {today} : {} joueurs",
             squad.len()
         );
@@ -205,12 +217,12 @@ fn check_careers(w: &World, first: Date) {
     }
 }
 
-fn run(seed: u64) -> (Simulation, Tally) {
+fn run(seed: u64, seasons: i32) -> (Simulation, Tally) {
     let mut sim = new_game(&GenParams::preset(WorldSize::Standard), rules(), seed).unwrap();
     let start = sim.world().meta.today;
     let mut tally = Tally::default();
     let mut open: Vec<bool> = vec![false; sim.world().nations.len()];
-    while sim.world().meta.today < start.add_days(365 * SEASONS) {
+    while sim.world().meta.today < start.add_days(365 * seasons) {
         let on = sim.world().meta.today;
         let known = sim.world().contracts.len();
         sim.advance_day();
@@ -248,32 +260,41 @@ fn median(mut values: Vec<i64>) -> i64 {
 
 #[test]
 fn a_whole_market_runs_without_inconsistency() {
-    let runs: Vec<_> = [1, 2, 3]
-        .map(|seed| thread::spawn(move || run(seed)))
-        .into();
-    for (seed, handle) in runs.into_iter().enumerate() {
+    let runs = RUNS.map(|(seed, seasons)| {
+        let handle = thread::spawn(move || run(seed, seasons));
+        (seed, seasons, handle)
+    });
+    for (seed, seasons, handle) in runs {
         let (sim, t) = handle.join().expect("no inconsistency");
         let w = sim.world();
-        let years = f64::from(SEASONS) * w.clubs.len() as f64;
+        let years = f64::from(seasons) * w.clubs.len() as f64;
         let per_club = |n: usize| n as f64 / years;
         let part = |n: usize| 100 * n / t.arrivals;
         println!(
             "graine {} : {:.1} arrivées par club et par an, dont {} % payantes, {} % prêtées, \
-             {} % libres, {} % signées d'avance, {} % après un prêt ; {:.0} refus par club",
-            seed + 1,
+             {} % libres, {} % signées d'avance, {} % après un prêt ; {:.0} refus par club ; {} joueurs libres pour \
+             des clubs interdits",
+            seed,
             per_club(t.arrivals),
             part(t.paid),
             part(t.loans),
             part(t.free),
             part(t.ahead),
             part(t.kept),
-            per_club(t.refused)
+            per_club(t.refused),
+            t.banned
         );
         assert!((3.0..=9.0).contains(&per_club(t.arrivals)));
         assert!((10..=45).contains(&part(t.paid)));
         assert!((5..=30).contains(&part(t.loans)));
         assert!((20..=70).contains(&part(t.free)));
         assert!(t.ahead > 0 && t.kept > 0);
+        let bans = |s: &&Sanction| matches!(s.penalty, Penalty::Embargo(_));
+        let bans = w.sanctions.iter().filter(bans).count();
+        assert!(seasons == 3 || bans > 0, "aucune interdiction à observer");
+        let bans = |s: &&Sanction| matches!(s.penalty, Penalty::Embargo(_));
+        let bans = w.sanctions.iter().filter(bans).count();
+        assert!(seasons == 3 || bans > 0, "aucune interdiction à observer");
 
         // money, over the seasons that are closed
         let mut wages: [Vec<i64>; 2] = Default::default();

@@ -12,6 +12,7 @@ use super::squad::{Member, Need, Squad, Status, academy};
 use super::{Mode, contract_end, cut, season_start, sign};
 use crate::Simulation;
 use crate::finance::month_end;
+use crate::generation::LEAVES_ACADEMY;
 
 /// Youngest age of an international transfer, and of any transfer.
 const ADULT: i32 = 18;
@@ -58,12 +59,26 @@ pub(crate) fn agents(w: &World, fee: i64, wage: i64) -> i64 {
     share(base, w.rules.market.agents)
 }
 
+/// What a club keeps for a player it has to buy: his price, and the agents.
+fn set_aside(w: &World, price: u32) -> i64 {
+    i64::from(price) + agents(w, price.into(), 0)
+}
+
 /// The release clause of a contract, if it has one.
 fn release(w: &World, contract: ContractId) -> Option<i64> {
     (w.clauses_of(contract).iter()).find_map(|c| match c.kind {
         ClauseKind::Release(amount) => Some(i64::from(amount)),
         _ => None,
     })
+}
+
+/// Whether a club can do without one of its players.
+fn spares(w: &World, seller: &Squad, person: PersonId, on: Date) -> bool {
+    match seller.status(w, person) {
+        Some(Status::Surplus) => true,
+        Some(_) => seller.can_spare(w, w.persons[person.index()].best_position()),
+        None => academy(w, seller.club, on) > ACADEMY,
+    }
 }
 
 /// What the club `seller` asks for one of its players: `None` when it has no one to replace him.
@@ -91,12 +106,8 @@ pub(crate) fn asking(
     if w.account(seller.club).cash() < 0 || seller.bill > seller.budget {
         part -= i64::from(rules.debt);
     }
-    let spare = match status {
-        Some(Status::Surplus) => true,
-        Some(_) => seller.can_spare(w, w.persons[person.index()].best_position()),
-        None => academy(w, seller.club, on) > ACADEMY,
-    };
-    let asked = spare.then(|| round_amount(share(value(w, person, on), part)));
+    let asked =
+        spares(w, seller, person, on).then(|| round_amount(share(value(w, person, on), part)));
     match (asked, release(w, contract)) {
         (Some(a), Some(r)) if r < a => (Some(r), true),
         (None, Some(r)) => (Some(r), true),
@@ -263,7 +274,7 @@ pub(crate) fn negotiate(
     Err(TalkEnd::Declined(deal.marks))
 }
 
-/// Whether a club may sign no one on `on`.
+/// Whether a club may sign no one on `on`, but for the players a match cannot do without.
 pub(crate) fn embargoed(w: &World, club: ClubId, on: Date) -> bool {
     (w.sanctions.iter())
         .any(|s| s.club == club && matches!(s.penalty, Penalty::Embargo(until) if on <= until))
@@ -303,7 +314,7 @@ fn loans(w: &World, club: ClubId, other: ClubId, on: Date) -> ([usize; 2], [usiz
 
 /// Whether the deal still stands: others may have been struck since the talks.
 pub(crate) fn stands(w: &World, d: &Deal) -> bool {
-    let (today, rules) = (w.meta.today, &w.rules.market);
+    let today = w.meta.today;
     let tomorrow = today.add_days(1);
     let buyer = Squad::new(w, d.club, d.start);
     let profile = w.nations[buyer.nation.index()].profile;
@@ -312,7 +323,7 @@ pub(crate) fn stands(w: &World, d: &Deal) -> bool {
     let borrowed = (w.loan_of(d.person, today)).is_some_and(|loan| w.club_of(loan) == d.club);
     if !(borrowed || approachable(w, d.person))
         || w.owner_contract(d.person, tomorrow.min(d.start)) != d.from
-        || embargoed(w, d.club, today)
+        || (embargoed(w, d.club, today) && !(d.from.is_none() && buyer.lacks_players()))
         || too_young(w, d.person, buyer.nation, d.start)
         || !buyer.can_register(w, d.person, d.start)
         || d.wage > buyer.room(w).max(LEAST_WAGE)
@@ -334,13 +345,7 @@ pub(crate) fn stands(w: &World, d: &Deal) -> bool {
     };
     let owner = w.club_of(from);
     let seller = Squad::new(w, owner, tomorrow);
-    let status = seller.status(w, d.person);
-    let position = w.persons[d.person.index()].best_position();
-    let spare = match status {
-        Some(_) => seller.can_spare(w, position),
-        None => academy(w, owner, tomorrow) > ACADEMY,
-    };
-    if !spare && !d.released && seller.members.len() <= usize::from(rules.squad[0]) {
+    if !d.released && !spares(w, &seller, d.person, tomorrow) {
         return false;
     }
     if d.kind == ContractKind::Loan {
@@ -349,8 +354,9 @@ pub(crate) fn stands(w: &World, d: &Deal) -> bool {
             loans(w, d.club, owner, tomorrow),
         );
         let most = usize::from(limits.loans);
-        return lent.0[0] < most
-            && borrowed.0[1] < most
+        let age = w.persons[d.person.index()].birth.age_on(d.start);
+        let young = age <= i32::from(limits.free_age);
+        return (young || (lent.0[0] < most && borrowed.0[1] < most))
             && lent.1[0] < usize::from(limits.loans_per_club);
     }
     true
@@ -389,19 +395,23 @@ pub(crate) fn conclude(sim: &mut Simulation, d: &Deal) {
         let owner = &w.contracts[bought.expect("a loan has an owner").index()];
         let price = round_amount(price) as u32;
         let (option, obligation) = (i64::from(rules.option), i64::from(rules.obligation));
+        // a boy may still grow before the end of the loan: no one can tell what he will be worth
+        let grown = w.persons[d.person.index()].birth.age_on(d.start) > LEAVES_ACADEMY;
         if owner.end <= d.end || price == 0 {
             None
-        } else if luck < obligation && i64::from(price) <= w.account(d.club).transfer_budget {
+        } else if luck < obligation
+            && grown
+            && set_aside(w, price) <= w.account(d.club).transfer_budget
+        {
             Some(ClauseKind::Obligation(price))
         } else {
-            (luck >= obligation && luck < obligation + option).then_some(ClauseKind::Option(price))
+            (luck < obligation + option).then_some(ClauseKind::Option(price))
         }
     } else {
         None
     };
     if let Some(ClauseKind::Obligation(price)) = clause {
-        // the money is set aside
-        w.account_mut(d.club).transfer_budget -= i64::from(price);
+        w.account_mut(d.club).transfer_budget -= set_aside(w, price);
     }
     if let Some(kind) = clause {
         w.add_clause(id, kind);
@@ -568,7 +578,7 @@ pub(crate) fn end_of_loan(sim: &mut Simulation, loan: ContractId) {
     };
     if bound {
         // what was set aside is spent
-        sim.world.account_mut(club).transfer_budget += i64::from(price) * 21 / 20;
+        sim.world.account_mut(club).transfer_budget += set_aside(&sim.world, price);
         conclude(sim, &deal);
     } else if place > Status::Surplus
         && seasons > 0

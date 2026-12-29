@@ -662,6 +662,17 @@ impl World {
                 "la trésorerie ne suit pas celle de la saison précédente",
             )?;
         }
+        for e in &self.entries {
+            let competition = self.editions[e.edition.index()].competition;
+            let league = self.competitions[competition.index()].kind == CompetitionKind::League;
+            let club = self.teams[e.team.index()].club.index();
+            ensure(
+                !league || last[club].is_some(),
+                "accounts",
+                club,
+                "club sans compte",
+            )?;
+        }
         for (i, s) in self.sanctions.iter().enumerate() {
             ensure(
                 club(s.club) && season(s.season),
@@ -789,6 +800,9 @@ mod tests {
             .position(|a| (a.club, a.season) == (club, season));
         w.accounts[first.unwrap()].lines[0] += 1;
         assert_eq!(w.validate().unwrap_err().table, "accounts");
+        let mut w = demo();
+        w.accounts.retain(|a| a.club != club);
+        assert_eq!(w.validate().unwrap_err().table, "accounts", "sans compte");
     }
 
     #[test]

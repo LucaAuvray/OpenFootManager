@@ -293,6 +293,8 @@ pub struct Market {
     pub years: Curve,
     /// Longest contract by level of the squad, in tenths: small clubs sign for a season or two.
     pub years_by_level: Curve,
+    /// Most a club offers one player, in thousandths of its wage budget.
+    pub top_wage: u16,
     /// Players wanted per position in a senior squad.
     pub depth: [u8; Position::COUNT],
     /// Senior players a club never goes under by selling, and over by buying.
@@ -399,6 +401,11 @@ impl Market {
             self.every >= 1 && self.talks >= 1 && self.candidates >= 1,
             "every",
             "every, talks et candidates : au moins 1",
+        )?;
+        ensure(
+            (1..=1_000).contains(&self.top_wage),
+            "top_wage",
+            "de 1 à 1 000 millièmes",
         )?;
         ensure(
             self.answer.reputation >= 1,

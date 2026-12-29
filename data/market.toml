@@ -12,6 +12,8 @@ value_by_days = [[0, 100], [180, 300], [365, 600], [730, 850], [1_095, 1_000], [
 years = [[24, 5], [28, 4], [30, 3], [32, 2], [34, 1]]
 # Plus long contrat selon le niveau de l'effectif : les petits clubs signent pour une ou deux saisons.
 years_by_level = [[100, 1], [120, 2], [140, 3], [155, 5]]
+# Plus haut salaire qu'un club propose, en part de sa masse salariale : au-delà, le reste de l'effectif partirait.
+top_wage = 200
 
 # Effectif sénior voulu, dans l'ordre des postes : gardien, central, latéral, milieu défensif, milieu, milieu
 # de côté, meneur, ailier, avant-centre ; puis bornes entre lesquelles un club vend et achète.

@@ -323,6 +323,123 @@ fn a_club_without_a_keeper_signs_one_even_when_it_pays_too_much() {
 }
 
 #[test]
+fn a_banned_club_still_fields_a_team_of_players_without_a_club() {
+    let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
+    sim.advance_until(d(2026, 10, 30));
+    let w = &mut sim.world;
+    w.sanctions.push(Sanction {
+        club: A,
+        season: w.account(A).season,
+        on: w.meta.today,
+        penalty: Penalty::Embargo(d(2027, 6, 1)),
+        breach: Breach::Losses {
+            lost: 2,
+            allowed: 1,
+        },
+    });
+    w.account_mut(A).wage_budget /= 4;
+    let members = squad(&sim.world, A).members;
+    let gone = |m: &&Member| m.position == Position::Goalkeeper || m.ability % 2 == 0;
+    for m in members.iter().filter(gone) {
+        cut(&mut sim, m.contract, d(2026, 10, 29));
+    }
+    let known = sim.world.contracts.len();
+    assert!(squad(&sim.world, A).members.len() < 18);
+    sim.advance_until(d(2026, 11, 1));
+    let now = squad(&sim.world, A);
+    assert_eq!(now.members.len(), 18);
+    assert!(!now.at(Position::Goalkeeper).is_empty());
+    let signed = &sim.world.contracts[known..];
+    let team = sim.world.senior_team(A);
+    assert!((signed.iter().filter(|c| c.team == team)).all(|c| c.fee == 0));
+    // enough players: the ban holds
+    let known = sim.world.contracts.len();
+    sim.advance_until(d(2027, 3, 1));
+    let w = &sim.world;
+    assert!(w.contracts[known..].iter().all(|c| c.team != team));
+}
+
+#[test]
+fn a_club_never_sells_all_its_keepers_on_the_same_day() {
+    let mut w = world_on(d(2026, 7, 10));
+    for club in [B, C, ClubId(3)] {
+        buyer(&mut w, club);
+    }
+    let keepers = squad(&w, A).at(Position::Goalkeeper).to_vec();
+    assert!(keepers.len() == 3 && squad(&w, A).members.len() > 20);
+    let deals = [B, C, ClubId(3)]
+        .iter()
+        .zip(&keepers)
+        .map(|(club, m)| deal(&w, *club, m, ContractKind::Permanent, 1_000))
+        .collect::<Vec<_>>();
+    let mut sim = Simulation::new(w);
+    let done = (deals.iter())
+        .filter(|d| {
+            let stands = stands(&sim.world, d);
+            if stands {
+                conclude(&mut sim, d);
+            }
+            stands
+        })
+        .count();
+    assert_eq!(done, 1);
+}
+
+#[test]
+fn young_players_do_not_count_among_the_loans_of_a_club() {
+    let mut w = world_on(d(2026, 7, 10));
+    w.rules.defaults.registration.loans = 0;
+    for p in &mut w.rules.profiles {
+        p.registration.as_mut().unwrap().loans = 0;
+    }
+    buyer(&mut w, B);
+    let m = player(&w, A, Status::Rotation);
+    let loan = deal(&w, B, &m, ContractKind::Loan, 0);
+    w.persons[m.person.index()].birth = d(2000, 1, 1);
+    assert!(!stands(&w, &loan));
+    w.persons[m.person.index()].birth = d(2006, 1, 1);
+    assert!(stands(&w, &loan));
+}
+
+#[test]
+fn a_club_never_has_to_buy_a_boy_who_has_yet_to_grow() {
+    for (birth, bound) in [(d(2008, 3, 1), false), (d(2004, 3, 1), true)] {
+        let mut w = world_on(d(2026, 7, 10));
+        w.rules.market.obligation = 1_000;
+        buyer(&mut w, B);
+        let m = player(&w, A, Status::Rotation);
+        w.contracts[m.contract.index()].end = d(2029, 6, 30);
+        w.persons[m.person.index()].birth = birth;
+        let before = w.account(B).transfer_budget;
+        let loan = deal(&w, B, &m, ContractKind::Loan, 0);
+        let mut sim = Simulation::new(w);
+        conclude(&mut sim, &loan);
+        let id = sim.world.loan_of(m.person, loan.start).unwrap();
+        let kind = sim.world.clauses_of(id)[0].kind;
+        assert_eq!(matches!(kind, ClauseKind::Obligation(_)), bound, "{kind:?}");
+        if let ClauseKind::Obligation(price) = kind {
+            // the fee and the agents are set aside, then spent, and nothing more
+            let aside = i64::from(price) + super::deal::agents(&sim.world, price.into(), 0);
+            assert_eq!(sim.world.account(B).transfer_budget, before - aside);
+            sim.world.meta.today = d(2027, 6, 30);
+            contract_ends(&mut sim, id);
+            assert_eq!(sim.world.account(B).transfer_budget, before - aside);
+            let owned = sim.world.owner_contract(m.person, d(2027, 7, 1)).unwrap();
+            assert_eq!(sim.world.contracts[owned.index()].fee, price);
+        }
+    }
+}
+
+#[test]
+fn no_player_takes_the_wages_of_all_the_others() {
+    let mut w = world_on(d(2026, 7, 10));
+    w.account_mut(A).wage_budget = 20_000;
+    let squad = squad(&w, A);
+    assert_eq!(squad.wage(&w, 170), 4_000);
+    assert!(squad.wage(&w, 100) < 1_000);
+}
+
+#[test]
 fn a_club_that_pays_too_much_offers_its_dearest_players() {
     let mut w = world_on(d(2026, 7, 10));
     let star = player(&w, A, Status::Key);

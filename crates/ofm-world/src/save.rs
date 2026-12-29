@@ -557,6 +557,9 @@ mod tests {
                 round: 1,
                 seed: 1,
             });
+            if team == TeamId(0) {
+                w.open_accounts(s); // both teams are of the same club
+            }
         }
         w.meta.today = d(8, 1);
         let f = w.add_fixture(Fixture {

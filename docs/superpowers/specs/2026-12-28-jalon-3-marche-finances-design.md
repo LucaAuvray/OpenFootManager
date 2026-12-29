@@ -106,14 +106,17 @@ moyens accumulent plus d'un an de revenus en huit saisons.
 **Contrôle** (`control` par profil et pour la confédération) : pertes cumulées sur trois saisons (chacune en
 permet une part de ses propres revenus, si bien qu'un club relégué garde la marge de sa saison plus haute), et coût de
 l'effectif pour les clubs engagés en coupe continentale. Sanctions graduées selon les récidives sur quatre
-saisons : avertissement, amende, interdiction de recruter, retrait de points. Exclusion : reportée.
+saisons : avertissement, amende, interdiction de recruter, retrait de points. Exclusion : reportée. Un club
+interdit peut encore engager des joueurs sans contrat tant qu'il en a moins de 18 ou n'a pas de gardien.
 
 ## 6. Valeur, salaire et accord du joueur
 
 - **Capacité** : moyenne des attributs en dixièmes de niveau. **Valeur** = table par niveau × âge × durée de
   contrat restante, le potentiel comptant pour les jeunes.
 - **Salaire proposé** = table par niveau × échelle du club, où l'échelle est le budget salarial divisé par la
-  somme de la table sur l'effectif. Un club riche paie donc plus à niveau égal.
+  somme de la table sur l'effectif. Un club riche paie donc plus à niveau égal. Au plus un cinquième du budget
+  pour un seul joueur : sans cette borne, un jeune devenu très fort prenait 82 % des salaires d'un petit club, et
+  dix-sept coéquipiers ne prolongeaient pas.
 - **Réponse du joueur** : somme de quatre notes, chacune bornée : salaire, temps de jeu, niveau sportif,
   attaches. Accord si la somme est positive ; sinon la raison du refus est la note la plus basse. Le club
   relève son offre jusqu'à son maximum, en trois tours au plus.
@@ -128,7 +131,9 @@ borné de candidats (moitié du pays, moitié d'ailleurs) sort d'un index trié 
 Score d'utilité en quatre parts, conservées : **besoin, valeur, finances, calendrier**.
 
 Hors fenêtre, une fois par mois : joueurs libres pour un poste vide, accords pour la saison suivante avec des
-joueurs à moins de six mois de la fin de leur contrat. Prolongations étudiées chaque mois dans la dernière
+joueurs à moins de six mois de la fin de leur contrat. Un club sous 18 joueurs ou sans gardien n'attend pas : tous
+les cinq jours et en fin de mois, il cherche parmi les seuls joueurs sans contrat, jusqu'à en avoir assez ; le
+premier mois de la saison, il prend son temps. Prolongations étudiées chaque mois dans la dernière
 année. Au dernier jour d'une fenêtre, un club au-dessus de la limite rompt le contrat de ses joueurs de trop.
 
 Fin de saison : les jeunes de 19 ans passent professionnels ou partent ; chaque centre de formation se
@@ -155,11 +160,12 @@ Monde standard, graine 42, dix saisons :
 - Un club garde trois places et 8 % de ses salaires pour ses recrues quand il prolonge ; il ne promeut un jeune
   que jusqu'à 25 joueurs.
 - Un club dont les salaires dépassent son budget de 10 % propose ses joueurs les mieux payés.
-- Un jeune mûrit en une fois en juin de l'année de ses 19 ans ; ses clauses suivent sa valeur. À remplacer par la
+- Un jeune mûrit en une fois en juin de l'année de ses 19 ans ; sa clause de libération et l'option d'un prêt
+  suivent sa valeur. Une obligation d'achat garde son prix, et ne se signe pas avant ses 20 ans. À remplacer par la
   progression du jalon 4, avec un nouveau réglage du volume du marché.
 
-Résultat : 4 à 7,5 arrivées par club et par an, dont un cinquième payantes ; salaires de 0,63 à 0,98 des revenus ;
-trésorerie médiane de 37 à 59 % des revenus ; la dixième saison, 21 sanctions pour pertes sur 500 clubs, dont
+Résultat : 4,8 à 7,5 arrivées par club et par an, dont un cinquième payantes ; salaires de 0,66 à 0,90 des
+revenus ; trésorerie médiane de 34 à 68 % des revenus ; la dixième saison, 21 sanctions pour pertes sur 500 clubs, dont
 trois retraits de points, et 11 pour coût d'effectif.
 
 Le marché resserre un peu l'élite : sur six graines, le champion figure parmi les quatre effectifs les plus forts

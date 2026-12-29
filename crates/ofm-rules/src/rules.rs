@@ -560,6 +560,14 @@ impl CalendarModel {
             "season_start",
             "la saison commence l'année de base (year = 0)",
         )?;
+        // every weekday of every date comes back within 28 years
+        let follows =
+            |y: i32| self.season_end.resolve(y).add_days(1) == self.season_start.resolve(y + 1);
+        ensure(
+            (NON_LEAP_BASE..NON_LEAP_BASE + 28).all(follows),
+            "season_end",
+            "la saison suivante doit commencer le lendemain",
+        )?;
 
         let days = self.weekend.len();
         ensure(
@@ -998,6 +1006,28 @@ mod tests {
         .unwrap_err();
         assert_eq!(e.file, "nations/x.toml");
         assert!(e.to_string().contains("pyramd"), "{e}");
+    }
+
+    #[test]
+    fn a_season_starts_the_day_after_the_one_before() {
+        let year = read("calendars/calendar-year.toml");
+        let late = year.replace(
+            "season_start = { month = 1, day = 1 }",
+            "season_start = { month = 2, day = 1 }",
+        );
+        assert_ne!(year, late);
+        let e = from_texts(
+            &read("defaults.toml"),
+            &read("balance.toml"),
+            &read("match.toml"),
+            &read("tactics.toml"),
+            &read("market.toml"),
+            &read("finance.toml"),
+            &[("calendars/c.toml", &late)],
+            &[("nations/x.toml", &read("nations/compact.toml"))],
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("season_end"), "{e}");
     }
 
     #[test]

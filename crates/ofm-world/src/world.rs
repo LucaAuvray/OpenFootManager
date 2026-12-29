@@ -855,6 +855,9 @@ pub(crate) fn played_world() -> World {
             round: 1,
             seed: 1,
         });
+        if team == TeamId(0) {
+            w.open_accounts(season); // both teams are of the same club
+        }
     }
     w.meta.today = start.add_days(30);
     let side = |person: u32| {

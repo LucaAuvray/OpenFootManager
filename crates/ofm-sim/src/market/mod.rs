@@ -12,7 +12,7 @@ use std::cmp::Reverse;
 use std::mem;
 
 use ofm_core::{Date, Rng, Stream};
-use ofm_rules::{CalendarModel, NationProfile};
+use ofm_rules::{CalendarModel, NationProfile, Position};
 use ofm_world::{
     ClubId, Contract, ContractId, ContractKind, Interest, NationId, PersonId, Role, Talk, TalkEnd,
     World, share,
@@ -22,7 +22,7 @@ use deal::{
     Deal, can_be_lent, conclude, embargoed, end_of_loan, negotiate, offered, stands, too_young,
 };
 use player::{approachable, seasons_offered};
-use squad::{Member, Need, Squad};
+use squad::{MATCH_SQUAD, Member, Need, Squad};
 
 pub(crate) use deal::{LEAST_WAGE, release_player};
 pub(crate) use player::last_age;
@@ -30,6 +30,7 @@ pub use player::value;
 pub(crate) use scouting::Scouting;
 pub(crate) use squad::Squad as ClubSquad;
 
+use crate::finance::month_end;
 use crate::{Due, Simulation, in_parallel};
 
 /// Nations other than its own a club looks at each time.
@@ -42,6 +43,9 @@ const FORESIGHT: i32 = 5;
 const AHEAD: i32 = 183;
 /// Timing mark of a player without a club, out of 50.
 const FREE_NOW: i32 = 15;
+/// Days a club may start a season without enough players for a match: its rivals are not playing
+/// yet either.
+const REBUILDING: i32 = 31;
 /// Urgency from which a club looks for players while its window is closed.
 const PRESSING: i32 = 70;
 
@@ -54,6 +58,8 @@ enum Mode {
     Free,
     /// Players whose contract ends with the season, for the next one.
     Ahead,
+    /// Players without a club, at once: it cannot fill a match sheet.
+    Short,
 }
 
 fn calendar(w: &World, nation: NationId) -> &CalendarModel {
@@ -171,7 +177,7 @@ fn weigh(
     let contract = w.owner_contract(person, today.add_days(1));
     let end = contract.map(|c| w.contracts[c.index()].end);
     let fits = match (mode, end) {
-        (Mode::Window, None) | (Mode::Free, None) => true,
+        (Mode::Window | Mode::Free | Mode::Short, None) => true,
         (Mode::Window, Some(end)) => end > start,
         (Mode::Ahead, Some(end)) => end == start.add_days(-1),
         _ => false,
@@ -191,7 +197,7 @@ fn weigh(
     let wage = part(squad.wage(w, ability), squad.room(w));
     // he earns much more than the club pays
     let earns = contract.map_or(0, |c| i64::from(w.contracts[c.index()].weekly_wage));
-    if mode != Mode::Free && earns * 10 > squad.wage(w, ability) * 14 {
+    if earns * 10 > squad.wage(w, ability) * 14 {
         return None;
     }
     // too dear to buy: he could still come on loan
@@ -227,13 +233,14 @@ fn think(w: &World, known: &Known, club: ClubId, mode: Mode) -> Thought {
     let mut out = Thought::default();
     let nation = w.nation_of_team(w.senior_team(club));
     let start = match mode {
-        Mode::Window | Mode::Free => today.add_days(1),
+        Mode::Window | Mode::Free | Mode::Short => today.add_days(1),
         Mode::Ahead => contract_end(w, nation, today, 1).add_days(1),
     };
-    if embargoed(w, club, today) {
+    if mode != Mode::Short && embargoed(w, club, today) {
         return out;
     }
     let squad = Squad::new(w, club, start);
+    let keeper = !squad.at(Position::Goalkeeper).is_empty();
     if squad.room(w) < LEAST_WAGE || squad.members.len() >= usize::from(rules.squad[1]) {
         return out;
     }
@@ -242,6 +249,7 @@ fn think(w: &World, known: &Known, club: ClubId, mode: Mode) -> Thought {
     // a place that no one can fill must not hide the others
     let need = (squad.needs(w).into_iter())
         .filter(|n| mode == Mode::Window || n.urgency >= PRESSING)
+        .filter(|n| mode != Mode::Short || keeper || n.position == Position::Goalkeeper)
         .map(|n| (n.urgency + rng.below(25) as i32, n))
         .max_by_key(|(urgency, n)| (*urgency, Reverse(n.position as usize)));
     let Some((_, need)) = need else {
@@ -252,6 +260,16 @@ fn think(w: &World, known: &Known, club: ClubId, mode: Mode) -> Thought {
     let place = need.position;
     let scouts = known.players;
     scouts.sample(&mut rng, (nation, place), need.range, half, &mut found);
+    if mode == Mode::Short {
+        // or anyone weaker
+        scouts.sample(
+            &mut rng,
+            (nation, place),
+            (0, need.range.0 - 1),
+            half,
+            &mut found,
+        );
+    }
     for _ in 0..ABROAD {
         let other = NationId(rng.below(w.nations.len() as u32));
         let count = half / ABROAD;
@@ -361,6 +379,44 @@ fn nations(w: &World) -> Vec<Option<NationId>> {
         .collect()
 }
 
+/// Clubs that cannot fill a match sheet sign players without a club, whatever the date and even
+/// when they may sign no one else.
+fn fill(sim: &mut Simulation) {
+    let w = &sim.world;
+    let tomorrow = w.meta.today.add_days(1);
+    let settled = |n: NationId| tomorrow.days() - season_start(w, n, tomorrow).days();
+    let started = nations(w);
+    let lacking = |w: &World, c: ClubId| Squad::new(w, c, tomorrow).lacks_players();
+    let short = in_parallel(
+        sim.threads,
+        started.len(),
+        || (),
+        |(), c| {
+            started[c].is_some_and(|n| settled(n) >= REBUILDING)
+                && lacking(w, ClubId::from_index(c))
+        },
+    );
+    let mut clubs: Vec<(ClubId, Mode)> = (short.into_iter().enumerate())
+        .filter(|(_, short)| *short)
+        .map(|(c, _)| (ClubId::from_index(c), Mode::Short))
+        .collect();
+    if clubs.is_empty() {
+        return;
+    }
+    // they look among these players only: most of the others are under contract
+    let free = (0..w.persons.len())
+        .map(PersonId::from_index)
+        .filter(|p| w.persons[p.index()].is_player() && w.owner_contract(*p, tomorrow).is_none());
+    let free = Scouting::of(w, free.map(|p| (w.persons[p.index()].nation, p)));
+    let all = sim.scouts.replace(free);
+    // one deal at a time; those who turned them down are not asked again
+    for _ in 0..2 * MATCH_SQUAD {
+        hold(sim, &clubs);
+        clubs.retain(|(c, _)| lacking(&sim.world, *c));
+    }
+    sim.scouts = all;
+}
+
 /// A day of the market, once the matches are played.
 pub(crate) fn day(sim: &mut Simulation) {
     let w = &mut sim.world;
@@ -368,6 +424,11 @@ pub(crate) fn day(sim: &mut Simulation) {
     let forgotten = today.add_days(-i32::from(w.rules.market.memory));
     let old = w.talks.partition_point(|t| t.on < forgotten);
     w.talks.drain(..old);
+    let every = i32::from(w.rules.market.every);
+    if today.days().rem_euclid(every) == 0 || today == month_end(today) {
+        fill(sim);
+    }
+    let w = &sim.world;
     let open: Vec<Option<(Date, Date)>> = (0..w.nations.len())
         .map(|n| transfer_window(w, NationId::from_index(n), today))
         .collect();
@@ -375,7 +436,6 @@ pub(crate) fn day(sim: &mut Simulation) {
         return;
     }
     let nations = nations(w);
-    let every = i32::from(w.rules.market.every);
     let clubs: Vec<(ClubId, Mode)> = (nations.iter().enumerate())
         .filter(|(c, n)| {
             n.is_some_and(|n| open[n.index()].is_some())

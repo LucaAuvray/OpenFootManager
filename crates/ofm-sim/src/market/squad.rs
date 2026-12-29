@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use ofm_core::Date;
 use ofm_rules::{Market, Position};
-use ofm_world::{ClubId, ContractId, ContractKind, NationId, PersonId, TeamKind, World};
+use ofm_world::{ClubId, ContractId, ContractKind, NationId, PersonId, TeamKind, World, share};
 
 /// What a player is to his club.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -36,7 +36,7 @@ impl Member {
 }
 
 /// Players a match needs, the bench included.
-const MATCH_SQUAD: usize = 18;
+pub(crate) const MATCH_SQUAD: usize = 18;
 
 /// The senior squad of a club on a day, and its wages.
 pub(crate) struct Squad {
@@ -207,6 +207,11 @@ impl Squad {
         all / (self.members.len() as i32).max(1)
     }
 
+    /// Whether it cannot fill a match sheet: no keeper, or too short a bench.
+    pub fn lacks_players(&self) -> bool {
+        self.at(Position::Goalkeeper).is_empty() || self.members.len() < MATCH_SQUAD
+    }
+
     /// The most it can still pay a week: a little more than its budget when it lacks players, and
     /// always enough for the keeper or the bench a match cannot do without.
     pub fn room(&self, w: &World) -> i64 {
@@ -216,8 +221,7 @@ impl Squad {
         } else {
             self.budget
         };
-        let vital = self.at(Position::Goalkeeper).is_empty() || self.members.len() < MATCH_SQUAD;
-        let least = if vital {
+        let least = if self.lacks_players() {
             self.wage(w, self.target)
         } else {
             i64::MIN
@@ -227,7 +231,9 @@ impl Squad {
 
     /// Weekly wage the club pays a player of this ability.
     pub fn wage(&self, w: &World, ability: i32) -> i64 {
-        w.rules.market.wage.at(i64::from(ability)) * self.scale / 1_000
+        let rules = &w.rules.market;
+        let usual = rules.wage.at(i64::from(ability)) * self.scale / 1_000;
+        usual.min(share(self.budget, rules.top_wage))
     }
 
     /// Whether one more player fits in the squad and in the lists of the competition.
