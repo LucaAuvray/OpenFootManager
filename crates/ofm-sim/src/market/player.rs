@@ -62,7 +62,7 @@ pub(crate) struct Offer {
 }
 
 /// The least weekly wage he has in mind.
-fn expected_wage(w: &World, person: PersonId, on: Date, staying: bool) -> i64 {
+pub(crate) fn expected_wage(w: &World, person: PersonId, on: Date, staying: bool) -> i64 {
     let rules = &w.rules.market.answer;
     let reference = reference_wage(w, person);
     let wage = w

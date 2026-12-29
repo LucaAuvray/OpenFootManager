@@ -394,6 +394,7 @@ fn end_text(end: TalkEnd) -> String {
             format!("le joueur refuse ({})", parts.join(", "))
         }
         TalkEnd::ChoseAnother => "le joueur a choisi un autre club".into(),
+        TalkEnd::NotForSale => "son entraîneur le garde".into(),
     }
 }
 

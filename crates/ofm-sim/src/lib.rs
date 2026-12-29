@@ -40,7 +40,10 @@ pub use life::{
     BoardView, Climate, Demand, DressingRoom, Echo, Heard, Intent, Meeting, Mind, MoodReasons, No,
     Reaction, Refusal, Say, Standing, Tell, TrustReasons, board_view, dressing_room, mind,
 };
-pub use market::{transfer_window, value as player_value};
+pub use market::{
+    Barrier, Proposal, Quote, Reply, Status, Way, extension, quote, release_cost, transfer_window,
+    value as player_value,
+};
 pub use matchday::{Replay, replay};
 pub use medical::{Character, character, expected_return, injury_risk, load_at};
 pub use plan::{check_feasibility, national_continental_weeks};

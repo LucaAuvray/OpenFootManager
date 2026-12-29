@@ -23,7 +23,7 @@
       un joueur parti du club sort du plan ; doublon et joueur d'un autre club refusés.
 - [x] **2. Entraînement.** `Manager.training: Vec<(Date, Weeks)>`, `Manager.focus: Vec<Focus>` ; `Intent::Train`, `Intent::Focus` ;
       effet au lundi suivant. Tests : le passé ne change pas ; dur = plus de gain et plus de risque ; travail individuel borné.
-- [ ] **3. Recrutement.** `Manager.recruits: bool` ; `World.bids` (offres reçues) ; `Manager.listed`, `Manager.haggled` ;
+- [x] **3. Recrutement.** `Manager.recruits: bool` ; `World.bids` (offres reçues) ; `Manager.listed`, `Manager.haggled` ;
       `Intent::{Offer, Reply, List, Renew, Release, Recruiter}` ; `deal::barrier` dit quelle règle bloque. Tests : indemnité trop basse
       ⇒ prix demandé ; joueur qui refuse ⇒ ses raisons ; accord ⇒ contrat, argent et budgets comme entre ordinateurs ; offre reçue
       acceptée, refusée, expirée ; clause libératoire ; aucun achat automatique quand le manager recrute ; bilan mondial de l'argent nul.

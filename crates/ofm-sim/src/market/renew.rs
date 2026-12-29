@@ -3,7 +3,9 @@
 use std::cmp::Reverse;
 
 use ofm_core::{Date, Rng, Stream};
-use ofm_world::{ClubId, ContractId, ContractKind, NationId, Talk, TalkEnd, World, share};
+use ofm_world::{
+    ClubId, ContractId, ContractKind, NationId, PersonId, Talk, TalkEnd, World, share,
+};
 
 use super::deal::LEAST_WAGE;
 use super::player::{Offer, answer, seasons_offered};
@@ -40,8 +42,10 @@ pub(super) fn renewals(sim: &mut Simulation, nations: &[Option<NationId>]) {
         nations.len(),
         || (),
         |(), i| match nations[i] {
-            Some(nation) => consider(w, ClubId::from_index(i), nation, &refused),
-            None => (Vec::new(), Vec::new()),
+            Some(nation) if w.recruiter(ClubId::from_index(i)).is_none() => {
+                consider(w, ClubId::from_index(i), nation, &refused)
+            }
+            _ => (Vec::new(), Vec::new()),
         },
     );
     for (renewals, talks) in results {
@@ -58,6 +62,12 @@ fn years_later(day: Date, years: i32) -> Date {
     (Date::from_ymd(y + years, m, d))
         .or_else(|| Date::from_ymd(y + years, m, 28))
         .expect("a day in range")
+}
+
+/// The last day a contract signed today may end on.
+pub(super) fn latest_end(w: &World, person: PersonId) -> Date {
+    let age = w.persons[person.index()].birth.age_on(w.meta.today);
+    years_later(w.meta.today, LONGEST[usize::from(age >= 18)])
 }
 
 fn consider(
@@ -120,8 +130,7 @@ fn consider(
         if !kept || squad.members.len() >= places {
             continue;
         }
-        let age = p.birth.age_on(today);
-        let latest = years_later(today, LONGEST[usize::from(age >= 18)]);
+        let latest = latest_end(w, person);
         let longest = seasons_offered(w, person, next).min(squad.longest(w));
         let most = (1..=longest).rfind(|&s| contract_end(w, nation, next, s) <= latest);
         let Some(most) = most else { continue };

@@ -3,6 +3,7 @@
 //! one after the other in a fixed order, each checked again.
 
 mod deal;
+mod human;
 mod player;
 mod renew;
 mod scouting;
@@ -25,12 +26,17 @@ use deal::{
 use player::{approachable, seasons_offered};
 use squad::{Member, Need, Squad};
 
+pub use deal::Barrier;
+pub use human::{Proposal, Quote, Reply, Way, extension, quote, release_cost};
+pub use squad::Status;
+
 pub(crate) use deal::{LEAST_WAGE, release_player};
+pub(crate) use human::{extend, list, part_with, propose, reply};
 pub(crate) use player::last_age;
 pub use player::value;
 pub(crate) use scouting::Scouting;
 pub(crate) use squad::MATCH_SQUAD;
-pub(crate) use squad::{Squad as ClubSquad, Status};
+pub(crate) use squad::Squad as ClubSquad;
 
 use crate::development::outlook;
 use crate::finance::month_end;
@@ -368,7 +374,9 @@ fn hold(sim: &mut Simulation, clubs: &[(ClubId, Mode)]) {
                     end: TalkEnd::ChoseAnother,
                 });
             } else if stands(&sim.world, &deal) {
-                conclude(sim, &deal);
+                if !human::leaves_to_him(&mut sim.world, &deal) {
+                    conclude(sim, &deal);
+                }
                 taken = Some(person);
                 plans[plan] = Vec::new().into_iter().peekable();
             }
@@ -435,6 +443,7 @@ pub(crate) fn day(sim: &mut Simulation) {
     let forgotten = today.add_days(-i32::from(w.rules.market.memory));
     let old = w.talks.partition_point(|t| t.on < forgotten);
     w.talks.drain(..old);
+    human::expire(w);
     let every = i32::from(w.rules.market.every);
     if today.days().rem_euclid(every) == 0 || today == month_end(today) {
         fill(sim);
@@ -451,6 +460,7 @@ pub(crate) fn day(sim: &mut Simulation) {
         .filter(|(c, n)| {
             n.is_some_and(|n| open[n.index()].is_some())
                 && (*c as i32 + today.days()).rem_euclid(every) == 0
+                && w.recruiter(ClubId::from_index(*c)).is_none()
         })
         .map(|(c, _)| (ClubId::from_index(c), Mode::Window))
         .collect();
@@ -497,6 +507,9 @@ pub(crate) fn month(sim: &mut Simulation) {
         let (Some(nation), club) = (nation, ClubId::from_index(c)) else {
             continue;
         };
+        if w.recruiter(club).is_some() {
+            continue;
+        }
         if transfer_window(w, nation, today).is_none() {
             clubs.push((club, Mode::Free));
         }

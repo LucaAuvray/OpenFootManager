@@ -5,6 +5,7 @@ use ofm_core::Date;
 use ofm_rules::{Context, ELEVEN, Family, Life, MAX_SQUAD, Orders, RuleSet, Weeks};
 use serde::{Deserialize, Serialize};
 
+use crate::economy::{Interest, Marks};
 use crate::ids::*;
 use crate::model::*;
 use crate::world::{IntegrityError, World, ensure};
@@ -72,6 +73,8 @@ pub enum Cause {
     Friend,
     /// He asked to leave, until he changes his mind.
     WantsAway,
+    /// His coach kept him from joining a better club.
+    Blocked,
 }
 
 impl Cause {
@@ -240,6 +243,37 @@ pub struct Manager {
     /// the last weeks, whose work still counts.
     pub regimes: Vec<Regime>,
     pub focus: Vec<Focus>,
+    /// He sees to the transfers and the contracts himself; if not, his club does.
+    pub recruits: bool,
+    /// Offers for his players he has not answered.
+    pub bids: Vec<Bid>,
+    /// Players he wants to part with.
+    pub listed: Vec<Listing>,
+    /// Players on loan he will buy when the loan ends, at the price agreed.
+    pub options: Vec<PersonId>,
+}
+
+/// An offer of another club for a player of a human: what they and the player agree on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bid {
+    pub on: Date,
+    /// The last day to answer.
+    pub until: Date,
+    pub club: ClubId,
+    pub person: PersonId,
+    pub kind: ContractKind,
+    pub fee: u32,
+    pub wage: u32,
+    pub end: Date,
+    pub marks: Marks,
+    pub interest: Interest,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listing {
+    pub person: PersonId,
+    /// None: on loan.
+    pub price: Option<u32>,
 }
 
 /// The weeks a human plans, from a Monday on; none when he leaves them to his staff again.
@@ -263,6 +297,7 @@ impl Manager {
         *self = Manager {
             press: self.press,
             asked: self.asked,
+            recruits: self.recruits,
             ..Manager::new(self.person)
         };
     }
@@ -276,6 +311,10 @@ impl Manager {
             plan: None,
             regimes: Vec::new(),
             focus: Vec::new(),
+            recruits: false,
+            bids: Vec::new(),
+            listed: Vec::new(),
+            options: Vec::new(),
         }
     }
 }
@@ -337,6 +376,11 @@ impl World {
     }
 
     /// What a player remembers, the oldest first.
+    /// The human who sees to the transfers of a club himself.
+    pub fn recruiter(&self, club: ClubId) -> Option<usize> {
+        self.manager_of(club).filter(|m| self.managers[*m].recruits)
+    }
+
     pub fn episodes_of(&self, person: PersonId) -> &[Episode] {
         &self.episodes[rows_of(&self.episodes, person, |e| e.person)]
     }
@@ -458,6 +502,16 @@ impl World {
                 "managers",
                 i,
                 "entraînement impossible",
+            )?;
+            ensure(
+                m.bids
+                    .iter()
+                    .all(|b| b.club.index() < self.clubs.len() && player(b.person))
+                    && m.listed.iter().all(|l| player(l.person))
+                    && m.options.iter().all(|p| player(*p)),
+                "managers",
+                i,
+                "offre ou joueur inconnus",
             )?;
             let Some(press) = &m.press else { continue };
             let asked = |q: &Question| {

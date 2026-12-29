@@ -341,6 +341,22 @@ pub struct Market {
     pub option: u16,
     pub obligation: u16,
     pub answer: AnswerRules,
+    pub human: HumanRules,
+}
+
+/// The market as a human meets it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HumanRules {
+    /// Days an offer for one of his players stands.
+    pub days: u8,
+    /// Price a club says, over the one it takes, in thousandths.
+    pub margin: u16,
+    /// Talks that fail before no one listens any more.
+    pub tries: u8,
+    /// What a player feels when he is kept from a club this much better, in marks of level.
+    pub chance: u8,
+    pub blocked: i8,
 }
 
 /// Price asked, as a share of the value.
@@ -439,6 +455,14 @@ impl Market {
             self.every >= 1 && self.talks >= 1 && self.candidates >= 1,
             "every",
             "every, talks et candidates : au moins 1",
+        )?;
+        ensure(
+            self.human.days > 0
+                && self.human.tries > 0
+                && (1_000..=2_000).contains(&self.human.margin)
+                && (-50..=0).contains(&self.human.blocked),
+            "human",
+            "un jour et un essai au moins, marge de 1 000 à 2 000, déception de -50 à 0",
         )?;
         ensure(
             (1..=1_000).contains(&self.top_wage),

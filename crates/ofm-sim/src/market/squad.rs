@@ -8,7 +8,7 @@ use ofm_world::{ClubId, ContractId, ContractKind, NationId, PersonId, TeamKind, 
 
 /// What a player is to his club.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Status {
+pub enum Status {
     Surplus,
     Rotation,
     Key,

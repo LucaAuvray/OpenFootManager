@@ -4,11 +4,12 @@ use ofm_world::{
 };
 
 use super::deal::{asking, pay_fee};
+use super::human::{expire, leaves_to_him};
 use super::player::{Offer, answer};
 use super::squad::Status;
 use super::*;
 use crate::test_support::{demo, rules};
-use crate::{Simulation, new_game};
+use crate::{Intent, Reaction, Refusal, Simulation, new_game};
 
 const A: ClubId = ClubId(0);
 const B: ClubId = ClubId(1);
@@ -741,4 +742,362 @@ fn a_window_is_the_same_on_any_number_of_threads_and_after_a_reload() {
             "{c:?} {registered}"
         );
     }
+}
+
+/// A human in charge of the club, its transfers included.
+fn human(w: &mut World, club: ClubId) -> usize {
+    let (coach, _) = w.head_coach(club, w.meta.today).unwrap();
+    w.managers.push(ofm_world::Manager {
+        recruits: true,
+        ..ofm_world::Manager::new(coach)
+    });
+    w.managers.len() - 1
+}
+
+fn cash(w: &World) -> i64 {
+    (0..w.clubs.len())
+        .map(|c| w.account(ClubId::from_index(c)).cash())
+        .sum()
+}
+
+#[test]
+fn a_human_buys_a_player_once_his_club_then_he_agree() {
+    let mut w = world_on(d(2026, 7, 10));
+    let him = player(&w, A, Status::Rotation);
+    buyer(&mut w, B);
+    let me = human(&mut w, B);
+    let q = quote(&w, B, him.person).unwrap();
+    assert_eq!((q.way, q.start), (Way::Now, d(2026, 7, 11)));
+    let price = q.price.unwrap();
+    let offer = |fee: i64, wage: i64, seasons| {
+        Intent::Offer(Proposal {
+            person: him.person,
+            loan: false,
+            fee: fee as u32,
+            wage: wage as u32,
+            seasons,
+        })
+    };
+    let mut sim = Simulation::new(w);
+    let before = cash(sim.world());
+    // his club says a little more than it wants
+    let low = sim.submit(me, offer(price / 2, q.wage * 2, 2));
+    let Ok(Reaction::Failed(TalkEnd::TooExpensive { asked, offered })) = low else {
+        panic!("{low:?}");
+    };
+    assert_eq!((i64::from(asked), i64::from(offered)), (price, price / 2));
+    let poor = sim.submit(me, offer(price, q.wage / 2, 2));
+    assert!(matches!(poor, Ok(Reaction::Failed(TalkEnd::Declined(m))) if m.wage < 0));
+    assert_eq!(
+        sim.submit(me, offer(price, q.wage, 9)),
+        Err(Refusal::TooLong(q.seasons))
+    );
+    assert_eq!(
+        sim.submit(me, offer(price, 1, 1)),
+        Err(Refusal::TooLittle(LEAST_WAGE))
+    );
+    let too_dear = sim.submit(me, offer(4_000_000_000, q.wage, 1));
+    assert_eq!(too_dear, Err(Refusal::Barred(Barrier::Budget)));
+    let budget = sim.world().account(B).transfer_budget;
+    let done = sim.submit(me, offer(price * 95 / 100, q.wage * 3 / 2, 2));
+    assert_eq!(done, Ok(Reaction::Signed(q.start)), "{q:?}");
+    let w = sim.world();
+    let c = w.owner_contract(him.person, q.start).unwrap();
+    assert_eq!(w.club_of(c), B);
+    assert_eq!(i64::from(w.contracts[c.index()].fee), price * 95 / 100);
+    assert!(w.account(B).transfer_budget < budget - price * 9 / 10);
+    // what one pays another receives; the agents keep theirs
+    let agents = w.account(B).line(Line::Agents);
+    let owed: i64 = (w.payments.iter()).map(|p| i64::from(p.amount)).sum();
+    assert!(agents < 0 && owed >= 0);
+    assert_eq!(cash(w), before + agents);
+    assert_eq!(w.validate(), Ok(()));
+    let again = sim.submit(me, offer(price, q.wage, 1));
+    assert_eq!(again, Err(Refusal::Barred(Barrier::Own)));
+}
+
+#[test]
+fn no_one_listens_any_more_after_three_failures() {
+    let mut w = world_on(d(2026, 7, 10));
+    let him = player(&w, A, Status::Key);
+    buyer(&mut w, B);
+    let me = human(&mut w, B);
+    let mut sim = Simulation::new(w);
+    let offer = Intent::Offer(Proposal {
+        person: him.person,
+        loan: false,
+        fee: 1,
+        wage: 5_000,
+        seasons: 1,
+    });
+    for _ in 0..3 {
+        assert!(matches!(sim.submit(me, offer), Ok(Reaction::Failed(_))));
+    }
+    assert_eq!(sim.submit(me, offer), Err(Refusal::TooSoon(31)));
+    let loan = Intent::Offer(Proposal {
+        person: him.person,
+        loan: true,
+        fee: 0,
+        wage: 5_000,
+        seasons: 1,
+    });
+    assert_eq!(sim.submit(me, loan), Err(Refusal::TooSoon(31)));
+}
+
+#[test]
+fn a_human_borrows_signs_a_free_player_and_one_for_next_season() {
+    let mut w = world_on(d(2026, 7, 10));
+    buyer(&mut w, B);
+    let me = human(&mut w, B);
+    let surplus = player(&w, A, Status::Rotation);
+    w.persons[surplus.person.index()].birth = d(2006, 1, 1);
+    let free = player(&w, C, Status::Rotation);
+    let today = w.meta.today;
+    w.contracts[free.contract.index()].end = today.add_days(-1);
+    let mut sim = Simulation::new(w);
+    let offer = |person, loan, wage: i64| {
+        Intent::Offer(Proposal {
+            person,
+            loan,
+            fee: 0,
+            wage: wage as u32,
+            seasons: 1,
+        })
+    };
+    let paid = i64::from(sim.world().contracts[surplus.contract.index()].weekly_wage);
+    let few = sim.submit(me, offer(surplus.person, true, paid / 3));
+    assert_eq!(few, Err(Refusal::TooLittle(paid / 2)));
+    assert!(quote(sim.world(), B, surplus.person).unwrap().loan);
+    // a small club to a bigger one: he comes; and no one is ever bound to buy him
+    sim.world.clubs[A.index()].reputation = 1_000;
+    let done = sim.submit(me, offer(surplus.person, true, paid));
+    assert_eq!(done, Ok(Reaction::Signed(today.add_days(1))));
+    let loan = sim
+        .world()
+        .loan_of(surplus.person, today.add_days(1))
+        .unwrap();
+    let bound = |c: &ofm_world::Clause| matches!(c.kind, ClauseKind::Obligation(_));
+    assert!(!sim.world().clauses_of(loan).iter().any(bound));
+
+    let q = quote(sim.world(), B, free.person).unwrap();
+    assert_eq!((q.way, q.price), (Way::Free, None));
+    let done = sim.submit(me, offer(free.person, false, q.wage * 2));
+    assert_eq!(done, Ok(Reaction::Signed(today.add_days(1))));
+
+    // out of the window: only the free players, and those at the end of their contract
+    let mut w = world_on(d(2027, 3, 10));
+    buyer(&mut w, B);
+    let me = human(&mut w, B);
+    let him = player(&w, A, Status::Rotation);
+    assert_eq!(quote(&w, B, him.person), Err(Barrier::Closed));
+    let end = contract_end(&w, NationId(0), w.meta.today, 1);
+    w.contracts[him.contract.index()].end = end;
+    w.clubs[A.index()].reputation = 1_000;
+    let q = quote(&w, B, him.person).unwrap();
+    assert_eq!((q.way, q.start), (Way::Later, end.add_days(1)));
+    let mut sim = Simulation::new(w);
+    let done = sim.submit(me, offer(him.person, false, q.wage * 2));
+    assert_eq!(done, Ok(Reaction::Signed(end.add_days(1))));
+    assert_eq!(sim.world().club_on(him.person, end), Some(A));
+    assert_eq!(sim.world().club_on(him.person, end.add_days(1)), Some(B));
+}
+
+#[test]
+fn a_human_answers_the_offers_for_his_players() {
+    let mut w = world_on(d(2026, 7, 10));
+    let him = player(&w, A, Status::Key);
+    buyer(&mut w, B);
+    buyer(&mut w, C);
+    let me = human(&mut w, A);
+    let offer = |w: &World, club| deal(w, club, &him, ContractKind::Permanent, 1_000_000);
+    let (b, c) = (offer(&w, B), offer(&w, C));
+    // his only good player: his club would not sell him, a human may
+    assert_eq!(super::deal::barrier(&w, &b), None);
+    assert!(leaves_to_him(&mut w, &b) && leaves_to_him(&mut w, &b) && leaves_to_him(&mut w, &c));
+    assert_eq!(w.managers[me].bids.len(), 2);
+    let released = Deal {
+        released: true,
+        ..b.clone()
+    };
+    assert!(
+        !leaves_to_him(&mut w, &released),
+        "une clause se paie sans son avis"
+    );
+    let answer = |club, reply| Intent::Reply {
+        club,
+        player: him.person,
+        reply,
+    };
+    let mut sim = Simulation::new(w);
+    assert_eq!(
+        sim.submit(me, answer(ClubId(3), Reply::Accept)),
+        Err(Refusal::NoBid)
+    );
+    let mood = sim.world().persons[him.person.index()].mood;
+    assert_eq!(
+        sim.submit(me, answer(C, Reply::Refuse)),
+        Ok(Reaction::Noted)
+    );
+    assert_eq!(sim.world().persons[him.person.index()].mood, mood);
+    assert!(refused(sim.world()).contains(&(C, him.person)));
+    // a club that sees no profit in it does not come back at any price
+    let mut other = Simulation::new(sim.world().clone());
+    let greedy = other.submit(me, answer(B, Reply::Ask(900_000_000)));
+    assert!(matches!(
+        greedy,
+        Ok(Reaction::Failed(TalkEnd::TooExpensive { .. }))
+    ));
+    assert!(other.world().managers[me].bids.is_empty());
+    let day = other.world().meta.today;
+    let price = value(other.world(), him.person, day).max(1_000_000) as u32;
+    other.world.managers[me].bids = sim.world().managers[me].bids.clone();
+    assert_eq!(
+        other.submit(me, answer(B, Reply::Ask(price))),
+        Ok(Reaction::Sold)
+    );
+    let sold = other
+        .world()
+        .owner_contract(him.person, day.add_days(1))
+        .unwrap();
+    assert_eq!(other.world().contracts[sold.index()].fee, price);
+
+    assert_eq!(sim.submit(me, answer(B, Reply::Accept)), Ok(Reaction::Sold));
+    let w = sim.world();
+    assert_eq!(w.club_on(him.person, day.add_days(1)), Some(B));
+    assert!(w.managers[me].bids.is_empty() && w.validate() == Ok(()));
+}
+
+#[test]
+fn an_offer_left_without_an_answer_expires_and_a_player_kept_from_a_big_club_minds() {
+    let mut w = world_on(d(2026, 7, 10));
+    let him = player(&w, A, Status::Key);
+    buyer(&mut w, B);
+    let me = human(&mut w, A);
+    let mut d = deal(&w, B, &him, ContractKind::Permanent, 1_000_000);
+    d.marks.level = 25;
+    assert!(leaves_to_him(&mut w, &d));
+    let mut expired = w.clone();
+    expired.meta.today = w.managers[me].bids[0].until;
+    expire(&mut expired);
+    assert_eq!(expired.managers[me].bids.len(), 1);
+    expired.meta.today = expired.meta.today.add_days(1);
+    expire(&mut expired);
+    assert!(expired.managers[me].bids.is_empty());
+    assert_eq!(expired.talks.last().unwrap().end, TalkEnd::NotForSale);
+
+    let mood = w.persons[him.person.index()].mood;
+    let mut sim = Simulation::new(w);
+    let no = Intent::Reply {
+        club: B,
+        player: him.person,
+        reply: Reply::Refuse,
+    };
+    assert_eq!(sim.submit(me, no), Ok(Reaction::Noted));
+    assert!(sim.world().persons[him.person.index()].mood < mood);
+    assert!(
+        sim.world()
+            .has_episode(him.person, ofm_world::Cause::Blocked)
+    );
+}
+
+#[test]
+fn a_human_extends_and_breaks_contracts() {
+    let mut w = world_on(d(2026, 10, 10));
+    let him = player(&w, A, Status::Key);
+    let season_end = contract_end(&w, NationId(0), w.meta.today, 1);
+    w.contracts[him.contract.index()].end = season_end;
+    buyer(&mut w, A);
+    let me = human(&mut w, A);
+    let (wage, most) = extension(&w, A, him.person).unwrap();
+    assert!(wage > 0 && most > 0);
+    let extend = |wage: i64, seasons| Intent::Extend {
+        player: him.person,
+        wage: wage as u32,
+        seasons,
+    };
+    let mut sim = Simulation::new(w);
+    let little = sim.submit(me, extend(wage / 2, 1));
+    assert!(matches!(little, Ok(Reaction::Failed(TalkEnd::Declined(_)))));
+    assert_eq!(
+        sim.submit(me, extend(wage, most + 1)),
+        Err(Refusal::TooLong(most))
+    );
+    let done = sim.submit(me, extend(wage * 3 / 2, most));
+    let end = contract_end(
+        sim.world(),
+        NationId(0),
+        season_end.add_days(1),
+        most.into(),
+    );
+    assert_eq!(done, Ok(Reaction::Extended(end)));
+    let c = &sim.world().contracts[him.contract.index()];
+    assert_eq!((c.end, i64::from(c.weekly_wage)), (end, wage * 3 / 2));
+
+    let cost = release_cost(sim.world(), him.contract);
+    let paid = sim.world().account(A).line(Line::Severance);
+    assert_eq!(
+        sim.submit(me, Intent::Release(him.person)),
+        Ok(Reaction::Freed(cost))
+    );
+    let w = sim.world();
+    assert_eq!(w.account(A).line(Line::Severance), paid - cost);
+    assert_eq!(w.club_on(him.person, w.meta.today.add_days(1)), None);
+    assert_eq!(
+        sim.submit(
+            me,
+            Intent::Release(player(sim.world(), B, Status::Key).person)
+        ),
+        Err(Refusal::NotHisPlayer)
+    );
+}
+
+#[test]
+fn a_club_whose_coach_recruits_buys_and_sells_nothing_on_its_own() {
+    let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
+    let me = sim.take_charge(A, ("Alex", "Martin"), None).unwrap();
+    sim.submit(me, Intent::Recruit(true)).unwrap_err(); // he starts tomorrow
+    sim.advance_day();
+    assert_eq!(sim.submit(me, Intent::Recruit(true)), Ok(Reaction::Noted));
+    let w = sim.world();
+    let start = w.meta.today;
+    let regular = |w: &World| -> Vec<PersonId> {
+        let s = Squad::new(w, A, w.meta.today.add_days(1));
+        let mut all: Vec<PersonId> = s.members.iter().map(|m| m.person).collect();
+        all.sort_unstable();
+        all
+    };
+    let before = regular(w);
+    // two players for sale: one at a bargain, one on loan
+    let squad = squad(w, A);
+    let lent = (squad.members.iter())
+        .filter(|m| w.contracts[m.contract.index()].end > contract_end(w, NationId(0), start, 1))
+        .map(|m| m.person);
+    let listed: Vec<PersonId> = lent.take(4).collect();
+    for (i, p) in listed.iter().enumerate() {
+        let price = (i < 3).then_some((value(sim.world(), *p, start) / 2).max(1) as u32);
+        let list = Intent::List { player: *p, price };
+        assert_eq!(sim.submit(me, list), Ok(Reaction::Noted));
+    }
+    let mut seen = Vec::new();
+    while sim.world().meta.today < d(2026, 9, 5) {
+        sim.advance_day();
+        seen.extend(
+            sim.world().managers[me]
+                .bids
+                .iter()
+                .map(|b| (b.club, b.person, b.on)),
+        );
+    }
+    seen.sort_unstable();
+    seen.dedup();
+    assert!(!seen.is_empty(), "aucune offre pour des joueurs bradés");
+    let w = sim.world();
+    let trimmed = regular(w);
+    assert!(
+        trimmed.iter().all(|p| before.contains(p)),
+        "un achat sans son accord"
+    );
+    let limit = profile(w, NationId(0)).registration().squad;
+    assert!(trimmed.len() == before.len() || trimmed.len() >= usize::from(limit));
+    assert_eq!(w.validate(), Ok(()));
 }

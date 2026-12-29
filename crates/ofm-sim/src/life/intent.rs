@@ -6,12 +6,15 @@ use std::{fmt, mem};
 use ofm_core::{Date, Rng};
 use ofm_rules::{Family, Position, Weeks};
 use ofm_world::generate::add_staff;
-use ofm_world::{Cause, ClubId, Exit, Focus, Job, Manager, PersonId, Plan, Pledge, World};
+use ofm_world::{
+    Cause, ClauseKind, ClubId, Exit, Focus, Job, Manager, PersonId, Plan, Pledge, TalkEnd, World,
+};
 
 use super::board::{self, Demand, No};
 use super::press::{self, Echo};
 use super::talks::{self, Heard, Meeting, Say, Tell};
 use super::{Group, coaches};
+use crate::market::{self, Barrier, Proposal, Reply};
 use crate::{Simulation, training};
 
 /// Age, and skill at most, of a human who starts.
@@ -49,6 +52,34 @@ pub enum Intent {
         player: PersonId,
         family: Option<Family>,
     },
+    /// Whether he sees to the transfers and the contracts himself.
+    Recruit(bool),
+    Offer(Proposal),
+    /// To the offer of a club for one of his players.
+    Reply {
+        club: ClubId,
+        player: PersonId,
+        reply: Reply,
+    },
+    /// Puts a player up for sale at a price, or on loan.
+    List {
+        player: PersonId,
+        price: Option<u32>,
+    },
+    Unlist(PersonId),
+    /// To stay so many seasons after this one.
+    Extend {
+        player: PersonId,
+        wage: u32,
+        seasons: u8,
+    },
+    /// Breaks his contract.
+    Release(PersonId),
+    /// Whether to buy a player on loan, at the price agreed, when the loan ends.
+    TakeUp {
+        player: PersonId,
+        yes: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +97,15 @@ pub enum Reaction {
     Resigned,
     /// It is as he wishes.
     Noted,
+    /// The player comes on that day.
+    Signed(Date),
+    /// No one agreed, and why.
+    Failed(TalkEnd),
+    /// The player stays until that day.
+    Extended(Date),
+    /// The player goes tomorrow, for what was paid to him.
+    Freed(i64),
+    Sold,
 }
 
 /// Why nothing was done.
@@ -88,6 +128,14 @@ pub enum Refusal {
     BadPlan,
     /// Goalkeepers train apart already.
     Keeper,
+    /// The rules, or the money, do not allow it.
+    Barred(Barrier),
+    /// So many seasons at most.
+    TooLong(u8),
+    /// So much a week at least.
+    TooLittle(i64),
+    /// The offer is gone.
+    NoBid,
 }
 
 impl fmt::Display for Refusal {
@@ -104,6 +152,11 @@ impl fmt::Display for Refusal {
             Refusal::NoReply => write!(f, "aucune réponse sous ce numéro"),
             Refusal::BadPlan => write!(f, "cette équipe n'est pas possible"),
             Refusal::Keeper => write!(f, "les gardiens s'entraînent déjà à part"),
+            Refusal::Barred(barrier) => write!(f, "impossible : {barrier}"),
+            Refusal::TooLong(1) => write!(f, "une saison au plus"),
+            Refusal::TooLong(most) => write!(f, "{most} saisons au plus"),
+            Refusal::TooLittle(least) => write!(f, "{least} par semaine au moins"),
+            Refusal::NoBid => write!(f, "cette offre n'est plus sur la table"),
             Refusal::Board(No::Broke) => {
                 write!(f, "la direction refuse : le club n'en a pas les moyens")
             }
@@ -280,6 +333,47 @@ impl Simulation {
                     }
                 }
                 self.world.managers[manager].plan = plan;
+                Ok(Reaction::Noted)
+            }
+            Intent::Recruit(yes) => {
+                let m = &mut self.world.managers[manager];
+                m.recruits = yes;
+                if !yes {
+                    // his club answers from now on: what he had started is dropped
+                    m.bids.clear();
+                    m.listed.clear();
+                    m.options.clear();
+                }
+                Ok(Reaction::Noted)
+            }
+            Intent::Offer(offer) => market::propose(self, club, offer),
+            Intent::Reply {
+                club: buyer,
+                player,
+                reply,
+            } => market::reply(self, manager, (buyer, player), reply),
+            Intent::List { player, price } => {
+                market::list(&mut self.world, manager, club, player, Some(price))
+            }
+            Intent::Unlist(player) => market::list(&mut self.world, manager, club, player, None),
+            Intent::Extend {
+                player,
+                wage,
+                seasons,
+            } => market::extend(self, club, player, wage, seasons),
+            Intent::Release(player) => market::part_with(self, club, player),
+            Intent::TakeUp { player, yes } => {
+                let loan = w.loan_of(player, today).filter(|c| w.club_of(*c) == club);
+                let option = loan.filter(|c| {
+                    let clauses = w.clauses_of(*c).iter();
+                    clauses
+                        .into_iter()
+                        .any(|c| matches!(c.kind, ClauseKind::Option(_)))
+                });
+                option.ok_or(Refusal::NoBid)?;
+                let options = &mut self.world.managers[manager].options;
+                options.retain(|p| *p != player);
+                options.extend(yes.then_some(player));
                 Ok(Reaction::Noted)
             }
             Intent::Train(weeks) => {

@@ -389,6 +389,7 @@ fn cause_text(cause: Cause) -> &'static str {
         Cause::TakenBack => "réintégré",
         Cause::Friend => "un proche a été écarté",
         Cause::WantsAway => "veut partir",
+        Cause::Blocked => "retenu alors qu'un meilleur club le voulait",
     }
 }
 

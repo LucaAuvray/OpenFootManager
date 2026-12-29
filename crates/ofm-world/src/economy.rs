@@ -215,6 +215,8 @@ pub enum TalkEnd {
     Declined(Marks),
     /// The player preferred another club.
     ChoseAnother,
+    /// The human who coaches the player keeps him.
+    NotForSale,
 }
 
 /// How a club's talks for a player ended; kept for some days.
