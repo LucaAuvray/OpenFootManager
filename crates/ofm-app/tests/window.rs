@@ -85,7 +85,7 @@ fn a_game_begins_goes_on_and_is_found_again() {
     let folder = Folder::new("begin");
     let mut h = open(&folder.0);
     begin(&mut h);
-    assert_eq!(screen(&h), Screen::News);
+    assert_eq!(screen(&h), Screen::News(None));
     assert_eq!(h.state().head().unwrap().club, "Racing Mialditir");
 
     // Space goes on until the first match, whose line-up is shown before it is played

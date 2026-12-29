@@ -251,6 +251,17 @@ pub struct Manager {
     pub listed: Vec<Listing>,
     /// Players on loan he will buy when the loan ends, at the price agreed.
     pub options: Vec<PersonId>,
+    /// The injuries of his players over the last weeks, by day.
+    pub infirmary: Vec<Hurt>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hurt {
+    /// The default date for whoever was out already when he took charge.
+    pub on: Date,
+    pub person: PersonId,
+    /// First day he can play again.
+    pub until: Date,
 }
 
 /// An offer of another club for a player of a human: what they and the player agree on.
@@ -315,6 +326,7 @@ impl Manager {
             bids: Vec::new(),
             listed: Vec::new(),
             options: Vec::new(),
+            infirmary: Vec::new(),
         }
     }
 }
@@ -508,7 +520,8 @@ impl World {
                     .iter()
                     .all(|b| b.club.index() < self.clubs.len() && player(b.person))
                     && m.listed.iter().all(|l| player(l.person))
-                    && m.options.iter().all(|p| player(*p)),
+                    && m.options.iter().all(|p| player(*p))
+                    && m.infirmary.iter().all(|h| player(h.person)),
                 "managers",
                 i,
                 "offre ou joueur inconnus",

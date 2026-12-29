@@ -1,0 +1,250 @@
+# Fil d'actualités de l'entraîneur humain. Chaque sujet a une rubrique, un poids (de 0 à 100 : les plus lourds en
+# premier un même jour) et plusieurs façons d'être raconté. stops = true : « Continuer » s'arrête dessus.
+# Champs remplacés dans les textes, selon le sujet : {club}, {adversaire}, {joueur}, {score}, {montant}, {date},
+# {competition}, {nombre}, {motif}, {resultats}.
+
+days = 21           # jours gardés dans le fil
+elsewhere = 2       # au plus tant de nouvelles d'un même sujet par jour sur les autres clubs
+long_injury = 21    # une blessure n'arrête « Continuer » qu'à partir de ce nombre de jours
+expiry = 180        # jours avant la fin d'un contrat où le fil la rappelle
+
+[[stories]]
+story = "big_win"
+group = "results"
+weight = 80
+texts = [
+  "Démonstration contre {adversaire} : {score}.",
+  "{adversaire} balayé : {score}.",
+  "Large succès face à {adversaire}, {score}.",
+]
+
+[[stories]]
+story = "win"
+group = "results"
+weight = 70
+texts = [
+  "Victoire contre {adversaire} : {score}.",
+  "{adversaire} battu : {score}.",
+  "Vous l'emportez face à {adversaire}, {score}.",
+]
+
+[[stories]]
+story = "draw"
+group = "results"
+weight = 65
+texts = [
+  "Match nul contre {adversaire} : {score}.",
+  "Vous partagez les points avec {adversaire}, {score}.",
+  "Ni vainqueur ni vaincu face à {adversaire} : {score}.",
+]
+
+[[stories]]
+story = "defeat"
+group = "results"
+weight = 70
+texts = [
+  "Défaite contre {adversaire} : {score}.",
+  "{adversaire} vous bat, {score}.",
+  "Vous vous inclinez face à {adversaire} : {score}.",
+]
+
+[[stories]]
+story = "heavy_defeat"
+group = "results"
+weight = 80
+texts = [
+  "Lourde défaite contre {adversaire} : {score}.",
+  "{adversaire} vous surclasse, {score}.",
+  "Déroute face à {adversaire} : {score}.",
+]
+
+[[stories]]
+story = "round"
+group = "results"
+weight = 20
+texts = [
+  "{competition}, les autres résultats : {resultats}.",
+  "Ailleurs en {competition} : {resultats}.",
+]
+
+[[stories]]
+story = "trophy"
+group = "results"
+weight = 90
+texts = [
+  "{club} remporte la compétition {competition}.",
+  "{competition} : {club} soulève le trophée.",
+]
+
+[[stories]]
+story = "promoted"
+group = "club"
+weight = 100
+stops = true
+texts = [
+  "Votre club monte à l'échelon supérieur.",
+  "C'est fait : {club} est promu.",
+]
+
+[[stories]]
+story = "relegated"
+group = "club"
+weight = 100
+stops = true
+texts = [
+  "Votre club descend à l'échelon inférieur.",
+  "{club} est relégué.",
+]
+
+[[stories]]
+story = "signing"
+group = "transfers"
+weight = 60
+texts = [
+  "{joueur} arrive au club : {montant}.",
+  "Recrue : {joueur} ({montant}).",
+  "{joueur} rejoint votre effectif, {montant}.",
+]
+
+[[stories]]
+story = "sale"
+group = "transfers"
+weight = 60
+texts = [
+  "{joueur} part à {adversaire} : {montant}.",
+  "{joueur} quitte le club pour {adversaire} ({montant}).",
+  "Départ : {joueur}, direction {adversaire}, {montant}.",
+]
+
+[[stories]]
+story = "transfer"
+group = "elsewhere"
+weight = 30
+texts = [
+  "{joueur} passe à {club} pour {montant}.",
+  "{club} recrute {joueur} : {montant}.",
+  "Mercato : {joueur} signe à {club}, {montant}.",
+]
+
+[[stories]]
+story = "offer"
+group = "transfers"
+weight = 95
+stops = true
+texts = [
+  "{adversaire} veut {joueur} et propose {montant}. Réponse attendue avant le {date}.",
+  "Offre reçue pour {joueur} : {adversaire}, {montant}. À étudier avant le {date}.",
+]
+
+[[stories]]
+story = "injury"
+group = "squad"
+weight = 75
+stops = true
+texts = [
+  "{joueur} se blesse : {motif}, retour vers le {date}.",
+  "Blessure pour {joueur} : {motif}. Il est attendu vers le {date}.",
+  "{joueur} à l'infirmerie, {motif}. Retour vers le {date}.",
+]
+
+[[stories]]
+story = "suspension"
+group = "squad"
+weight = 55
+texts = [
+  "{joueur} est suspendu ({motif}). Matchs à manquer : {nombre}.",
+  "Suspension pour {joueur}, {motif}. Matchs à manquer : {nombre}.",
+]
+
+[[stories]]
+story = "unhappy"
+group = "squad"
+weight = 85
+stops = true
+texts = [
+  "{joueur} veut quitter le club.",
+  "{joueur} demande à partir.",
+]
+
+[[stories]]
+story = "promise_kept"
+group = "squad"
+weight = 40
+texts = [
+  "Vous avez tenu parole : {joueur} s'en souviendra.",
+  "Promesse tenue envers {joueur}.",
+]
+
+[[stories]]
+story = "promise_broken"
+group = "squad"
+weight = 78
+texts = [
+  "{joueur} vous reproche une promesse non tenue.",
+  "Promesse rompue : {joueur} vous en veut.",
+]
+
+[[stories]]
+story = "youth"
+group = "squad"
+weight = 50
+texts = [
+  "Nouvelle génération au centre de formation. Arrivées : {nombre}.",
+  "Le centre de formation ouvre ses portes. Jeunes recrutés : {nombre}.",
+]
+
+[[stories]]
+story = "expiry"
+group = "squad"
+weight = 58
+texts = [
+  "Contrats qui finissent le {date} : {nombre}. Ces joueurs peuvent désormais s'engager ailleurs.",
+  "Fin de contrat le {date}, joueurs concernés : {nombre}. D'autres clubs peuvent les approcher.",
+]
+
+[[stories]]
+story = "press"
+group = "club"
+weight = 60
+texts = [
+  "La presse attend vos réponses. Questions : {nombre}.",
+  "Conférence de presse. Questions en attente : {nombre}.",
+]
+
+[[stories]]
+story = "ultimatum"
+group = "club"
+weight = 98
+stops = true
+texts = [
+  "Votre direction vous lance un ultimatum : {nombre} points à prendre sur les prochains matchs.",
+  "Vous jouez votre place. Points exigés par la direction : {nombre}.",
+]
+
+[[stories]]
+story = "sanction"
+group = "club"
+weight = 92
+stops = true
+texts = [
+  "Le contrôle financier sanctionne le club : {motif}.",
+  "Sanction financière : {motif}.",
+]
+
+[[stories]]
+story = "coach_out"
+group = "elsewhere"
+weight = 35
+texts = [
+  "{joueur} n'est plus l'entraîneur à {club} : {motif}.",
+  "{club} change d'entraîneur. {joueur} : {motif}.",
+]
+
+[[stories]]
+story = "coach_in"
+group = "elsewhere"
+weight = 32
+texts = [
+  "{joueur} prend les commandes à {club}.",
+  "{club} nomme {joueur} entraîneur.",
+]

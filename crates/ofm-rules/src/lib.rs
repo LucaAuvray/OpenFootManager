@@ -10,6 +10,7 @@ mod format;
 mod league_phase;
 mod life;
 mod match_rules;
+mod news;
 mod player;
 mod ranking;
 mod rules;
@@ -57,6 +58,7 @@ pub use match_rules::{
     Ailment, AilmentKind, InjuryCause, MatchRules, SkillMixes, Skills, Weather, WeatherEffect,
     WeatherRules,
 };
+pub use news::{Group, NewsRules, Story, StoryRules};
 pub use player::{Attr, Position};
 pub use ranking::{Played, Ranking, Row, Separator, Split, rank, rank_from};
 pub use rules::{

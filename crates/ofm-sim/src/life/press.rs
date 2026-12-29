@@ -10,7 +10,7 @@ use super::talks::{Draw, draws, feel, shift};
 /// Recent results, in hundredths of a point more or less than expected, that make a run.
 const RUN: i16 = 280;
 /// Goals between two teams from which a match is one-sided.
-const ONE_SIDED: i32 = 3;
+pub(crate) const ONE_SIDED: i32 = 3;
 /// Injured players from which the press counts them.
 const MANY_HURT: usize = 5;
 

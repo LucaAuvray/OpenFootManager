@@ -24,6 +24,7 @@ pub use talks::{Heard, Meeting, Say, Tell};
 
 pub(crate) use coaches::{Coaches, contract_ends, give_up, hire, searches};
 pub(crate) use mood::{Group, drive};
+pub(crate) use press::ONE_SIDED;
 pub(crate) use talks::{feel, join};
 
 use crate::{Simulation, in_parallel, plan};

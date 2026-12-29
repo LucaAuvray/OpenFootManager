@@ -1,14 +1,15 @@
 //! A screen described as data: whoever draws it knows neither the world nor the rules.
 
 use ofm_core::Date;
-use ofm_rules::Position;
+use ofm_rules::{Group, Position};
 use ofm_sim::{Intent, Proposal, Reply};
 use ofm_world::{ClubId, EditionId, FixtureId, NationId, PersonId};
 
 /// What can be looked at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screen {
-    News,
+    /// Of one kind, or all.
+    News(Option<Group>),
     Squad(ClubId),
     Academy(ClubId),
     Player(PersonId),

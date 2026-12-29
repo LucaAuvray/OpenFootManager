@@ -5,6 +5,7 @@ pub mod film;
 pub mod life;
 pub mod market;
 pub mod matches;
+pub mod news;
 pub mod person;
 mod screens;
 mod text;

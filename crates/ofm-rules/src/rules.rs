@@ -6,6 +6,7 @@ use crate::development::Development;
 use crate::economy::{Control, Finance, Market, Registration, TransferWindow, check_windows};
 use crate::life::{Life, Press};
 use crate::match_rules::MatchRules;
+use crate::news::NewsRules;
 use crate::tactics::Tactics;
 use crate::{DateRule, Interval};
 
@@ -327,6 +328,7 @@ pub struct RuleSet {
     pub development: Development,
     pub life: Life,
     pub press: Press,
+    pub news: NewsRules,
     pub calendars: Vec<CalendarModel>,
     pub profiles: Vec<NationProfile>,
     /// Continental competitions; `None` when `data/continental/` is absent.
@@ -763,6 +765,7 @@ impl RuleSet {
             &read_file(dir, "development.toml")?,
             &read_file(dir, "dressing_room.toml")?,
             &read_file(dir, "press.toml")?,
+            &read_file(dir, "news.toml")?,
             &pairs(&calendars),
             &pairs(&nations),
         )?;
@@ -826,6 +829,7 @@ impl RuleSet {
             .map_err(in_file("development.toml"))?;
         self.life.check().map_err(in_file("dressing_room.toml"))?;
         self.press.check().map_err(in_file("press.toml"))?;
+        self.news.check().map_err(in_file("news.toml"))?;
         ensure(!self.calendars.is_empty(), "", "aucun modèle de calendrier")
             .map_err(in_file("calendars/"))?;
         ensure(!self.profiles.is_empty(), "", "aucun profil de nation")
@@ -875,6 +879,7 @@ pub(crate) fn from_texts(
     development: &str,
     life: &str,
     press: &str,
+    news: &str,
     calendars: &[(&str, &str)],
     nations: &[(&str, &str)],
 ) -> Result<RuleSet, RulesError> {
@@ -891,6 +896,7 @@ pub(crate) fn from_texts(
         development: parse("development.toml", development)?,
         life: parse("dressing_room.toml", life)?,
         press: parse("press.toml", press)?,
+        news: parse("news.toml", news)?,
         calendars: calendars
             .iter()
             .map(|(file, text)| parse(file, text))
@@ -1005,6 +1011,7 @@ mod tests {
             &read("development.toml"),
             &read("dressing_room.toml"),
             &read("press.toml"),
+            &read("news.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -1027,6 +1034,7 @@ mod tests {
             &read("development.toml"),
             &read("dressing_room.toml"),
             &read("press.toml"),
+            &read("news.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -1053,6 +1061,7 @@ mod tests {
             &read("development.toml"),
             &read("dressing_room.toml"),
             &read("press.toml"),
+            &read("news.toml"),
             &[("calendars/c.toml", &late)],
             &[("nations/x.toml", &read("nations/compact.toml"))],
         )
@@ -1096,6 +1105,7 @@ mod tests {
                 &read("development.toml"),
                 &read("dressing_room.toml"),
                 &read("press.toml"),
+                &read("news.toml"),
                 &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
                 &[("nations/x.toml", &nation)],
             )
@@ -1118,6 +1128,7 @@ mod tests {
             &read("development.toml"),
             &read("dressing_room.toml"),
             &read("press.toml"),
+            &read("news.toml"),
             &[("calendars/c.toml", &cal)],
             &[("nations/x.toml", &read("nations/compact.toml"))],
         )
@@ -1176,6 +1187,7 @@ mod tests {
                 &read("development.toml"),
                 &read("dressing_room.toml"),
                 &read("press.toml"),
+                &read("news.toml"),
                 &[("calendars/c.toml", &cal)],
                 &[("nations/x.toml", &nation)],
             )
@@ -1192,6 +1204,7 @@ mod tests {
             &read("development.toml"),
             &read("dressing_room.toml"),
             &read("press.toml"),
+            &read("news.toml"),
             &[("calendars/a.toml", &cal()), ("calendars/b.toml", &cal())],
             &[("nations/x.toml", &nation())],
         )
@@ -1218,6 +1231,7 @@ mod tests {
             &text("development.toml"),
             &text("dressing_room.toml"),
             &text("press.toml"),
+            &text("news.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &text("nations/compact.toml"))],
         )
@@ -1349,6 +1363,24 @@ mod tests {
                 "contre {adversaire} :",
                 "contre {rival} :",
                 "topics[8]",
+            ),
+            (
+                "news.toml",
+                "story = \"win\"",
+                "story = \"draw\"",
+                "stories",
+            ),
+            (
+                "news.toml",
+                "Match nul contre {adversaire}",
+                "Match nul contre {rival}",
+                "stories[2]",
+            ),
+            (
+                "news.toml",
+                "{joueur} veut quitter le club.",
+                "{joueur} veut {montant}.",
+                "stories[15]",
             ),
             ("match.toml", "odds = [25,", "odds = [95,", "weather"),
             ("match.toml", "striker = [", "winger2 = [", ""),

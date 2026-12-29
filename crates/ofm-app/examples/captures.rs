@@ -61,7 +61,7 @@ fn main() {
     shoot(&mut h, "arret");
     let club = ClubId(3);
     let mut screens = vec![
-        ("actualites", Screen::News),
+        ("actualites", Screen::News(None)),
         ("effectif", Screen::Squad(club)),
         ("tactique", Screen::Tactics),
         ("entrainement", Screen::Training),

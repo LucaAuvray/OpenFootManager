@@ -111,7 +111,7 @@ impl Page {
 
 /// The screens of the side menu, in order.
 pub fn menu(w: &World, manager: Option<usize>) -> Vec<(&'static str, Screen)> {
-    let mut all = vec![("Actualités", Screen::News)];
+    let mut all = vec![("Actualités", Screen::News(None))];
     if let Some(club) = manager.and_then(|m| own_club(w, m)) {
         all.extend([
             ("Effectif", Screen::Squad(club)),
@@ -147,7 +147,7 @@ pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
         today: w.meta.today,
     };
     let page = match (screen, eye.club, manager) {
-        (Screen::News, ..) => home::news(&eye),
+        (Screen::News(group), ..) => home::news(&eye, *group),
         (Screen::Squad(club), ..) => team::squad(&eye, *club),
         (Screen::Academy(club), ..) => team::academy(&eye, *club),
         (Screen::Player(person), ..) => player::player(&eye, *person),

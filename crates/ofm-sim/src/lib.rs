@@ -12,6 +12,7 @@ mod life;
 mod market;
 mod matchday;
 mod medical;
+mod news;
 mod plan;
 mod rest;
 mod season;
@@ -46,6 +47,7 @@ pub use market::{
 };
 pub use matchday::{Replay, replay};
 pub use medical::{Character, character, expected_return, injury_risk, load_at};
+pub use news::{News, Why, news, stops};
 pub use plan::{check_feasibility, national_continental_weeks};
 pub use selection::{LineUp, Missing, energy_at, line_up, next_fixture, team_strength};
 pub use training::{next_week, week_plan};
@@ -341,6 +343,7 @@ impl Simulation {
         report.fixtures = played.len() as u32;
         if !self.drawn_scores {
             medical::train(self, &played);
+            medical::admit(&mut self.world);
             market::day(self);
         }
         let kept = i32::from(self.world.rules.defaults.match_sheet_days);

@@ -518,6 +518,14 @@ pub(crate) fn season_sums(w: &World, team: TeamId, person: PersonId) -> [u32; 6]
     sum
 }
 
+pub(crate) fn ban_text(reason: BanReason) -> String {
+    match reason {
+        BanReason::Cautions(n) => format!("{n} jaunes"),
+        BanReason::SecondYellow => "second jaune".into(),
+        BanReason::Red => "carton rouge".into(),
+    }
+}
+
 /// Why a player cannot play today, if so.
 pub fn absence(w: &World, p: PersonId) -> String {
     let hurt = expected_return(w, p).map(|back| {
@@ -527,11 +535,7 @@ pub fn absence(w: &World, p: PersonId) -> String {
     });
     let bans = w.bans_of(p).iter().map(|b| {
         let plural = if b.matches > 1 { "s" } else { "" };
-        let reason = match b.reason {
-            BanReason::Cautions(n) => format!("{n} jaunes"),
-            BanReason::SecondYellow => "second jaune".into(),
-            BanReason::Red => "carton rouge".into(),
-        };
+        let reason = ban_text(b.reason);
         let edition = w.fixtures[b.fixture.index()].edition;
         let competition = name_of(w, crate::competition_of(w, edition).name);
         format!(

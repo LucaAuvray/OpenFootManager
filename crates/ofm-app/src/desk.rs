@@ -7,15 +7,18 @@ use std::thread::{self, JoinHandle};
 
 use ofm_core::Date;
 use ofm_rules::RuleSet;
-use ofm_sim::{Intent, Refusal, Simulation, new_game, next_fixture};
+use ofm_sim::{Intent, Refusal, Simulation, new_game, next_fixture, stops};
 use ofm_view::life::{own_club, reaction_lines};
 use ofm_view::market::club_name;
-use ofm_view::view::{Screen, View};
+use ofm_view::news::{news_text, news_tone};
+use ofm_view::view::{Screen, Tone, View};
 use ofm_view::{day_cell, menu, team_name, view};
 use ofm_world::{ClubId, FixtureId, GenParams, WorldSize, load, save};
 
 /// Days that go by at once without a club.
 const IDLE: i32 = 7;
+/// News told at once when the days stop: the others are in the feed.
+const TOLD: usize = 3;
 
 /// What the window asks for. Each order gets one last answer, `Answer::done`.
 pub enum Order {
@@ -180,7 +183,7 @@ impl Clerk {
             let manager = (!sim.world().managers.is_empty()).then_some(0);
             let club = manager.and_then(|m| own_club(sim.world(), m));
             Game {
-                screen: club.map_or(Screen::Clubs(None), |_| Screen::News),
+                screen: club.map_or(Screen::Clubs(None), |_| Screen::News(None)),
                 sim,
                 file,
                 manager,
@@ -362,7 +365,7 @@ impl Game {
                     Ok(manager) => {
                         self.manager = Some(manager);
                         self.dirty = true;
-                        self.screen = Screen::News;
+                        self.screen = Screen::News(None);
                         let club = club_name(self.sim.world(), club);
                         vec![good(format!("Vous dirigez {club} à partir de demain"))]
                     }
@@ -390,38 +393,31 @@ impl Game {
     /// Plays a day; says what should stop him.
     fn day(&mut self) -> Vec<Said> {
         let (had, coming) = (self.club(), self.next());
-        let warned = |game: &Game| {
-            let club = game.club();
-            club.is_some_and(|c| game.sim.world().seat(c).notice.is_some())
-        };
-        let already = warned(self);
         self.sim.advance_day();
         self.dirty = true;
         let w = self.sim.world();
-        let mut said = Vec::new();
         if let Some(club) = had.filter(|_| self.club().is_none()) {
-            self.screen = Screen::News;
+            self.screen = Screen::News(None);
             return vec![bad(format!(
                 "Vous n'êtes plus l'entraîneur de {}",
                 club_name(w, club)
             ))];
         }
         let played = coming.filter(|(f, _)| w.fixtures[f.index()].score.is_some());
-        let yesterday = w.meta.today.add_days(-1);
-        let manager = self.manager.map(|m| &w.managers[m]);
-        if manager.is_some_and(|m| m.bids.iter().any(|b| b.on == yesterday)) {
-            said.push(good("Un club vous fait une offre"));
-        }
-        if warned(self) && !already {
-            said.push(bad("La direction vous lance un ultimatum"));
-        }
+        let told = self.club().map_or(Vec::new(), |club| stops(w, club));
+        let mut said: Vec<Said> = (told.iter().take(TOLD))
+            .map(|n| Said {
+                good: news_tone(n) != Tone::Bad,
+                text: news_text(w, n),
+            })
+            .collect();
         if let Some((f, _)) = played {
             let score = w.fixtures[f.index()].score.as_ref();
             let score = score.map_or(String::new(), ofm_view::score_text);
             said.insert(0, good(format!("{} : {score}", self.fixture_text(f))));
             self.screen = Screen::Match(f);
         } else if !said.is_empty() {
-            self.screen = Screen::News;
+            self.screen = Screen::News(None);
         } else if had.is_none() && w.meta.today.days().rem_euclid(IDLE) == 0 {
             said.push(good("Une semaine passe"));
         }
@@ -461,4 +457,56 @@ pub fn data() -> PathBuf {
     beside
         .filter(|p| p.join("defaults.toml").is_file())
         .unwrap_or("data".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use ofm_rules::Story;
+
+    use super::*;
+
+    /// Days never go by over something that should stop them, and stop for nothing else.
+    #[test]
+    fn days_stop_for_what_the_rules_say() {
+        let data = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data"));
+        let rules = RuleSet::load_dir(&data).unwrap();
+        let sim = new_game(&GenParams::preset(WorldSize::Demo), rules, 7).unwrap();
+        let mut game = Game {
+            sim,
+            file: PathBuf::new(),
+            manager: None,
+            screen: Screen::Clubs(None),
+            announced: None,
+            dirty: false,
+        };
+        let club = ClubId(3);
+        let taken = game.obey(Order::Take(club, "Ada Lune".into()));
+        assert!(taken[0].good, "{taken:?}");
+        let (mut matches, mut others, mut quiet) = (0, 0, 0);
+        for _ in 0..200 {
+            let today = game.sim.world().meta.today;
+            let said = game.day();
+            if game.club().is_none() {
+                assert!(!said[0].good && game.screen == Screen::News(None));
+                break;
+            }
+            let w = game.sim.world();
+            let expected = stops(w, club);
+            let played = (w.fixtures_of_team(w.senior_team(club)).iter())
+                .any(|f| w.fixtures[f.index()].date == today);
+            assert_eq!(said.is_empty(), !played && expected.is_empty(), "{today}");
+            assert!(
+                !played || matches!(game.screen, Screen::Match(_)),
+                "{today}"
+            );
+            matches += u32::from(played);
+            others += u32::from(!expected.is_empty());
+            quiet += u32::from(said.is_empty());
+            assert!(expected.iter().all(|n| n.story != Story::Win));
+        }
+        assert!(
+            matches > 8 && others > 0 && quiet > 60,
+            "{matches} {others} {quiet}"
+        );
+    }
 }

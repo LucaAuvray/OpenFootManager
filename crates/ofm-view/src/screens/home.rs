@@ -1,17 +1,19 @@
 //! What is new, and what waits for him.
 
-use ofm_sim::{board_view, line_up, next_fixture};
+use ofm_rules::Group;
+use ofm_sim::{board_view, line_up, news as latest, next_fixture};
 
 use super::play::{fixture_columns, fixture_row};
-use super::{Eye, Page, heading, short};
+use super::{Eye, Page, day_cell, heading, short};
 use crate::market::club_name;
+use crate::news::{group_text, news_screen, news_text, news_tone};
 use crate::season_fixtures;
 use crate::view::{Act, Block, Cell, Screen, Table, Tone};
 
 /// Matches shown on each side of today.
 const AROUND: usize = 4;
 
-pub(super) fn news(eye: &Eye) -> Page {
+pub(super) fn news(eye: &Eye, group: Option<Group>) -> Page {
     let w = eye.w;
     let (Some(manager), Some(club)) = (eye.manager, eye.club) else {
         let text = match eye.manager {
@@ -75,7 +77,28 @@ pub(super) fn news(eye: &Eye) -> Page {
             .collect(),
         marked: vec![next.min(AROUND)],
     };
-    let left = vec![heading("Ce qui vous attend"), Block::Lines(waiting)];
+    let mut left = vec![heading("Ce qui vous attend"), Block::Lines(waiting)];
+    let mut day = None;
+    for n in latest(w, club) {
+        if group.is_some_and(|g| w.rules.news.story(n.story).group != g) {
+            continue;
+        }
+        let line = Cell::new(news_text(w, &n))
+            .tone(news_tone(&n))
+            .open(news_screen(&n));
+        if day != Some(n.on) {
+            day = Some(n.on);
+            left.extend([heading(day_cell(n.on).text), Block::Lines(Vec::new())]);
+        }
+        if let Some(Block::Lines(lines)) = left.last_mut() {
+            lines.push(line);
+        }
+    }
+    if day.is_none() {
+        left.push(Block::Lines(vec![
+            Cell::new("Aucune nouvelle ces derniers jours").tone(Tone::Muted),
+        ]));
+    }
     let right = vec![heading("Vos matchs"), Block::Table(matches)];
     let note = match next_fixture(w, team) {
         Some(f) => {
@@ -88,5 +111,7 @@ pub(super) fn news(eye: &Eye) -> Page {
         }
         None => "Aucun match prévu".into(),
     };
-    Page::new("Actualités", note, vec![Block::Columns(vec![left, right])])
+    let tabs = std::iter::once((None, "Tout")).chain(Group::ALL.map(|g| (Some(g), group_text(g))));
+    let tabs = tabs.map(|(g, label)| Act::open(label, Screen::News(g)));
+    Page::new("Actualités", note, vec![Block::Columns(vec![left, right])]).tabs(tabs.collect())
 }

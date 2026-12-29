@@ -2,7 +2,7 @@
 
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{InjuryCause, LoadRules, RuleSet};
-use ofm_world::{ClubId, FixtureId, Job, Person, PersonId, TeamId, World};
+use ofm_world::{ClubId, FixtureId, Hurt, Job, Person, PersonId, TeamId, World};
 
 use crate::training::{staff, week_of, week_plan};
 use crate::{Simulation, in_parallel};
@@ -157,6 +157,27 @@ pub(crate) fn keep_out(p: &mut Person, on: Date, row: usize, days: u16) {
     if back > p.fit_from {
         p.fit_from = back;
         p.ailment = row as u8 + 1;
+    }
+}
+
+/// Every human learns who of his players was hurt today.
+pub(crate) fn admit(w: &mut World) {
+    let today = w.meta.today;
+    let recent = today.add_days(-i32::from(w.rules.news.days));
+    for m in 0..w.managers.len() {
+        let mut known = std::mem::take(&mut w.managers[m].infirmary);
+        known.retain(|h| h.until > today || h.on >= recent);
+        if let Some(job) = w.owner_contract(w.managers[m].person, today) {
+            let arrives = w.contracts[job.index()].start == today;
+            let on = if arrives { Date::default() } else { today };
+            for person in w.squad_at(w.senior_team(w.club_of(job)), today) {
+                let until = w.persons[person.index()].fit_from;
+                if until > today && !known.iter().any(|h| (h.person, h.until) == (person, until)) {
+                    known.push(Hurt { on, person, until });
+                }
+            }
+        }
+        w.managers[m].infirmary = known;
     }
 }
 
