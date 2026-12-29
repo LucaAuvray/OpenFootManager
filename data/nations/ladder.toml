@@ -5,6 +5,8 @@ last_resort = "lots"
 pyramid = { top = 18, lower = 16, min = 10 }
 cup = { entry_rounds = [4, 3], lower_tier_home = true, tie = "penalties" }
 supercup = { format = "two", timing = "midseason" }
+# Effectif : comme par défaut, mais douze étrangers seulement.
+registration = { squad = 25, free_age = 21, foreigners = 12, loans = 6, loans_per_club = 3, clubs_per_season = 3 }
 [[boundaries]]
 down = 2
 up = 2

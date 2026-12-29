@@ -1,6 +1,7 @@
 //! `ofm`: headless command line for OpenFootManager.
 
 mod continental;
+mod market;
 mod matches;
 
 use std::collections::BTreeMap;
@@ -13,8 +14,8 @@ use ofm_core::{Date, Weekday};
 use ofm_rules::{Criterion, Ranking, RuleSet, Separator};
 use ofm_sim::{Simulation, league_ranking};
 use ofm_world::{
-    ClubId, CompetitionId, CompetitionKind, EditionId, GenParams, NationId, Outcome, Reason, Score,
-    Season, SeasonId, TeamId, TeamKind, World, WorldSize, load, save,
+    ClubId, CompetitionId, CompetitionKind, EditionId, GenParams, NationId, Outcome, Penalty,
+    Reason, Score, Season, SeasonId, TeamId, TeamKind, World, WorldSize, load, save,
 };
 
 const USAGE: &str = "usage :
@@ -24,6 +25,9 @@ const USAGE: &str = "usage :
   ofm calendrier <fichier> --club <nom> [--nation <nom>]
   ofm match <fichier> --club <nom> [--nation <nom>] [--date <AAAA-MM-JJ>]
   ofm joueurs <fichier> [--competition <nom> | --club <nom> [--nation <nom>]]
+  ofm effectif <fichier> --club <nom> [--nation <nom>]
+  ofm transferts <fichier> [--club <nom>] [--nation <nom>]
+  ofm finances <fichier> --club <nom> [--nation <nom>]
   ofm palmares <fichier> [--nation <nom>]
   ofm coefficients <fichier> [--clubs]
   ofm qualification <fichier> --club <nom> [--nation <nom>]
@@ -80,6 +84,23 @@ enum Command {
     Players {
         path: PathBuf,
         of: Players,
+    },
+    /// Players under contract.
+    Squad {
+        path: PathBuf,
+        club: String,
+        nation: Option<String>,
+    },
+    Transfers {
+        path: PathBuf,
+        /// The largest fees when absent.
+        club: Option<String>,
+        nation: Option<String>,
+    },
+    Finances {
+        path: PathBuf,
+        club: String,
+        nation: Option<String>,
     },
     Honours {
         path: PathBuf,
@@ -248,6 +269,28 @@ fn parse(args: &[String]) -> Result<Command, String> {
             };
             Ok(Command::Players { path, of })
         }
+        "effectif" => {
+            let (path, options) = file_and_options("effectif", rest)?;
+            let (club, nation) = club_and_nation("effectif", &options)?;
+            Ok(Command::Squad { path, club, nation })
+        }
+        "transferts" => {
+            let (path, options) = file_and_options("transferts", rest)?;
+            let (club, nation) = match options[..] {
+                [] => (None, None),
+                [("--nation", nation)] => (None, Some(nation.to_owned())),
+                _ => {
+                    let (club, nation) = club_and_nation("transferts", &options)?;
+                    (Some(club), nation)
+                }
+            };
+            Ok(Command::Transfers { path, club, nation })
+        }
+        "finances" => {
+            let (path, options) = file_and_options("finances", rest)?;
+            let (club, nation) = club_and_nation("finances", &options)?;
+            Ok(Command::Finances { path, club, nation })
+        }
         "qualification" => {
             let (path, options) = file_and_options("qualification", rest)?;
             let (club, nation) = club_and_nation("qualification", &options)?;
@@ -311,6 +354,22 @@ fn main() -> ExitCode {
             date,
         } => show_match(&path, &club, nation.as_deref(), date),
         Command::Players { path, of } => players(&path, &of),
+        Command::Squad { path, club, nation } => {
+            of_club(&path, &club, nation.as_deref(), market::contract_lines)
+        }
+        Command::Transfers {
+            path,
+            club: Some(club),
+            nation,
+        } => of_club(&path, &club, nation.as_deref(), market::transfer_lines),
+        Command::Transfers {
+            path,
+            club: None,
+            nation,
+        } => top_transfers(&path, nation.as_deref()),
+        Command::Finances { path, club, nation } => {
+            of_club(&path, &club, nation.as_deref(), market::account_lines)
+        }
         Command::Honours { path, nation } => honours(&path, nation.as_deref()),
         Command::Coefficients { path, clubs } => coefficients(&path, clubs),
         Command::Qualification { path, club, nation } => {
@@ -437,9 +496,19 @@ fn separator_text(by: Separator, (a, b): (i32, i32)) -> String {
     }
 }
 
-/// The league table as the league closes on it.
+/// The league table as the league closes on it, and the points withdrawn.
 fn table_lines(w: &World, edition: EditionId) -> Vec<String> {
-    ranking_lines(&league_ranking(w, edition), |team| team_name(w, team))
+    let mut lines = ranking_lines(&league_ranking(w, edition), |team| team_name(w, team));
+    let season = w.editions[edition.index()].season;
+    for s in w.sanctions.iter().filter(|s| s.season == season) {
+        let team = w.senior_team(s.club);
+        if let Penalty::Points(points) = s.penalty
+            && w.teams_in_edition(edition).any(|t| t == team)
+        {
+            lines.push(format!("{} : {points} points retirés", team_name(w, team)));
+        }
+    }
+    lines
 }
 
 /// One line per team, then one per tie-break.
@@ -891,6 +960,28 @@ fn players(path: &Path, of: &Players) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Prints what `lines` says of the club named `club`.
+fn of_club(
+    path: &Path,
+    club: &str,
+    nation: Option<&str>,
+    lines: fn(&World, ClubId) -> Vec<String>,
+) -> Result<(), Box<dyn Error>> {
+    let w = load(path)?;
+    let club = find_club(&w, club, nation)?;
+    lines(&w, club).iter().for_each(|line| println!("{line}"));
+    Ok(())
+}
+
+fn top_transfers(path: &Path, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let w = load(path)?;
+    let nation = nation.map(|n| find_nation(&w, n)).transpose()?;
+    for line in market::top_lines(&w, nation) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 fn honours(path: &Path, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
     let w = load(path)?;
     let nations: Vec<NationId> = match nation {
@@ -1088,6 +1179,30 @@ pub(crate) mod tests {
                 club: "Orsk".into(),
                 nation: Some("Vellaria".into()),
                 date: Date::from_ymd(2026, 11, 28),
+            })
+        );
+        let transfers = |club: Option<&str>, nation: Option<&str>| {
+            Ok(Command::Transfers {
+                path: "m.ofm".into(),
+                club: club.map(String::from),
+                nation: nation.map(String::from),
+            })
+        };
+        for (line, club, nation) in [
+            ("transferts m.ofm", None, None),
+            ("transferts m.ofm --nation Vellaria", None, Some("Vellaria")),
+            ("transferts m.ofm --club Orsk", Some("Orsk"), None),
+        ] {
+            assert_eq!(parse(&args(line)), transfers(club, nation), "{line}");
+        }
+        assert!(parse(&args("transferts m.ofm --date 2026-11-28")).is_err());
+        assert!(parse(&args("finances m.ofm")).is_err());
+        assert_eq!(
+            parse(&args("effectif m.ofm --club Orsk")),
+            Ok(Command::Squad {
+                path: "m.ofm".into(),
+                club: "Orsk".into(),
+                nation: None
             })
         );
         assert_eq!(

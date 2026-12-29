@@ -24,7 +24,7 @@ jusque-là un jeune garde son niveau, donc le niveau général baisse un peu cha
 
 | Repère | Valeur | Source |
 |---|---|---|
-| Fenêtres | deux par saison, 12 et 4 semaines au plus ; été 2026 : jusqu'au 1er septembre ; hiver : 1er janvier-1er février | RSTP art. 6 |
+| Fenêtres | deux par saison, 12 et 8 semaines au plus, 16 en tout ; été 2026 : jusqu'au 1er septembre ; hiver : 1er janvier-1er février | RSTP art. 6 |
 | Joueur libre | s'engage hors fenêtre si son contrat est déjà fini | RSTP art. 6 |
 | Durée d'un contrat | de la fin de la saison à 5 ans, 3 ans pour un mineur | RSTP art. 18 |
 | Accord avec un autre club | dans les six derniers mois du contrat | RSTP art. 18 |
@@ -34,6 +34,7 @@ jusque-là un jeune garde son niveau, donc le niveau général baisse un peu cha
 | Effectif | 25 joueurs de plus de 21 ans, dont 17 non formés sur place | championnat anglais |
 | Transferts payants | 14 % des transferts internationaux (2 843 sur 20 209 en 2022) | FIFA |
 | Revenu moyen d'un club | D1 des cinq grands : 120 à 405 M€ ; D2 anglaise 39 M£, D3 11,7, D4 6,6 | Deloitte 2026 |
+| Revenu du plus riche | par rapport à la moyenne de sa division : environ 2 fois en Angleterre, 4 en Allemagne, 6 en Espagne, 7 en France (2024/25) ; en Angleterre, au moins 5 fois le plus pauvre (715 M£ contre 138 en 2023/24) | Deloitte (Money League et Annual Review 2026), The Esk |
 | Salaires / revenus | 54 à 80 % en D1, 96 % en D2, 94 % en D3, 74 % en D4 | Deloitte 2026 |
 | Coût de l'effectif | 70 % des revenus au plus en coupe continentale ; amende selon l'excès | UEFA |
 
@@ -60,10 +61,10 @@ dans un ordre fixe, en revérifiant tout. Le nombre de fils ne change rien (comm
 - `Clause { contract, kind }` : table creuse. `Release(montant)`, `SellOn { percent, to }`, `Option(montant)`,
   `Obligation(montant)`.
 - `Payment { payer, payee, due, amount }` : échéances à venir, effacées une fois payées.
-- `Club::cash`, et `Account` : une ligne par club et par saison, avec les budgets fixés par la direction et
-  les montants par poste. **Trésorerie = trésorerie d'ouverture + somme des postes**, à l'unité près.
+- `Account` : une ligne par club et par saison, avec les budgets fixés par la direction et les montants par
+  poste ; la trésorerie n'est stockée nulle part. **Trésorerie = trésorerie d'ouverture + somme des postes**, à l'unité près.
 - `Sanction { club, season, on, kind, cause }`.
-- `Negotiation { on, club, person, outcome }` : refus et accords des 30 derniers jours, avec les raisons
+- `Talk { on, club, person, end }` : refus et accords des 30 derniers jours, avec les raisons
   chiffrées ; mémoire du club, qui n'insiste pas.
 - `Role::Retired` : ancien joueur ; ses attributs sont effacés (gain de place).
 
@@ -86,6 +87,12 @@ l'adversaire et l'enjeu) ; primes de coupe et de coupe continentale (entrée, vi
 part au coefficient) ; ventes ; aide de relégation deux saisons ; apport du propriétaire, plafonné, si la
 trésorerie est négative à la clôture.
 
+L'écart entre clubs dépend du niveau de la division (`place_gap`) : dans une grande élite, le premier gagne
+environ trois fois la moyenne et cinq à six fois le dernier ; en bas, moins de deux fois le dernier, parce que
+deux divisions voisines ont des revenus proches. Les sponsors suivent un club : sauf descente, il garde au moins
+90 % de ses revenus commerciaux d'une saison à l'autre (`loyalty`). Sans ces deux règles, le club le plus connu
+d'une division perdait jusqu'à neuf dixièmes de ses revenus en montant.
+
 **Dépenses** : salaires au jour près, charges, stade, centre de formation, fonctionnement, achats, agents,
 indemnités de rupture, solidarité, intérêts du découvert, amendes.
 
@@ -93,7 +100,11 @@ Versements et paies le dernier jour du mois ; classement, titres et bilan à la 
 l'ouverture, la direction fixe le budget salarial (revenu prévu × part) et le budget de transferts
 (excédent prévu et trésorerie au-delà d'une réserve). 80 % d'une vente s'ajoute au budget.
 
-**Contrôle** (`control` par profil et pour la confédération) : pertes cumulées sur trois saisons, et coût de
+Le propriétaire reprend la moitié de la trésorerie au-delà de 50 % des revenus : sans cette sortie, les clubs
+moyens accumulent plus d'un an de revenus en huit saisons.
+
+**Contrôle** (`control` par profil et pour la confédération) : pertes cumulées sur trois saisons (chacune en
+permet une part de ses propres revenus, si bien qu'un club relégué garde la marge de sa saison plus haute), et coût de
 l'effectif pour les clubs engagés en coupe continentale. Sanctions graduées selon les récidives sur quatre
 saisons : avertissement, amende, interdiction de recruter, retrait de points. Exclusion : reportée.
 
@@ -133,3 +144,25 @@ applique les clauses usuelles de baisse ou de hausse de salaire.
   argent des transferts conservé entre les clubs ; budgets respectés ; 18 joueurs et un gardien partout.
 - Réalisme : arrivées par club, part des transferts payants, salaires sur revenus, trésorerie médiane.
 - Reproductibilité : nombre de fils, rechargement en pleine fenêtre. Budgets : journée, sauvegarde.
+
+## 9. Réglages retenus après mesure
+
+Monde standard, graine 42, dix saisons :
+
+- Un club réfléchit un jour sur cinq ; un sur cinq cherche chaque mois pour la saison suivante.
+- Un joueur sans club demande 115 % du salaire habituel, puis dix points de moins par mois, jusqu'à 70 % ;
+  la recherche ne le préfère pas d'office, sinon les transferts payants disparaissent.
+- Un club garde trois places et 8 % de ses salaires pour ses recrues quand il prolonge ; il ne promeut un jeune
+  que jusqu'à 25 joueurs.
+- Un club dont les salaires dépassent son budget de 10 % propose ses joueurs les mieux payés.
+- Un jeune mûrit en une fois en juin de l'année de ses 19 ans ; ses clauses suivent sa valeur. À remplacer par la
+  progression du jalon 4, avec un nouveau réglage du volume du marché.
+
+Résultat : 4 à 7,5 arrivées par club et par an, dont un cinquième payantes ; salaires de 0,63 à 0,98 des revenus ;
+trésorerie médiane de 37 à 59 % des revenus ; la dixième saison, 21 sanctions pour pertes sur 500 clubs, dont
+trois retraits de points, et 11 pour coût d'effectif.
+
+Le marché resserre un peu l'élite : sur six graines, le champion figure parmi les quatre effectifs les plus forts
+dans 70 % des cas environ (à 3 ou 4 points près), contre 78 % au jalon 2. C'est juste la cible de 70 %. Deux
+réglages de la réponse des joueurs n'ont rien changé de mesurable. À reprendre avec la progression du jalon 4.
+La force d'une équipe se mesure le jour où la saison commence : plus tard, les retraités manquent.

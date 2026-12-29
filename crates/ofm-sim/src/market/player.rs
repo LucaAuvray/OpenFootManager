@@ -11,7 +11,7 @@ const LAST_AGES: (i32, i32) = (34, 38);
 const KEEPER_EXTRA: i32 = 2;
 
 /// Price of a player between clubs that have no reason to hurry.
-pub(crate) fn value(w: &World, person: PersonId, on: Date) -> i64 {
+pub fn value(w: &World, person: PersonId, on: Date) -> i64 {
     let (p, rules) = (&w.persons[person.index()], &w.rules.market);
     let age = i64::from(p.birth.age_on(on));
     let ability = i64::from(p.ability());
@@ -37,11 +37,16 @@ pub(crate) fn last_age(w: &World, person: PersonId) -> i32 {
     rng.range(LAST_AGES.0, LAST_AGES.1) + if keeper { KEEPER_EXTRA } else { 0 }
 }
 
-/// Seasons a contract starting on `start` may cover; 0 for a player about to stop.
+/// Seasons a contract signed today and starting on `start` may cover; 0 for a player about to stop.
 pub(crate) fn seasons_offered(w: &World, person: PersonId, start: Date) -> i32 {
-    let age = w.persons[person.index()].birth.age_on(start);
+    let birth = w.persons[person.index()].birth;
+    let age = birth.age_on(start);
     let most = w.rules.market.years.at(i64::from(age)) as i32;
-    let legal = if age < 18 { 3 } else { 5 };
+    let legal = if birth.age_on(w.meta.today) < 18 {
+        3
+    } else {
+        5
+    };
     most.min(legal).min(last_age(w, person) - age).max(0)
 }
 

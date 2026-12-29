@@ -328,4 +328,35 @@ mod tests {
         assert!(taken > 400_000_000);
         assert!((account(2).cash() - kept - taken).abs() <= 1);
     }
+
+    #[test]
+    fn sponsors_follow_a_club_that_goes_up() {
+        let mut rules = rules();
+        // more than any division pays, so that the rule alone settles their income
+        rules.finance.loyalty = 20_000;
+        let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules, 7).unwrap();
+        sim.advance_seasons(1);
+        let w = sim.world();
+        let [.., old, new] = w.seasons_of(NationId(0)) else {
+            panic!("two seasons");
+        };
+        let (mut up, mut down) = (0, 0);
+        for club in (0..w.clubs.len()).map(ClubId::from_index) {
+            let [.., past, now] = w.accounts_of(club) else {
+                panic!("two accounts");
+            };
+            let paid = w.accounts[past.index()].line(Line::Commercial);
+            let now = w.accounts[now.index()].commercial;
+            let followed = share(paid, w.rules.finance.loyalty);
+            let (before, after) = (w.tier_in(club, *old), w.tier_in(club, *new));
+            if after < before {
+                assert_eq!(now, followed, "{club:?} : {paid} puis {now}");
+                up += 1;
+            } else if after > before {
+                assert!(now < followed, "{club:?} : {paid} puis {now}");
+                down += 1;
+            }
+        }
+        assert!(up > 0 && down > 0);
+    }
 }

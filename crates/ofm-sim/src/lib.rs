@@ -29,7 +29,7 @@ pub use continental::{
     nation_ranking, nation_season_value, qualifying_season, season_points,
 };
 pub use league::league_ranking;
-pub use market::transfer_window;
+pub use market::{transfer_window, value as player_value};
 pub use matchday::{Replay, replay};
 pub use plan::{check_feasibility, national_continental_weeks};
 pub use selection::{energy_at, team_strength};

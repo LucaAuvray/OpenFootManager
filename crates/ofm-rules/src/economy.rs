@@ -205,6 +205,11 @@ pub struct Finance {
     /// last. Its share is its weight over those of the division.
     pub commercial_by_place: Curve,
     pub crowd_by_place: Curve,
+    /// How much these weights count, by the level of the division: all at 1000, clubs are equal at 0.
+    pub place_gap: Curve,
+    /// Share of its commercial income a club keeps at least from one season to the next, but after a
+    /// relegation: its sponsors follow it.
+    pub loyalty: u16,
     /// Shares of the broadcasting money: equal, by final rank, by audience.
     pub broadcast_split: [u16; 3],
     /// Shares of the running costs: stadium, academy; the rest is the staff and the offices.
@@ -248,6 +253,7 @@ impl Finance {
             ("running", &self.running),
             ("commercial_by_place", &self.commercial_by_place),
             ("crowd_by_place", &self.crowd_by_place),
+            ("place_gap", &self.place_gap),
         ] {
             curve.check(key)?;
         }

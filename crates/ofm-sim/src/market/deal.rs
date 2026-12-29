@@ -109,8 +109,8 @@ pub(crate) fn asking(
 pub(crate) fn too_young(w: &World, person: PersonId, nation: NationId, on: Date) -> bool {
     let p = &w.persons[person.index()];
     let age = p.birth.age_on(on);
-    let from = w
-        .owner_contract(person, on)
+    // where he is registered, his contract over or not
+    let from = (w.contracts_of_person(person).last())
         .map_or(p.nation, |c| w.nation_of_team(w.contracts[c.index()].team));
     age < YOUNGEST || (age < ADULT && from != nation)
 }

@@ -35,6 +35,9 @@ impl Member {
     }
 }
 
+/// Players a match needs, the bench included.
+const MATCH_SQUAD: usize = 18;
+
 /// The senior squad of a club on a day, and its wages.
 pub(crate) struct Squad {
     pub club: ClubId,
@@ -204,7 +207,8 @@ impl Squad {
         all / (self.members.len() as i32).max(1)
     }
 
-    /// The most it can still pay a week: a little more than its budget when it lacks players.
+    /// The most it can still pay a week: a little more than its budget when it lacks players, and
+    /// always enough for the keeper or the bench a match cannot do without.
     pub fn room(&self, w: &World) -> i64 {
         let short = self.members.len() < usize::from(w.rules.market.squad[0]);
         let budget = if short {
@@ -212,7 +216,13 @@ impl Squad {
         } else {
             self.budget
         };
-        budget - self.bill
+        let vital = self.at(Position::Goalkeeper).is_empty() || self.members.len() < MATCH_SQUAD;
+        let least = if vital {
+            self.wage(w, self.target)
+        } else {
+            i64::MIN
+        };
+        (budget - self.bill).max(least)
     }
 
     /// Weekly wage the club pays a player of this ability.

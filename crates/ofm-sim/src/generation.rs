@@ -7,12 +7,14 @@ use ofm_core::{Rng, Stream};
 use ofm_rules::Position;
 use ofm_world::generate::{Newcomer, U19_SHAPE, add_newcomer, grow_up};
 use ofm_world::{
-    ClubId, Contract, ContractId, ContractKind, EditionId, NationId, PersonId, SeasonId, TeamKind,
-    World, share,
+    ClauseKind, ClubId, Contract, ContractId, ContractKind, EditionId, NationId, PersonId,
+    SeasonId, TeamKind, World, share,
 };
 
 use crate::Simulation;
-use crate::market::{ClubSquad, LEAST_WAGE, change_wages, contract_end, cut, last_age, sign};
+use crate::market::{
+    ClubSquad, LEAST_WAGE, change_wages, contract_end, cut, last_age, sign, value,
+};
 use crate::plan::leagues;
 
 /// Age at which a player leaves the academy.
@@ -190,10 +192,23 @@ pub(crate) fn grow(sim: &mut Simulation) {
             p.is_player() && p.birth.age_on(tomorrow) == LEAVES_ACADEMY && trained(id)
         })
         .collect();
+    let mut worth = Vec::with_capacity(grown.len());
     for &id in &grown {
         let key = 1 << 41 | u64::from(id.0);
         let mut rng = Rng::substream(w.meta.seed, Stream::Generation, key);
+        let before = value(w, id, w.meta.today).max(1);
         grow_up(&mut w.persons[id.index()], &mut rng);
+        worth.push((before, value(w, id, w.meta.today)));
+    }
+    // the prices agreed for a boy would give the grown player away
+    for c in &mut w.clauses {
+        let person = w.contracts[c.contract.index()].person;
+        let (Ok(i), ClauseKind::Release(a) | ClauseKind::Option(a) | ClauseKind::Obligation(a)) =
+            (grown.binary_search(&person), &mut c.kind)
+        else {
+            continue;
+        };
+        *a = (i64::from(*a) * worth[i].1 / worth[i].0).min(u32::MAX.into()) as u32;
     }
     let changed = |p: &PersonId| grown.binary_search(p).is_ok();
     (w.sheets).retain(|s| !s.teams.iter().any(|t| t.players().iter().any(changed)));
@@ -293,8 +308,16 @@ mod tests {
             p.potential = if i == 0 { p.level() } else { 20 };
         }
         let before: Vec<i32> = w.persons.iter().map(|p| p.ability()).collect();
+        // the clauses signed as a boy follow what he is worth
+        let contract = w.owner_contract(boys[1], w.meta.today).unwrap();
+        let worth = value(&w, boys[1], w.meta.today);
+        w.add_clause(contract, ClauseKind::Release(3 * worth as u32));
         let mut sim = Simulation::new(w);
         grow(&mut sim);
+        let grown = value(&sim.world, boys[1], sim.world.meta.today);
+        let clause = sim.world.clauses_of(contract)[0].kind;
+        assert!(grown > 2 * worth);
+        assert_eq!(clause, ClauseKind::Release(3 * grown as u32));
         let gain = |i: usize| {
             let at = boys[i].index();
             sim.world.persons[at].ability() - before[at]

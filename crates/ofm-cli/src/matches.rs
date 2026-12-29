@@ -34,7 +34,7 @@ pub fn find_match(w: &World, team: TeamId, date: Option<Date>) -> Result<Fixture
     }
 }
 
-fn position_text(position: Position) -> &'static str {
+pub fn position_text(position: Position) -> &'static str {
     match position {
         Position::Goalkeeper => "GB",
         Position::CentreBack => "DC",

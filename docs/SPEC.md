@@ -184,6 +184,13 @@ la revente), et éventuellement un rôle promis (titulaire, rotation, doublure).
 Le contrat a un **coût réel** pour le club (salaire + charges + amortissement du transfert) qui
 doit être distinct du salaire affiché.
 
+**Dans le jeu (jalon 3).** Durée d'un contrat : de la fin de la saison à cinq ans, trois pour un mineur ; un
+joueur est engagé par trois clubs au plus dans une saison. Un transfert finit l'ancien contrat la veille et
+en ouvre un autre ; un prêt est un second contrat, qui court pendant celui du club propriétaire et dont le
+salaire est la part payée par l'emprunteur. À la fin de son contrat, un joueur est libre ; le staff est
+prolongé d'office. Clauses : libération, pourcentage à la revente, option et obligation d'achat. *Reporté :*
+primes individuelles, rôle promis, marché du staff, numéros de maillot.
+
 ### 8.2 Négociation
 
 La négociation est un échange borné en tours, avec une mémoire : un club se souvient d'une
@@ -192,6 +199,12 @@ l'écart financier, la valeur sportive du projet, et la relation entre les parti
 
 Un refus doit toujours avoir une raison identifiable par le joueur (salaire, temps de jeu,
 réputation, rôle, délai).
+
+**Dans le jeu (jalon 3).** Le club relève son offre en trois tours au plus. Le joueur donne quatre notes
+bornées (salaire, temps de jeu, niveau du club, attaches) et accepte si leur somme est positive ; sinon les
+quatre notes sont gardées comme raison. Le vendeur part de la valeur du joueur, de son importance, de la
+rivalité entre les clubs et de son besoin d'argent. Chaque issue reste visible un mois (`ofm transferts
+--club`), et le club n'insiste pas pendant ce temps. *Reporté :* agents en tant que personnes, promesses.
 
 ### 8.3 Transferts
 
@@ -202,12 +215,22 @@ avec paiement échelonné, avec bonus conditionnels, avec pourcentage de revente
 Le club vendeur évalue selon : besoin au poste, valeur sportive, âge, potentiel, profondeur
 d'effectif, situation financière, calendrier. Un club en difficulté financière vend plus vite.
 
+**Dans le jeu (jalon 3).** Fenêtres datées par calendrier de nation, 12 et 8 semaines au plus, 16 en tout. Hors
+fenêtre, seul un joueur sans contrat s'engage tout de suite ; un joueur à moins de six mois de la fin de son
+contrat peut signer pour la saison suivante. Prêts d'un an au plus, de plus de 21 ans : six donnés, six reçus,
+trois entre deux clubs. 5 % d'une indemnité vont aux clubs qui ont formé le joueur entre 12 et 23 ans.
+*Reporté :* bonus conditionnels, échange de joueurs, indemnité de formation.
+
 ### 8.4 Éligibilité et permis
 
 Chaque nation définit ses règles d'éligibilité : quotas d'étrangers, permis de travail avec
 critères (sélections, niveau du championnat d'origine, salaire), exceptions, exemptions.
 Les règles sont **des données**, pas du code : une nation doit pouvoir changer de régime sans
 recompiler.
+
+**Dans le jeu (jalon 3).** Liste de 25 joueurs de plus de 21 ans, dont 17, 12 ou 9 étrangers au plus selon la
+nation (`registration`, par profil) ; pas de transfert international avant 18 ans. *Reporté :* permis de travail à points,
+joueurs formés sur place.
 
 ---
 
@@ -230,11 +253,20 @@ Trois mécanismes, tous paramétrables par compétition : plafond de masse salar
 financier sur plusieurs saisons, plafond d'investissement. Les sanctions sont graduées :
 avertissement, amende, restriction de recrutement, retrait de points, exclusion.
 
+**Dans le jeu (jalon 3).** Deux contrôles à la clôture de la saison (`control`) : pertes cumulées sur trois
+saisons pour toute nation, coût de l'effectif sur les revenus pour les clubs engagés en coupe continentale.
+Une récidive dans les quatre saisons passe au degré suivant ; l'interdiction de recruter dure jusqu'à la fin de
+la première fenêtre. *Reporté :* plafond d'investissement, exclusion.
+
 ### 9.4 Lisibilité
 
 Le joueur doit pouvoir répondre en un écran à : combien je gagne, combien je dépense, combien il
 me reste, et quelles sont les échéances des douze prochains mois. Toute ligne doit être
 cliquable jusqu'à son détail.
+
+**Dans le jeu (jalon 3).** Un compte par club et par saison, en 18 postes ; la trésorerie n'est pas stockée : c'est
+l'ouverture plus la somme des postes. Une indemnité compte quand elle est versée : l'amortissement (§9.2) n'est
+pas suivi. Versements et paies le dernier jour du mois. *Reporté :* travaux du stade, emprunts négociés.
 
 ---
 
@@ -434,6 +466,12 @@ ses besoins, gérer les contrats, réagir aux blessures, et changer d'entraîneu
 
 Ces décisions sont **prioritisées par un budget de calcul** : chaque club a un quota de réflexion
 par jour, ce qui garantit que la simulation d'une journée reste bornée en temps.
+
+**Dans le jeu (jalon 3).** Pendant une fenêtre, un club réfléchit un jour sur cinq, regarde un nombre borné de
+candidats et conclut au plus une affaire ; les réflexions se font en parallèle sur le monde du matin, puis les
+affaires s'appliquent une par une dans un ordre fixe. Le choix porte son score en quatre parts : besoin,
+valeur, finances, calendrier. Jusqu'à la progression des joueurs (jalon 4), un jeune mûrit en une fois l'année
+de ses 19 ans.
 
 ---
 

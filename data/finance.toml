@@ -13,8 +13,14 @@ running = [[80, 300], [120, 260], [140, 240], [155, 230], [160, 220], [170, 250]
 crowd = [[60, 150], [70, 250], [80, 400], [90, 700], [100, 1_200], [110, 2_000], [120, 3_000], [130, 5_000], [140, 9_000], [150, 14_000], [160, 25_000], [170, 40_000], [180, 50_000]]
 
 # Poids d'un club selon sa place par réputation dans sa division : 0 pour le premier, 100 pour le dernier.
-commercial_by_place = [[0, 2_800], [10, 2_000], [25, 1_300], [50, 700], [75, 450], [100, 350]]
-crowd_by_place = [[0, 1_500], [30, 1_150], [70, 850], [100, 650]]
+commercial_by_place = [[0, 5_000], [10, 2_900], [25, 1_250], [50, 450], [75, 250], [100, 160]]
+crowd_by_place = [[0, 1_800], [30, 1_200], [70, 750], [100, 500]]
+# Part de ces écarts selon le niveau de la division : entiers dans une grande élite, faibles en bas, où deux
+# divisions voisines gagnent presque autant : monter ne doit pas appauvrir un club.
+place_gap = [[80, 200], [120, 200], [140, 400], [155, 700], [165, 1_000]]
+
+# Part de ses revenus commerciaux qu'un club garde au moins d'une saison à l'autre, sauf s'il descend.
+loyalty = 900
 
 # Droits de diffusion : parts égales, au classement final, à l'audience.
 broadcast_split = [500, 250, 250]

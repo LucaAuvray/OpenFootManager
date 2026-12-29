@@ -21,11 +21,12 @@ use ofm_world::{
 use deal::{
     Deal, can_be_lent, conclude, embargoed, end_of_loan, negotiate, offered, stands, too_young,
 };
-use player::{approachable, seasons_offered, value};
+use player::{approachable, seasons_offered};
 use squad::{Member, Need, Squad};
 
 pub(crate) use deal::{LEAST_WAGE, release_player};
 pub(crate) use player::last_age;
+pub use player::value;
 pub(crate) use scouting::Scouting;
 pub(crate) use squad::Squad as ClubSquad;
 

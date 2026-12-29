@@ -17,7 +17,7 @@ use ofm_world::{
 // Windows. Si un changement voulu du générateur, de la simulation, du format ou des données (les
 // règles de `data/`, dont balance.toml, sont sauvegardées dans le monde) la modifie, la mettre à
 // jour dans le même commit, comme `DEMO_FINGERPRINT` (ofm-world/tests/milestone0.rs).
-const DEMO_SEASON_FINGERPRINT: u32 = 2539310449;
+const DEMO_SEASON_FINGERPRINT: u32 = 3519318333;
 
 fn rules() -> RuleSet {
     RuleSet::load_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"))
@@ -356,7 +356,32 @@ fn demo_season_is_identical_on_every_platform() {
 #[cfg_attr(debug_assertions, ignore = "calibrage mesuré en --release")]
 fn calibration_targets_hold() {
     let mut sim = standard();
-    sim.advance_seasons(4);
+    // Strength of the teams of each elite edition, read on the day it starts (or on the first day
+    // of the game): later, those who have retired since would be missing.
+    let mut strengths: BTreeMap<EditionId, BTreeMap<TeamId, u8>> = BTreeMap::new();
+    let nations: Vec<NationId> = (0..sim.world().nations.len())
+        .map(NationId::from_index)
+        .collect();
+    let played = |w: &World, n: NationId| {
+        let seasons = w.seasons_of(n).iter().map(|s| &w.seasons[s.index()]);
+        seasons.filter(|s| s.closed && !s.synthetic).count()
+    };
+    while nations.iter().any(|&n| played(sim.world(), n) < 4) {
+        let (w, today) = (sim.world(), sim.world().meta.today);
+        for e in (nations.iter().filter_map(|&n| w.season_at(n, today)))
+            .flat_map(|season| w.editions_of_season(season))
+        {
+            let c = &w.competitions[w.editions[e.index()].competition.index()];
+            if (c.kind, c.tier) == (CompetitionKind::League, 1) {
+                strengths.entry(*e).or_insert_with(|| {
+                    (w.teams_in_edition(*e))
+                        .map(|t| (t, team_strength(w, t, today)))
+                        .collect()
+                });
+            }
+        }
+        sim.advance_day();
+    }
     let w = sim.world();
     let (mut matches, mut goals, mut home_wins, mut draws) = (0u32, 0u32, 0u32, 0u32);
     for f in &w.fixtures {
@@ -419,7 +444,7 @@ fn calibration_targets_hold() {
         if c.kind != CompetitionKind::League || c.tier != 1 || season.synthetic || !season.closed {
             continue;
         }
-        let strength = |t: TeamId| team_strength(w, t, season.start);
+        let strength = |t: TeamId| strengths[&e][&t];
         let champion = outcomes(w, e).find(|o| o.position == 1).unwrap().team;
         let best = w.teams_in_edition(e).map(strength).max().unwrap();
         let above = w

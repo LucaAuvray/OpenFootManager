@@ -145,7 +145,9 @@ fn a_free_player_asks_for_less_as_months_go_by() {
 #[test]
 fn minors_sign_for_three_years_at_most_and_stay_in_their_country() {
     let mut w = world_on(d(2026, 7, 10));
-    let person = player(&w, A, Status::Key).person;
+    let Member {
+        person, contract, ..
+    } = player(&w, A, Status::Key);
     let mut born = |year| {
         w.persons[person.index()].birth = d(year, 1, 1);
         let on = w.meta.today;
@@ -159,6 +161,17 @@ fn minors_sign_for_three_years_at_most_and_stay_in_their_country() {
     assert_eq!(born(2009), (3, false, true), "17 ans");
     assert_eq!(born(2008), (5, false, false), "18 ans");
     assert_eq!(born(1980).0, 0, "46 ans");
+
+    // he turns 18 before a contract that starts next season: what counts is the day he signs
+    let next = d(2027, 7, 1);
+    w.persons[person.index()].birth = d(2009, 1, 1);
+    assert_eq!(seasons_offered(&w, person, next), 3);
+    // a boy who plays abroad does not go home before he is 18, even once his contract is over
+    w.persons[person.index()].birth = d(2010, 1, 1);
+    w.persons[person.index()].nation = NationId(1);
+    w.contracts[contract.index()].end = next.add_days(-1);
+    assert!(too_young(&w, person, NationId(1), next));
+    assert!(!too_young(&w, person, NationId(0), next));
 }
 
 #[test]
@@ -290,6 +303,23 @@ fn after_loan(kind: ClauseKind, strong: bool) -> (Simulation, Member) {
     );
     contract_ends(&mut sim, id);
     (sim, m)
+}
+
+#[test]
+fn a_club_without_a_keeper_signs_one_even_when_it_pays_too_much() {
+    let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules(), 7).unwrap();
+    let (nation, today) = (NationId(0), sim.world.meta.today);
+    let open = |day| transfer_window(&sim.world, nation, day).is_some();
+    let day = (0..).map(|n| today.add_days(n)).find(|d| open(*d)).unwrap();
+    sim.advance_until(day);
+    let keepers = |sim: &Simulation| squad(&sim.world, A).at(Position::Goalkeeper).to_vec();
+    for m in keepers(&sim) {
+        cut(&mut sim, m.contract, day.add_days(-1));
+    }
+    sim.world.account_mut(A).wage_budget = squad(&sim.world, A).bill / 2;
+    assert!(keepers(&sim).is_empty());
+    sim.advance_until(day.add_days(25));
+    assert_eq!(keepers(&sim).len(), 1);
 }
 
 #[test]

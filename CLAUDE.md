@@ -8,8 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 2 terminé** (moteur de match et statistiques). Prochain : jalon 3 (transferts, contrats,
-finances).
+**État : jalon 3 terminé** (transferts, contrats, finances). Prochain : jalon 4 (SPEC §22).
 
 ## Documents de référence (source de vérité)
 
@@ -59,19 +58,24 @@ Les six crates ci-dessous existent. Corriger ce bloc quand le code change :
 crates/
   ofm-core/    dates, RNG par sous-système, index de groupes, agenda d'échéances
   ofm-world/   entités et identifiants, index dérivés, relations datées, générateur, sauvegarde ;
-               `matches.rs` : feuilles des matchs récents, saison des joueurs, suspensions
-  ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, palmares,
-               coefficients, qualification, info
+               `matches.rs` : feuilles des matchs récents, saison des joueurs, suspensions ;
+               `economy.rs` : comptes des clubs, clauses, échéances, sanctions, discussions, budgets ;
+               `columns.rs` : tables sauvegardées par colonnes
+  ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, effectif,
+               transferts, finances, palmares, coefficients, qualification, info
   ofm-rules/   règles en TOML (calendriers, formats, classement, match, tactiques, confédération),
-               algorithmes purs (places continentales, phase de ligue, tableau final, coefficients)
+               algorithmes purs (places continentales, phase de ligue, tableau final, coefficients) ;
+               `economy.rs` : règles du marché, des finances, des effectifs et du contrôle
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
-               simulé par agenda dérivé, prolongation des contrats, coupe,
+               simulé par agenda dérivé, coupe,
                supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
                montées, descentes et saison suivante planifiée ; `continental/` : ouverture, tours
                préliminaires, phase de ligue, phase finale, coefficients ; `rest.rs` : repos de
                3 jours, matchs décalés ou reportés ; `selection.rs` : onze et consignes de l'IA ;
                `matchday.rs` : matchs joués en lots parallèles, forme, blessures, cartons,
-               suspensions, statistiques, rejeu d'un match (reste : marché, finances)
+               suspensions, statistiques, rejeu d'un match ; `finance.rs` : billetterie, paie, bilan de
+               saison ; `control.rs` : contrôle financier ; `market/` : besoins, recherche, réponses
+               du vendeur et du joueur, prêts, prolongations ; `generation.rs` : jeunes, retraites
   ofm-match/   moteur de match headless (dépend de core et de rules seulement) : `Engine::play`
                prend un `MatchInput`, rend une trace ; `Report` en tire score, statistiques,
                notes, buts et causes du résultat
@@ -80,7 +84,8 @@ data/          règles livrées, lues par `ofm nouveau` puis copiées dans la pa
                calendrier), nations/ (profils de nation : pyramide, barrages, départages, coupe,
                supercoupe), continental/ (confédération : liste d'accès, coefficients ; c1 à c3 : tours et
                dates), balance.toml (contrats et niveau des nations, calibrés par
-               calibration_targets_hold et nation_levels_are_calibrated), match.toml (réglages du
+               calibration_targets_hold et nation_levels_are_calibrated), market.toml et finance.toml (valeur, salaires,
+               négociation, recettes et dépenses, vérifiés par milestone3), match.toml (réglages du
                moteur, calibrés par ofm-match/tests/ et les deux tests précédents), tactics.toml
                (formations et rôles)
 ```
@@ -165,6 +170,9 @@ cargo run --release -p ofm-cli -- classement monde.ofm [--competition <nom>]  # 
 cargo run --release -p ofm-cli -- calendrier monde.ofm --club <nom> [--nation <nom>]  # nation : homonymes
 cargo run --release -p ofm-cli -- match monde.ofm --club <nom> [--nation <nom>] [--date AAAA-MM-JJ]  # le dernier sans date
 cargo run --release -p ofm-cli -- joueurs monde.ofm [--competition <nom> | --club <nom> [--nation <nom>]]
+cargo run --release -p ofm-cli -- effectif monde.ofm --club <nom> [--nation <nom>]  # niveau, valeur, salaire, fin de contrat
+cargo run --release -p ofm-cli -- transferts monde.ofm [--club <nom>] [--nation <nom>]  # sans club : les plus chers
+cargo run --release -p ofm-cli -- finances monde.ofm --club <nom> [--nation <nom>]
 cargo run --release -p ofm-cli -- palmares monde.ofm [--nation <nom>]
 cargo run --release -p ofm-cli -- coefficients monde.ofm [--clubs]
 cargo run --release -p ofm-cli -- qualification monde.ofm --club <nom> [--nation <nom>]

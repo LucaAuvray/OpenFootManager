@@ -258,9 +258,11 @@ pub fn forecast(
     let mean = rules.revenue.at(level);
     let percent = |place: usize| (100 * place).checked_div(clubs - 1).unwrap_or(50) as i64;
     // what the club gets when the mean is `mean` and each club counts for its weight
+    let gap = rules.place_gap.at(level);
     let weighted = |mean: i64, curve: &ofm_rules::Curve| {
-        let all: i64 = (0..clubs).map(|p| curve.at(percent(p))).sum();
-        mean * clubs as i64 * curve.at(percent(place)) / all.max(1)
+        let weight = |place| 1_000 + share(curve.at(percent(place)) - 1_000, gap);
+        let all: i64 = (0..clubs).map(weight).sum();
+        mean * clubs as i64 * weight(place) / all.max(1)
     };
     let broadcast = share(mean, rules.broadcast.at(level));
     let matchday = share(mean, rules.matchday.at(level));
@@ -459,7 +461,8 @@ impl World {
             let level = self.league_level(league);
             for club in self.clubs_in(league).collect::<Vec<_>>() {
                 let rules = &self.rules.finance;
-                let f = self.forecast_of(league, club);
+                let mut f = self.forecast_of(league, club);
+                f.commercial = f.commercial.max(self.followed(club, season));
                 let parachute = self.parachute(club, season);
                 let expected = f.total() + parachute;
                 let running = share(expected, rules.running.at(level));
@@ -533,18 +536,33 @@ impl World {
         )
     }
 
+    /// The commercial income that follows a club from the season before, unless it went down.
+    fn followed(&self, club: ClubId, season: SeasonId) -> i64 {
+        let Some(past) = self.accounts_of(club).last() else {
+            return 0;
+        };
+        let past = &self.accounts[past.index()];
+        if self.tier_in(club, past.season) < self.tier_in(club, season) {
+            return 0;
+        }
+        share(past.line(Line::Commercial), self.rules.finance.loyalty)
+    }
+
+    /// The division a club plays in, 1 for the first.
+    pub fn tier_in(&self, club: ClubId, season: SeasonId) -> Option<usize> {
+        let team = self.senior_team(club);
+        self.editions_of_season(season).iter().find_map(|&e| {
+            let c = &self.competitions[self.editions[e.index()].competition.index()];
+            (c.kind == CompetitionKind::League && self.teams_in_edition(e).any(|t| t == team))
+                .then_some(usize::from(c.tier))
+        })
+    }
+
     /// Broadcasting money a relegated club still gets in `season` from the division it left: for
     /// each of the last seasons it was one or more divisions higher.
     pub fn parachute(&self, club: ClubId, season: SeasonId) -> i64 {
         let nation = self.season_nation(season);
-        let team = self.senior_team(club);
-        let tier_in = |season: SeasonId| {
-            self.editions_of_season(season).iter().find_map(|&e| {
-                let c = &self.competitions[self.editions[e.index()].competition.index()];
-                (c.kind == CompetitionKind::League && self.teams_in_edition(e).any(|t| t == team))
-                    .then_some(usize::from(c.tier))
-            })
-        };
+        let tier_in = |season| self.tier_in(club, season);
         let seasons = self.seasons_of(nation);
         let at = seasons
             .iter()
@@ -891,6 +909,28 @@ mod tests {
         for &n in &nations {
             let tiers = w.tiers(n) as u8;
             assert!((1..tiers).all(|t| mean(n, t) > mean(n, t + 1)));
+        }
+    }
+
+    #[test]
+    fn going_up_never_ruins_a_club() {
+        let w = generate(&GenParams::preset(WorldSize::Full), &test_rules(), 7);
+        let rules = &w.rules.finance;
+        for nation in (0..w.nations.len()).map(NationId::from_index) {
+            for tier in 1..w.tiers(nation) {
+                let at = |tier, place| {
+                    let level = i64::from(w.division_level(nation, tier));
+                    forecast(rules, level, (place, 18), 20_000, 17)
+                };
+                // the best known of its division becomes the least known of the next one
+                let (first, last) = (at(tier, 0), at(tier - 1, 17));
+                let followed = share(first.commercial, rules.loyalty).max(last.commercial);
+                let (before, after) = (first.total(), last.total() - last.commercial + followed);
+                assert!(
+                    after * 100 >= before * 85,
+                    "nation {nation:?}, division {tier} : {before} puis {after}"
+                );
+            }
         }
     }
 }
