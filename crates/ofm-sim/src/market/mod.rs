@@ -14,22 +14,25 @@ use std::mem;
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{CalendarModel, NationProfile, Position};
 use ofm_world::{
-    ClubId, Contract, ContractId, ContractKind, Interest, NationId, PersonId, Role, Talk, TalkEnd,
-    World, share,
+    ClubId, Contract, ContractId, ContractKind, Interest, NationId, PersonId, Talk, TalkEnd, World,
+    share,
 };
 
 use deal::{
-    Deal, can_be_lent, conclude, embargoed, end_of_loan, negotiate, offered, stands, too_young,
+    Deal, can_be_lent, conclude, embargoed, end_of_loan, just_arrived, negotiate, offered, stands,
+    too_young,
 };
 use player::{approachable, seasons_offered};
-use squad::{MATCH_SQUAD, Member, Need, Squad};
+use squad::{Member, Need, Squad};
 
 pub(crate) use deal::{LEAST_WAGE, release_player};
 pub(crate) use player::last_age;
 pub use player::value;
 pub(crate) use scouting::Scouting;
+pub(crate) use squad::MATCH_SQUAD;
 pub(crate) use squad::Squad as ClubSquad;
 
+use crate::development::outlook;
 use crate::finance::month_end;
 use crate::{Due, Simulation, in_parallel};
 
@@ -133,7 +136,7 @@ pub(crate) fn contract_ends(sim: &mut Simulation, id: ContractId) {
     }
     if c.kind == ContractKind::Loan {
         end_of_loan(sim, id);
-    } else if w.persons[c.person.index()].role == Role::Staff {
+    } else if w.persons[c.person.index()].is_staff() {
         sim.renew(id);
     }
 }
@@ -200,11 +203,14 @@ fn weigh(
     if earns * 10 > squad.wage(w, ability) * 14 {
         return None;
     }
-    // too dear to buy: he could still come on loan
-    if cost == 100 && !can_be_lent(w, contract.expect("a price"), today) {
+    // too dear to buy, or not for sale: he could still come on loan
+    if let (Mode::Window, Some(contract)) = (mode, contract)
+        && (cost == 100 || just_arrived(w, contract, today))
+        && !can_be_lent(w, contract, today)
+    {
         return None;
     }
-    let growth = (i32::from(p.potential) * 10 - ability) / 4;
+    let growth = (outlook(w, person, today) - ability) / 4;
     let age = p.birth.age_on(today);
     // the price already tells what a player without a club saves
     let timing = end.map_or(FREE_NOW, |end| {
@@ -212,7 +218,7 @@ fn weigh(
     });
     Some(Interest {
         need: (need.urgency / 2 + (25 + ability - middle).clamp(0, 50)) as i16,
-        value: (60 + growth - 5 * (age - 24).max(0)).clamp(0, 100) as i16,
+        value: (60 + growth - 3 * (age - 26).max(0)).clamp(0, 100) as i16,
         finances: (100 - cost.max(wage)) as i16,
         timing: timing as i16,
     })

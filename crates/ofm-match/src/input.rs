@@ -12,6 +12,10 @@ pub struct PlayerInput {
     pub height_cm: u8,
     /// Energy at kick-off, in per cent.
     pub condition: u8,
+    /// How likely he is to get hurt, in per cent of the usual risk.
+    pub risk: u8,
+    /// The injury he is just back from, as its row in the rules: it may come back.
+    pub weak: Option<u8>,
     /// Personal orders, added to those of the role.
     pub orders: Tendencies,
 }

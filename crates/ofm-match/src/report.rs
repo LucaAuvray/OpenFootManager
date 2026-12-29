@@ -72,8 +72,9 @@ pub struct PlayerLine {
     /// Energy left, in thousandths.
     pub energy: u16,
     pub metres: u32,
-    /// Days out after an injury.
+    /// Days out after an injury, and its row in the rules.
     pub injury: u16,
+    pub ailment: u8,
     pub rating: Rating,
 }
 
@@ -480,7 +481,9 @@ impl Report {
             }
             Kind::Injury => {
                 side.injuries += 1;
-                line.injury = line.injury.max(e.value);
+                if e.value > line.injury {
+                    (line.injury, line.ailment) = (e.value, e.quality as u8);
+                }
             }
             Kind::Substitution(_) => side.substitutions += 1,
             _ => {}

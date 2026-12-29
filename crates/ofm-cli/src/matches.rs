@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use ofm_core::Date;
 use ofm_match::{Cause, Event, Goal, Kind, MAX_SQUAD, NOBODY, PlayerLine, Report, Weather, shot};
 use ofm_rules::Position;
-use ofm_sim::{Replay, energy_at, replay};
+use ofm_sim::{Replay, energy_at, expected_return, replay};
 use ofm_world::{
     BanReason, EditionId, Fixture, FixtureId, MatchSheet, PersonId, PlayerSeason, TeamId, World,
 };
@@ -49,7 +49,7 @@ pub fn position_text(position: Position) -> &'static str {
 }
 
 /// Hundredths as "6,85".
-fn hundredths(n: i32) -> String {
+pub fn hundredths(n: i32) -> String {
     format!("{},{:02}", n / 100, n % 100)
 }
 
@@ -459,7 +459,7 @@ pub fn squad_lines(w: &World, team: TeamId) -> Vec<String> {
             0 => "—".into(),
             n => hundredths((ratings / n) as i32),
         };
-        let form = energy_at(&w.persons[p.index()], today, &w.rules.matches) / 10;
+        let form = energy_at(&w.persons[p.index()], today, &w.rules) / 10;
         let row = format!(
             "  {:<3}  {:<name_width$}  {matches:>6}  {minutes:>5}  {goals:>4}  {assists:>6}  \
              {yellows:>6}  {rating:>5}  {form:>3} %  {}",
@@ -473,10 +473,12 @@ pub fn squad_lines(w: &World, team: TeamId) -> Vec<String> {
 }
 
 /// Why a player cannot play today, if so.
-fn absence(w: &World, p: PersonId) -> String {
-    let fit_from = w.persons[p.index()].fit_from;
-    let hurt =
-        (fit_from > w.meta.today).then(|| format!("blessé jusqu'au {}", fit_from.add_days(-1)));
+pub fn absence(w: &World, p: PersonId) -> String {
+    let hurt = expected_return(w, p).map(|back| {
+        let ailment = w.persons[p.index()].last_ailment();
+        let name = ailment.map_or("blessé", |row| &w.rules.matches.ailments[row].name);
+        format!("{name}, retour vers le {back}")
+    });
     let bans = w.bans_of(p).iter().map(|b| {
         let plural = if b.matches > 1 { "s" } else { "" };
         let reason = match b.reason {
@@ -663,8 +665,9 @@ mod tests {
         let fixture = played(&w).next().unwrap();
         let team = w.fixtures[fixture.index()].home;
         let players: Vec<PersonId> = w.sheet_of(fixture).unwrap().teams[0].players()[..2].to_vec();
-        let back = w.meta.today.add_days(12);
-        w.persons[players[0].index()].fit_from = back;
+        let hurt = &mut w.persons[players[0].index()];
+        (hurt.fit_from, hurt.ailment) = (w.meta.today.add_days(12), 0);
+        let back = expected_return(&w, players[0]).unwrap();
         w.add_ban(Ban {
             person: players[1],
             fixture,
@@ -676,7 +679,7 @@ mod tests {
             let name = person_name(&w, p);
             lines.iter().find(|l| l.contains(&name)).unwrap().as_str()
         };
-        assert!(of(players[0]).contains(&format!("blessé jusqu'au {}", back.add_days(-1))));
+        assert!(of(players[0]).contains(&format!("blessé, retour vers le {back}")));
         assert!(of(players[1]).contains("suspendu 2 matchs"));
     }
 }

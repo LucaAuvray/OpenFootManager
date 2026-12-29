@@ -26,6 +26,15 @@ pub(crate) struct Member {
     /// Takes a place among the players registered, and among the foreigners.
     pub registered: bool,
     pub foreign: bool,
+    /// Out for so long that his club looks for someone else.
+    pub away: bool,
+}
+
+/// Days out after which a club replaces a player.
+const AWAY: i32 = 60;
+
+fn away(w: &World, person: PersonId, on: Date) -> bool {
+    w.persons[person.index()].fit_from.days() - on.days() > AWAY
 }
 
 impl Member {
@@ -113,6 +122,7 @@ impl Squad {
                         borrowed,
                         registered,
                         foreign,
+                        away: away(w, c.person, on),
                     });
                 }
             }
@@ -173,6 +183,7 @@ impl Squad {
             borrowed: false,
             registered,
             foreign,
+            away: away(w, person, on),
         };
         let at = self.members.partition_point(|o| o.order() < m.order());
         self.members.insert(at, m);
@@ -255,7 +266,7 @@ impl Squad {
         let step = if full { 8 } else { 4 };
         let mut needs: Vec<Need> = (Position::ALL.into_iter())
             .filter_map(|position| {
-                let have = self.at(position);
+                let have: Vec<&Member> = self.at(position).iter().filter(|m| !m.away).collect();
                 let (first, depth) = (
                     starters(rules, position),
                     usize::from(rules.depth[position as usize]),

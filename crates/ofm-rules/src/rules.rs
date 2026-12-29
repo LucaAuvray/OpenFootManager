@@ -2,6 +2,7 @@
 //! and validation.
 
 use crate::continental::{Confederation, from_continental_texts};
+use crate::development::Development;
 use crate::economy::{Control, Finance, Market, Registration, TransferWindow, check_windows};
 use crate::match_rules::MatchRules;
 use crate::tactics::Tactics;
@@ -322,6 +323,7 @@ pub struct RuleSet {
     pub tactics: Tactics,
     pub market: Market,
     pub finance: Finance,
+    pub development: Development,
     pub calendars: Vec<CalendarModel>,
     pub profiles: Vec<NationProfile>,
     /// Continental competitions; `None` when `data/continental/` is absent.
@@ -755,6 +757,7 @@ impl RuleSet {
             &read_file(dir, "tactics.toml")?,
             &read_file(dir, "market.toml")?,
             &read_file(dir, "finance.toml")?,
+            &read_file(dir, "development.toml")?,
             &pairs(&calendars),
             &pairs(&nations),
         )?;
@@ -813,6 +816,9 @@ impl RuleSet {
         self.tactics.check().map_err(in_file("tactics.toml"))?;
         self.market.check().map_err(in_file("market.toml"))?;
         self.finance.check().map_err(in_file("finance.toml"))?;
+        self.development
+            .check()
+            .map_err(in_file("development.toml"))?;
         ensure(!self.calendars.is_empty(), "", "aucun modèle de calendrier")
             .map_err(in_file("calendars/"))?;
         ensure(!self.profiles.is_empty(), "", "aucun profil de nation")
@@ -859,6 +865,7 @@ pub(crate) fn from_texts(
     tactics: &str,
     market: &str,
     finance: &str,
+    development: &str,
     calendars: &[(&str, &str)],
     nations: &[(&str, &str)],
 ) -> Result<RuleSet, RulesError> {
@@ -872,6 +879,7 @@ pub(crate) fn from_texts(
         tactics: parse("tactics.toml", tactics)?,
         market: parse("market.toml", market)?,
         finance: parse("finance.toml", finance)?,
+        development: parse("development.toml", development)?,
         calendars: calendars
             .iter()
             .map(|(file, text)| parse(file, text))
@@ -983,6 +991,7 @@ mod tests {
             &read("tactics.toml"),
             &read("market.toml"),
             &read("finance.toml"),
+            &read("development.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -1002,6 +1011,7 @@ mod tests {
             &read("tactics.toml"),
             &read("market.toml"),
             &read("finance.toml"),
+            &read("development.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -1025,6 +1035,7 @@ mod tests {
             &read("tactics.toml"),
             &read("market.toml"),
             &read("finance.toml"),
+            &read("development.toml"),
             &[("calendars/c.toml", &late)],
             &[("nations/x.toml", &read("nations/compact.toml"))],
         )
@@ -1065,6 +1076,7 @@ mod tests {
                 &read("tactics.toml"),
                 &read("market.toml"),
                 &read("finance.toml"),
+                &read("development.toml"),
                 &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
                 &[("nations/x.toml", &nation)],
             )
@@ -1084,6 +1096,7 @@ mod tests {
             &read("tactics.toml"),
             &read("market.toml"),
             &read("finance.toml"),
+            &read("development.toml"),
             &[("calendars/c.toml", &cal)],
             &[("nations/x.toml", &read("nations/compact.toml"))],
         )
@@ -1139,6 +1152,7 @@ mod tests {
                 &read("tactics.toml"),
                 &read("market.toml"),
                 &read("finance.toml"),
+                &read("development.toml"),
                 &[("calendars/c.toml", &cal)],
                 &[("nations/x.toml", &nation)],
             )
@@ -1152,6 +1166,7 @@ mod tests {
             &read("tactics.toml"),
             &read("market.toml"),
             &read("finance.toml"),
+            &read("development.toml"),
             &[("calendars/a.toml", &cal()), ("calendars/b.toml", &cal())],
             &[("nations/x.toml", &nation())],
         )
@@ -1175,6 +1190,7 @@ mod tests {
             &text("tactics.toml"),
             &text("market.toml"),
             &text("finance.toml"),
+            &text("development.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &text("nations/compact.toml"))],
         )
@@ -1223,10 +1239,35 @@ mod tests {
             ("match.toml", "far = 13.0", "far = 2.0", "cross.near"),
             (
                 "match.toml",
-                "max_days = 3\n",
-                "max_days = 0\n",
-                "severities[0]",
+                "days = [1, 3]",
+                "days = [3, 1]",
+                "ailments[0]",
             ),
+            (
+                "development.toml",
+                "kept = 953",
+                "kept = 1_001",
+                "load.kept",
+            ),
+            (
+                "development.toml",
+                "[[1, 850], [10, 1_000], [20, 1_150]]",
+                "[[1, 850], [1, 1_000]]",
+                "factors.staff",
+            ),
+            (
+                "development.toml",
+                "loss = [[28, 0]",
+                "loss = [[28, -5]",
+                "families.physical.loss",
+            ),
+            (
+                "development.toml",
+                "acceleration = 3,",
+                "passing = 3,",
+                "families.physical.fragile",
+            ),
+            ("development.toml", "winger = 9", "winger = 90", "maturity"),
             ("match.toml", "odds = [25,", "odds = [95,", "weather"),
             ("match.toml", "striker = [", "winger2 = [", ""),
             (
@@ -1280,6 +1321,11 @@ mod tests {
             let e = edited(file, |text| text.replacen(from, to, 1)).unwrap_err();
             assert_eq!((e.file.as_str(), e.key.as_str()), (file, key), "{e}");
         }
+        let e = edited("match.toml", |t| t.replace("\"strain\"", "\"wear\"")).unwrap_err();
+        assert_eq!(
+            (e.file.as_str(), e.key.as_str()),
+            ("match.toml", "ailments")
+        );
         let e = edited("tactics.toml", |t| t.replacen("role = \"", "role = \"x", 1)).unwrap_err();
         assert!(e.problem.contains("inconnu"), "{e}");
         let e = edited("nations/compact.toml", |t| {

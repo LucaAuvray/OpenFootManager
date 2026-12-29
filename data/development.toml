@@ -1,0 +1,94 @@
+# Progression, entraînement, fatigue et blessures d'usure. Parts en millièmes, âges en années, courbes comme
+# dans finance.toml. Les blessures elles-mêmes sont décrites dans match.toml.
+
+# Part de la marge (potentiel moins capacité) qu'un joueur comble en un an, par âge.
+pace = [[15, 170], [17, 220], [19, 250], [21, 230], [23, 160], [25, 80], [27, 30], [29, 0]]
+# Mois ajoutés à l'âge du corps : un gardien mûrit et décline trois ans plus tard, un ailier un peu plus tôt.
+maturity = { goalkeeper = -36, centre_back = -12, full_back = 0, defensive_mid = -6, central_mid = -4, wide_mid = 3, attacking_mid = 3, winger = 9, striker = 4 }
+# Erreur la plus forte des clubs sur le potentiel d'un joueur, en dixièmes de niveau, par âge.
+misjudged = [[16, 35], [20, 18], [24, 0]]
+
+# Ce qui sépare deux joueurs : mois d'avance ou de retard, sérieux à l'entraînement, fragilité.
+[character]
+early_or_late = 18
+earnest = 150
+frail = 350
+
+# Ce qui multiplie le gain. Temps de jeu : part des minutes de son équipe, en % ; niveau : celui de l'effectif
+# moins le sien, en dixièmes ; encadrement : compétence de 1 à 20 ; fatigue : en centièmes de match.
+[factors]
+playing_time = [[0, 420], [20, 750], [50, 1_050], [90, 1_150]]
+company = [[-30, 800], [0, 1_000], [30, 1_050]]
+staff = [[1, 850], [10, 1_000], [20, 1_150]]
+load = [[450, 1_000], [650, 850], [850, 650]]
+# Sans club, ni entraîneur ni matchs.
+unattached = 330
+
+# Par famille d'attributs : `share`, son poids dans le gain selon l'âge ; `extra`, points gagnés en plus chaque année
+# par attribut, hors potentiel (l'expérience) ; `loss`, points perdus chaque année par attribut ; `fragile`, les
+# attributs qui partent plus vite que les autres (poids, 1 sans mention).
+[families.technical]
+share = [[16, 1_000], [20, 1_050], [24, 1_000]]
+extra = [[15, 0]]
+loss = [[31, 0], [33, 150], [36, 500], [40, 1_200]]
+
+[families.mental]
+share = [[16, 700], [20, 900], [24, 1_300], [28, 1_600]]
+extra = [[24, 0], [27, 120], [32, 80], [35, 0]]
+loss = [[34, 0], [37, 200], [41, 600]]
+
+[families.physical]
+share = [[16, 1_500], [20, 1_100], [24, 700], [28, 400]]
+extra = [[15, 0]]
+loss = [[28, 0], [30, 200], [32, 500], [34, 850], [37, 1_400], [41, 2_000]]
+fragile = { acceleration = 3, pace = 3, agility = 2, jumping = 2, stamina = 2 }
+
+[families.goalkeeping]
+share = [[16, 1_000]]
+extra = [[15, 0]]
+loss = [[31, 0], [33, 200], [36, 600], [40, 1_300]]
+
+# Une semaine d'entraînement : trois programmes, chacun avec ses gains par famille et ses heures (en dixièmes) ;
+# l'intensité multiplie les gains et le risque de blessure.
+[training.programmes]
+rest = { technical = 200, mental = 400, physical = 200, goalkeeping = 200, hours = 0 }
+recovery = { technical = 700, mental = 900, physical = 700, goalkeeping = 800, hours = 12 }
+physical = { technical = 800, mental = 900, physical = 1_600, goalkeeping = 900, hours = 20 }
+technical = { technical = 1_500, mental = 900, physical = 900, goalkeeping = 1_400, hours = 18 }
+tactical = { technical = 900, mental = 1_500, physical = 800, goalkeeping = 1_000, hours = 17 }
+
+[training.intensities]
+light = { gain = 850, risk = 700 }
+normal = { gain = 1_000, risk = 1_000 }
+hard = { gain = 1_100, risk = 1_250 }
+
+[training.weeks]
+holiday = { programmes = ["rest", "rest", "rest"], intensity = "light" }
+preparation = { programmes = ["physical", "physical", "technical"], intensity = "hard" }
+free = { programmes = ["physical", "technical", "tactical"], intensity = "hard" }
+single = { programmes = ["physical", "technical", "tactical"], intensity = "normal" }
+double = { programmes = ["recovery", "technical", "tactical"], intensity = "normal" }
+crowded = { programmes = ["recovery", "recovery", "tactical"], intensity = "light" }
+
+# Fatigue accumulée, en centièmes de match : ce qu'il en reste d'un jour à l'autre, l'énergie qu'elle laisse
+# retrouver et le risque de blessure qu'elle ajoute.
+[load]
+kept = 953
+energy = [[450, 1_000], [650, 920], [850, 820]]
+risk = [[350, 1_000], [500, 1_150], [700, 1_500], [900, 1_900]]
+
+[medical]
+# Blessures pour un million d'heures d'entraînement.
+training = 4_100
+age = [[17, 850], [22, 950], [26, 1_050], [30, 1_300], [35, 1_400]]
+# Médecin et préparateur physique, par compétence.
+staff = [[1, 1_150], [10, 1_000], [20, 850]]
+# Jours pendant lesquels une rechute menace après un retour, et le risque pendant ce temps.
+relapse_days = 60
+relapse_risk = 1_350
+# Au-delà de `long_absence` jours : physique perdu, en points par attribut et par an, puis reprise de
+# `comeback_days` jours avec cette part de l'énergie.
+long_absence = 28
+rust = 1_600
+comeback_days = 28
+comeback_energy = 850

@@ -7,7 +7,7 @@ mod seasons;
 
 pub(crate) use people::club_spread;
 pub use people::{
-    Newcomer, PERSONS_PER_CLUB, SENIOR_SHAPE, STAFF_PER_CLUB, U19_SHAPE, add_newcomer, grow_up,
+    Newcomer, PERSONS_PER_CLUB, SENIOR_SHAPE, STAFF_PER_CLUB, U19_SHAPE, add_newcomer,
 };
 
 use std::collections::HashSet;

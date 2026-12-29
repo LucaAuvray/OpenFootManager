@@ -7,8 +7,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::economy::Account;
-use crate::ids::{ClubId, NameId, PersonId, StadiumId, TeamId};
-use crate::matches::PlayerSeason;
+use crate::ids::{ClubId, EditionId, NameId, PersonId, StadiumId, TeamId};
+use crate::matches::{Change, PlayerSeason};
 use crate::model::{Contract, Fixture, Person};
 
 /// A row saved field by field: a field of every row, then the next field.
@@ -69,7 +69,7 @@ macro_rules! numbers {
     )+};
 }
 
-numbers! { ClubId NameId PersonId TeamId }
+numbers! { ClubId EditionId NameId PersonId TeamId }
 
 impl Number for Date {
     const BYTES: usize = 4;
@@ -177,19 +177,13 @@ trait Related: Clone {
 }
 
 impl Related for Contract {}
+impl Related for Change {}
 impl Related for Account {}
 
 const OUTFIELD: usize = Attr::COUNT - Attr::GOALKEEPING.len();
 
-/// What a level is worth in reputation, and what separates a height from a weight, more or less.
-const REPUTATION: u32 = 400;
+/// What separates a height from a weight, more or less.
 const BUILD: u8 = 105;
-
-impl Person {
-    fn usual_reputation(&self) -> u16 {
-        (u32::from(self.level()) * REPUTATION) as u16
-    }
-}
 
 impl Related for Person {
     /// Each outfield attribute becomes its distance from the mean of those before it: the
@@ -204,7 +198,8 @@ impl Related for Person {
         }
         Person {
             attrs,
-            reputation: self.reputation.wrapping_sub(self.usual_reputation()),
+            reputation: self.reputation.wrapping_sub(self.deserved_reputation()),
+            potential: self.potential.wrapping_sub(self.level()),
             weight_kg: self
                 .weight_kg
                 .wrapping_sub(self.height_cm.wrapping_sub(BUILD)),
@@ -218,7 +213,8 @@ impl Related for Person {
             *a = a.wrapping_add((sum / i as u32) as u8);
             sum += u32::from(*a);
         }
-        self.reputation = self.reputation.wrapping_add(self.usual_reputation());
+        self.reputation = self.reputation.wrapping_add(self.deserved_reputation());
+        self.potential = self.potential.wrapping_add(self.level());
         self.weight_kg = (self.weight_kg).wrapping_add(self.height_cm.wrapping_sub(BUILD));
         self
     }
@@ -227,14 +223,23 @@ impl Related for Person {
 /// Mean rating a `PlayerSeason` is measured from, in hundredths.
 const RATING: u32 = 650;
 
+/// Minutes of a player who started `starts` of his matches, more or less.
+fn usual_minutes(matches: u16, starts: u16) -> u16 {
+    let came_on = matches.wrapping_sub(starts);
+    starts
+        .wrapping_mul(90)
+        .wrapping_add(came_on.wrapping_mul(20))
+}
+
 impl Related for PlayerSeason {
     fn pack(&self) -> PlayerSeason {
         let mean = self.ratings / u32::from(self.matches.max(1));
         // seasons that are over have a whole mean, the others their sum
         let whole = mean * u32::from(self.matches) == self.ratings;
+        let more = (self.minutes).wrapping_sub(usual_minutes(self.matches, self.starts)) as i16;
         PlayerSeason {
             starts: self.matches.wrapping_sub(self.starts),
-            minutes: self.minutes.wrapping_sub(self.starts.wrapping_mul(90)),
+            minutes: ((more << 1) ^ (more >> 15)) as u16, // the sign in the lowest bit
             ratings: if whole {
                 step(RATING, mean) << 1
             } else {
@@ -246,9 +251,10 @@ impl Related for PlayerSeason {
 
     fn unpack(self) -> PlayerSeason {
         let starts = self.matches.wrapping_sub(self.starts);
+        let more = (self.minutes >> 1) ^ (self.minutes & 1).wrapping_neg();
         PlayerSeason {
             starts,
-            minutes: self.minutes.wrapping_add(starts.wrapping_mul(90)),
+            minutes: usual_minutes(self.matches, starts).wrapping_add(more),
             ratings: match self.ratings {
                 sum if sum & 1 == 1 => sum >> 1,
                 mean => after(RATING, mean >> 1).wrapping_mul(self.matches.into()),
@@ -319,7 +325,8 @@ macro_rules! columnar {
 columnar! {
     Person {
         first_name as Bytes, last_name as Bytes, birth as Bytes, nation, role, reputation as Bytes,
-        foot, height_cm, weight_kg, attrs, positions, potential, energy, played_on, fit_from,
+        skill, foot, height_cm, weight_kg, attrs, positions, potential, energy, played_on, load,
+        fit_from, ailment,
     }
     Contract { person as Step, team, start, end, weekly_wage, kind, fee }
     Fixture { edition, round, leg, date, home as Bytes, away as Bytes, venue, score, moved_from }
@@ -327,8 +334,9 @@ columnar! {
         club as Step, season, opening, expected, commercial, broadcasting, running, wage_budget,
         transfer_budget, lines,
     }
+    Change { on as Step, person as Step, attr, by }
     PlayerSeason {
-        person as Step, team as Step, edition, matches, starts, minutes as Bytes, goals,
+        person as Step, team as Step, edition as Step, matches, starts, minutes as Bytes, goals,
         assists, yellows, reds, ratings as Bytes, detail,
     }
 }
@@ -336,7 +344,6 @@ columnar! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::EditionId;
     use crate::model::sample_player;
 
     #[test]
@@ -367,6 +374,10 @@ mod tests {
         assert_eq!(PlayerSeason::read(rows.len(), &bytes).unwrap(), rows);
         // a season over: the mean only
         assert_eq!(rows[0].pack().ratings, 62 << 2);
+        // twenty minutes each time he came on
+        let usual = season(30, 28, 28 * 90 + 2 * 20, 0);
+        assert_eq!(usual.pack().minutes, 0);
+        assert_eq!(rows[0].pack().minutes, 2 * 60 - 1, "une heure de moins");
 
         let game = |home, away, venue| Fixture {
             edition: EditionId(1),
@@ -394,10 +405,17 @@ mod tests {
         people[3].attrs = [u8::MAX; Attr::COUNT];
         people[1].reputation = 0;
         people[2].reputation = u16::MAX;
+        (people[1].potential, people[2].potential) = (0, u8::MAX);
         (people[1].height_cm, people[1].weight_kg) = (0, 0);
         (people[2].height_cm, people[2].weight_kg) = (u8::MAX, 1);
         let bytes = Person::write(&people, Vec::new());
         assert_eq!(Person::read(4, &bytes).unwrap(), people);
+
+        // nothing to write for a player worth what he is known for, at the top of his game
+        people[0].reputation = 200 * 40;
+        people[0].potential = 20;
+        let packed = people[0].pack();
+        assert_eq!((packed.reputation, packed.potential), (0, 0));
 
         let ids = [7, u32::MAX, 0, 1 << 31, 3].map(PersonId);
         fn coded<C: Coding<PersonId>>(ids: &[PersonId]) -> Vec<PersonId> {

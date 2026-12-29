@@ -181,13 +181,34 @@ pub struct Outcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {
     Player,
-    Staff,
+    Staff(Job),
     Referee,
     Official,
     Journalist,
     Agent,
     /// A former player: his attributes are gone.
     Retired,
+}
+
+/// What a member of the staff does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Job {
+    /// Technique and mind of the senior squad.
+    HeadCoach,
+    /// Its bodies, and how they bear the work.
+    FitnessCoach,
+    /// The academy.
+    YouthCoach,
+    Doctor,
+}
+
+impl Job {
+    pub const ALL: [Job; 4] = [
+        Job::HeadCoach,
+        Job::FitnessCoach,
+        Job::YouthCoach,
+        Job::Doctor,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +226,8 @@ pub struct Person {
     pub nation: NationId,
     pub role: Role,
     pub reputation: u16,
+    /// Of the staff, 1 to 20 like an attribute; 0 for the other roles.
+    pub skill: u8,
     // player data, zero for the other roles
     pub foot: Foot,
     pub height_cm: u8,
@@ -215,13 +238,31 @@ pub struct Person {
     /// Energy left by his last match, in thousandths, and its date: the rest comes back day by day.
     pub energy: u16,
     pub played_on: Date,
+    /// How the matches of the last weeks weighed on him that day, in hundredths of a match.
+    pub load: u16,
     /// First day he can play again after an injury.
     pub fit_from: Date,
+    /// That injury: its row in the rules plus one, 0 once it is forgotten.
+    pub ailment: u8,
 }
 
 impl Person {
     pub fn attr(&self, a: Attr) -> u8 {
         self.attrs[a as usize]
+    }
+
+    /// Reputation of a player whose ability everybody knows.
+    pub fn deserved_reputation(&self) -> u16 {
+        (self.ability() * 40) as u16
+    }
+
+    pub fn is_staff(&self) -> bool {
+        matches!(self.role, Role::Staff(_))
+    }
+
+    /// Row in the rules of the injury he has or is just back from.
+    pub fn last_ailment(&self) -> Option<usize> {
+        usize::from(self.ailment).checked_sub(1)
     }
 
     /// Highest familiarity; on a tie, the first one in `Position::ALL`.
@@ -288,6 +329,7 @@ pub(crate) fn sample_player() -> Person {
         nation: NationId(0),
         role: Role::Player,
         reputation: 1_000,
+        skill: 0,
         foot: Foot::Right,
         height_cm: 180,
         weight_kg: 75,
@@ -296,7 +338,9 @@ pub(crate) fn sample_player() -> Person {
         potential: 15,
         energy: 1_000,
         played_on: Date::default(),
+        load: 0,
         fit_from: Date::default(),
+        ailment: 0,
     }
 }
 

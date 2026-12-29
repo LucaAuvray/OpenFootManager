@@ -2,13 +2,14 @@
 
 use std::cmp::Reverse;
 
-use ofm_sim::player_value;
+use ofm_sim::{player_value, training_week};
 use ofm_world::{
     Breach, ClauseKind, ClubId, Contract, ContractId, ContractKind, Line, NationId, Penalty,
     PersonId, TalkEnd, TeamKind, World,
 };
 
-use crate::matches::{person_name, position_text};
+use crate::matches::{absence, person_name, position_text};
+use crate::person::{level_text, trend, trend_text, week_text};
 use crate::{name_of, season_label, signed};
 
 /// Days of transfers shown.
@@ -17,7 +18,7 @@ const YEAR: i32 = 365;
 const TOP: usize = 20;
 
 /// "12,3 M", "450 k", "850": three significant digits or so.
-fn money(amount: i64) -> String {
+pub fn money(amount: i64) -> String {
     let sign = if amount < 0 { "−" } else { "" };
     match amount.unsigned_abs() {
         n @ 1_000_000.. => format!("{sign}{},{} M", n / 1_000_000, n / 100_000 % 10),
@@ -199,9 +200,13 @@ pub fn contract_lines(w: &World, club: ClubId) -> Vec<String> {
         .max()
         .unwrap_or(0);
     let mut lines = vec![
-        format!("{} — effectif au {today}", club_name(w, club)),
         format!(
-            "  {:<3}  {:<width$}  âge  niveau    valeur   salaire  fin",
+            "{} — effectif au {today}, {}",
+            club_name(w, club),
+            week_text(training_week(w, club))
+        ),
+        format!(
+            "  {:<3}  {:<width$}  âge  niveau  par an    valeur   salaire  fin",
             "", ""
         ),
     ];
@@ -218,12 +223,17 @@ pub fn contract_lines(w: &World, club: ClubId) -> Vec<String> {
             note += &format!(", arrive le {}", c.start);
         }
         note += &clauses_text(w, id);
+        let absent = absence(w, c.person);
+        if !absent.is_empty() {
+            note += &format!(", {absent}");
+        }
         lines.push(format!(
-            "  {:<3}  {:<width$}  {:>3}  {:>6}  {:>8}  {:>8}  {}{note}",
+            "  {:<3}  {:<width$}  {:>3}  {:>6}  {:>6}  {:>8}  {:>8}  {}{note}",
             position_text(p.best_position()),
             person_name(w, c.person),
             p.birth.age_on(today),
-            format!("{},{}", p.ability() / 10, p.ability() % 10),
+            level_text(p.ability()),
+            trend_text(trend(w, c.person)),
             money(player_value(w, c.person, today)),
             money(c.weekly_wage.into()),
             c.end,
@@ -254,7 +264,7 @@ fn price_text(c: &Contract, free: bool) -> String {
 fn is_arrival(w: &World, c: &Contract) -> bool {
     c.start > w.meta.today.add_days(-YEAR)
         && w.teams[c.team.index()].kind == TeamKind::Senior
-        && w.persons[c.person.index()].role != ofm_world::Role::Staff
+        && !w.persons[c.person.index()].is_staff()
 }
 
 /// Arrivals and departures of the last twelve months, then the talks of the last weeks and why
@@ -288,7 +298,7 @@ pub fn transfer_lines(w: &World, club: ClubId) -> Vec<String> {
     for &team in w.teams_of_club(club) {
         for &id in w.contracts_of_team(team) {
             let c = &w.contracts[id.index()];
-            let player = w.persons[c.person.index()].role != ofm_world::Role::Staff;
+            let player = !w.persons[c.person.index()].is_staff();
             if !player || c.kind == ContractKind::Loan {
                 continue;
             }
@@ -367,6 +377,8 @@ fn end_text(end: TalkEnd) -> String {
             money(offered.into())
         ),
         TalkEnd::NoReplacement => "son club n'a personne pour le remplacer".into(),
+        TalkEnd::JustArrived => "son club vient de le recruter".into(),
+        TalkEnd::FailedMedical => "visite médicale ratée".into(),
         TalkEnd::Declined(m) => {
             let marks = [
                 (m.wage, "salaire"),

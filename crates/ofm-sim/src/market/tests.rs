@@ -227,6 +227,76 @@ fn a_release_clause_cannot_be_refused_nor_the_only_keepers_bought() {
 }
 
 #[test]
+fn a_club_keeps_six_months_a_player_it_has_just_signed() {
+    let mut w = world_on(d(2026, 7, 10));
+    let m = player(&w, A, Status::Rotation);
+    w.persons[m.person.index()].birth = d(2002, 1, 1);
+    buyer(&mut w, B);
+    w.contracts[m.contract.index()].start = d(2026, 7, 5);
+    // signed again by his own club: nothing changes
+    let before = |w: &mut World, club| {
+        w.add_contract(Contract {
+            person: m.person,
+            team: w.senior_team(club),
+            start: d(2025, 7, 1),
+            end: d(2026, 7, 4),
+            weekly_wage: 100,
+            kind: ContractKind::Permanent,
+            fee: 0,
+        });
+    };
+    let mut same = w.clone();
+    before(&mut same, A);
+    assert_ne!(talk(&same, B, m.person).err(), Some(TalkEnd::JustArrived));
+    before(&mut w, ClubId(5));
+    assert_eq!(talk(&w, B, m.person).unwrap_err(), TalkEnd::JustArrived);
+    // he may leave on loan while he is young
+    let mut young = w.clone();
+    young.clubs[B.index()].reputation = young.clubs[A.index()].reputation;
+    young.persons[m.person.index()].birth = d(2007, 1, 1);
+    assert_eq!(talk(&young, B, m.person).unwrap().kind, ContractKind::Loan);
+    w.meta.today = d(2027, 1, 10);
+    assert_ne!(talk(&w, B, m.person).err(), Some(TalkEnd::JustArrived));
+}
+
+#[test]
+fn a_player_out_for_over_a_month_fails_his_medical() {
+    let mut w = world_on(d(2026, 7, 10));
+    let m = player(&w, A, Status::Rotation);
+    buyer(&mut w, B);
+    let mut out = |days| {
+        w.persons[m.person.index()].fit_from = w.meta.today.add_days(days);
+        talk(&w, B, m.person).err()
+    };
+    assert_ne!(out(31), Some(TalkEnd::FailedMedical));
+    assert_eq!(out(32), Some(TalkEnd::FailedMedical));
+}
+
+#[test]
+fn a_club_replaces_a_player_out_for_months() {
+    let mut w = world_on(d(2026, 7, 10));
+    let on = w.meta.today.add_days(1);
+    let position = Position::Winger;
+    let hurt = squad(&w, A).at(position).to_vec();
+    let urgency = |w: &World| {
+        let needs = squad(w, A).needs(w);
+        needs
+            .iter()
+            .find(|n| n.position == position)
+            .map_or(0, |n| n.urgency)
+    };
+    let before = urgency(&w);
+    for m in &hurt {
+        w.persons[m.person.index()].fit_from = on.add_days(60);
+    }
+    assert_eq!(urgency(&w), before, "bientôt de retour");
+    for m in &hurt {
+        w.persons[m.person.index()].fit_from = on.add_days(61);
+    }
+    assert!(urgency(&w) >= 70 && urgency(&w) > before);
+}
+
+#[test]
 fn the_price_follows_the_status_and_the_rivalry() {
     let w = world_on(d(2026, 7, 10));
     let price = |status, to: ClubId| {

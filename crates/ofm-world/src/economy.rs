@@ -205,6 +205,10 @@ pub enum TalkEnd {
     },
     /// The club that owns the player has no one to replace him.
     NoReplacement,
+    /// The club that owns the player has just signed him.
+    JustArrived,
+    /// He is out for too long to pass the medical.
+    FailedMedical,
     /// The player said no: his lowest mark is his reason.
     Declined(Marks),
     /// The player preferred another club.
@@ -296,6 +300,7 @@ impl World {
         p.role = Role::Retired;
         p.attrs = [0; ofm_rules::Attr::COUNT];
         p.potential = 0;
+        (p.load, p.ailment, p.fit_from) = (0, 0, Date::default());
     }
 
     pub fn add_contract(&mut self, c: Contract) -> ContractId {

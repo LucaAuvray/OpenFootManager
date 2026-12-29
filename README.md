@@ -3,9 +3,9 @@
 **Jeu de gestion de football libre, rapide et moddable, écrit en Rust.**
 *Open-source football management game written in Rust. [English summary below](#english-summary).*
 
-> 🚧 **Pas encore jouable.** Le monde, les compétitions et les matchs se simulent en ligne de commande
-> (jalons 0 à 2) ; pas encore de transferts ni d'interface. C'est le meilleur moment pour discuter des
-> choix de fond.
+> 🚧 **Pas encore jouable.** Le monde se simule en ligne de commande (jalons 0 à 4) : compétitions, matchs, transferts,
+> finances, entraînement, blessures et progression des joueurs ; pas encore d'interface. C'est le meilleur
+> moment pour discuter des choix de fond.
 
 ## Pourquoi
 
@@ -72,9 +72,8 @@ Mesurés en intégration continue : un objectif manqué fait échouer le build.
 
 ## Contribuer
 
-Le projet est en conception. Le plus utile aujourd'hui : lire la spec et ouvrir une issue pour la
-critiquer, la compléter ou proposer un choix technique (interface, rendu 2D/3D, format des règles).
-Le code arrive avec le jalon 0.
+La simulation avance, l'interface n'est pas commencée. Le plus utile aujourd'hui : lire la spec et ouvrir
+une issue pour la critiquer, la compléter ou proposer un choix technique (interface, rendu 2D/3D).
 
 ## Clean-room et mentions légales
 
@@ -91,8 +90,8 @@ aucun code, nom, visuel, donnée ou valeur numérique d'un jeu existant n'est ut
 ## English summary
 
 OpenFootManager is a free and open-source football (soccer) management game written in Rust. It is
-not playable yet: worlds, competitions and matches are simulated from the command line; transfers and
-the interface are still to come. The specification is in French.
+not playable yet: worlds, competitions, matches, transfers, finances and the growth, injuries and decline
+of players are simulated from the command line; the interface is still to come. The specification is in French.
 
 Goals: a full match day simulated in under a second, a match in under 15 ms, explainable decisions
 everywhere, data-driven moddable rules, a headless deterministic engine, a 2D match view (3D

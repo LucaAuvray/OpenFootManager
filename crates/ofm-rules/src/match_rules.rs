@@ -338,6 +338,9 @@ settings! {
         strain_tired: 0.0..=20.0,
         /// Share of skills lost by a player who stays on hurt.
         handicap: 0.0..=0.9,
+        /// Odds that a player with a weak spot is hurt there again, and how much longer it takes.
+        relapse: 0.0..=1.0,
+        relapse_longer: 1.0..=3.0,
     }
     BenchRules {
         /// Minute of the first planned change, minutes between two.
@@ -469,17 +472,46 @@ impl WeatherRules {
     }
 }
 
-/// How long an injury keeps a player out.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Where an injury comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AilmentKind {
+    /// A knock or a fall.
+    #[default]
+    Contact,
+    /// A muscle that gives way.
+    Strain,
+    /// Repetition: only training brings it on.
+    Wear,
+}
+
+/// What a player was doing when he got hurt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InjuryCause {
+    /// A challenge or a foul.
+    Contact,
+    /// A run, without contact.
+    Effort,
+    Training,
+}
+
+/// An injury and how long it keeps a player out.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Severity {
+pub struct Ailment {
+    /// As the player reads it.
+    pub name: String,
+    pub family: AilmentKind,
     pub weight: u8,
-    pub min_days: u16,
-    pub max_days: u16,
+    /// Shortest and longest absence, in days; short ones are more frequent.
+    pub days: [u16; 2],
     /// He finishes the match.
     #[serde(default)]
     pub plays_on: bool,
 }
+
+/// Longest absence, relapse included.
+const LONGEST_ABSENCE: u16 = 700;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -498,7 +530,7 @@ pub struct MatchRules {
     pub referee: RefereeRules,
     pub clock: ClockRules,
     pub injury: InjuryRules,
-    pub severities: Vec<Severity>,
+    pub ailments: Vec<Ailment>,
     pub bench: BenchRules,
     pub weather: WeatherRules,
     pub rating: RatingRules,
@@ -508,6 +540,56 @@ pub struct MatchRules {
 }
 
 impl MatchRules {
+    /// How likely an ailment is in a cause, against the others.
+    fn odds_of(ailment: &Ailment, cause: InjuryCause) -> u32 {
+        let fits = match (ailment.family, cause) {
+            (AilmentKind::Contact, InjuryCause::Contact)
+            | (AilmentKind::Strain, InjuryCause::Effort) => 1,
+            // bodies wear out in training more than in matches
+            (AilmentKind::Wear, InjuryCause::Training) => 2,
+            (_, InjuryCause::Training) => 1,
+            _ => 0,
+        };
+        fits * u32::from(ailment.weight)
+    }
+
+    fn weight_of(&self, cause: InjuryCause) -> u32 {
+        self.ailments.iter().map(|a| Self::odds_of(a, cause)).sum()
+    }
+
+    /// The injury a player gets, as its row in `ailments`, and the days it keeps him out.
+    /// `weak` is the row of a recent one, that may come back. `below(n)` draws under `n`.
+    pub fn draw_ailment(
+        &self,
+        cause: InjuryCause,
+        weak: Option<usize>,
+        mut below: impl FnMut(u32) -> u32,
+    ) -> (usize, u16) {
+        let mut draw = below(self.weight_of(cause));
+        let mut found = 0;
+        for (i, a) in self.ailments.iter().enumerate() {
+            let odds = Self::odds_of(a, cause);
+            if draw < odds {
+                found = i;
+                break;
+            }
+            draw -= odds;
+        }
+        let same = weak.filter(|&i| Self::odds_of(&self.ailments[i], cause) > 0);
+        let again = below(1_000) < (self.injury.relapse * 1_000.0) as u32;
+        let relapse = same.filter(|_| again);
+        let row = relapse.unwrap_or(found);
+        let [least, most] = self.ailments[row].days;
+        let spread = u32::from(most - least) + 1;
+        let days = least + below(spread).min(below(spread)) as u16;
+        let days = if relapse.is_some() {
+            (f32::from(days) * self.injury.relapse_longer) as u16
+        } else {
+            days
+        };
+        (row, days.min(LONGEST_ABSENCE))
+    }
+
     pub(crate) fn check(&self) -> Result<(), RulesError> {
         self.skills.check()?;
         for position in Position::ALL {
@@ -539,16 +621,28 @@ impl MatchRules {
         self.recovery.check("recovery")?;
         self.coach.check("coach")?;
         ensure(
-            self.severities.iter().any(|s| s.weight > 0),
-            "severities",
-            "il en faut au moins une de poids non nul",
+            self.ailments.len() < usize::from(u8::MAX),
+            "ailments",
+            "254 blessures au plus",
         )?;
-        for (i, s) in self.severities.iter().enumerate() {
+        for cause in [
+            InjuryCause::Contact,
+            InjuryCause::Effort,
+            InjuryCause::Training,
+        ] {
             ensure(
-                s.min_days <= s.max_days && s.max_days <= 700,
-                &format!("severities[{i}]"),
-                "min_days au plus égal à max_days, 700 jours au plus",
+                self.weight_of(cause) > 0,
+                "ailments",
+                "il faut au moins une blessure de type contact et une de type strain",
             )?;
+        }
+        for (i, a) in self.ailments.iter().enumerate() {
+            ensure(
+                1 <= a.days[0] && a.days[0] <= a.days[1] && a.days[1] <= LONGEST_ABSENCE,
+                &format!("ailments[{i}]"),
+                format!("days : de 1 à {LONGEST_ABSENCE} jours, le plus court d'abord"),
+            )?;
+            ensure(!a.name.is_empty(), &format!("ailments[{i}]"), "sans nom")?;
         }
         let weathers = [
             ("rain", &self.weather.rain),
@@ -573,5 +667,94 @@ impl MatchRules {
             )?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::RuleSet;
+    use crate::rules::data_dir;
+
+    /// Ten thousand injuries, from a small generator of its own.
+    fn injuries(rules: &MatchRules, cause: InjuryCause, weak: Option<usize>) -> Vec<(usize, u16)> {
+        let mut state = 7u64;
+        let mut below = |n: u32| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            ((state >> 33) % u64::from(n)) as u32
+        };
+        (0..10_000)
+            .map(|_| rules.draw_ailment(cause, weak, &mut below))
+            .collect()
+    }
+
+    #[test]
+    fn injuries_fit_what_the_player_was_doing() {
+        let rules = RuleSet::load_dir(&data_dir()).unwrap().matches;
+        let families = |cause| {
+            let mut seen: Vec<AilmentKind> = injuries(&rules, cause, None)
+                .iter()
+                .map(|&(i, _)| rules.ailments[i].family)
+                .collect();
+            seen.sort_unstable();
+            seen.dedup();
+            seen
+        };
+        assert_eq!(families(InjuryCause::Contact), [AilmentKind::Contact]);
+        assert_eq!(families(InjuryCause::Effort), [AilmentKind::Strain]);
+        assert_eq!(families(InjuryCause::Training).len(), 3);
+        for (i, days) in injuries(&rules, InjuryCause::Training, None) {
+            let [least, most] = rules.ailments[i].days;
+            assert!((least..=most).contains(&days));
+        }
+    }
+
+    #[test]
+    fn a_weak_spot_gives_way_again_and_for_longer() {
+        let rules = RuleSet::load_dir(&data_dir()).unwrap().matches;
+        let weak = (rules.ailments.iter())
+            .position(|a| a.family == AilmentKind::Strain && a.days[0] >= 5)
+            .unwrap();
+        let count = |all: &[(usize, u16)]| all.iter().filter(|(i, _)| *i == weak).count();
+        let mean = |all: &[(usize, u16)]| {
+            let days: u32 = (all.iter().filter(|(i, _)| *i == weak))
+                .map(|(_, d)| u32::from(*d))
+                .sum();
+            f64::from(days) / count(all) as f64
+        };
+        let (fresh, again) = (
+            injuries(&rules, InjuryCause::Effort, None),
+            injuries(&rules, InjuryCause::Effort, Some(weak)),
+        );
+        assert!(count(&again) > count(&fresh) + 1_000);
+        assert!(mean(&again) > 1.05 * mean(&fresh));
+        // a muscle does not give way again in a collision
+        let knocks = injuries(&rules, InjuryCause::Contact, Some(weak));
+        assert_eq!(count(&knocks), 0);
+    }
+
+    #[test]
+    fn long_absences_are_rare() {
+        let rules = RuleSet::load_dir(&data_dir()).unwrap().matches;
+        let mut days: Vec<u16> = Vec::new();
+        for cause in [
+            InjuryCause::Contact,
+            InjuryCause::Effort,
+            InjuryCause::Training,
+        ] {
+            days.extend(injuries(&rules, cause, None).iter().map(|(_, d)| *d));
+        }
+        let share = |from: u16, to: u16| {
+            let n = days.iter().filter(|d| (from..=to).contains(d)).count();
+            n * 100 / days.len()
+        };
+        let found = [share(1, 3), share(4, 7), share(8, 28), share(29, 700)];
+        println!("{found:?} %");
+        // real ones: 23, 21, 40 and 16 per cent
+        for (found, real) in found.into_iter().zip([23, 21, 40, 16]) {
+            assert!(found.abs_diff(real) <= 5, "{found} % contre {real}");
+        }
     }
 }

@@ -14,6 +14,7 @@ use ofm_world::{
 };
 
 use crate::knockout::{competition, decisive_leg, last_round};
+use crate::medical::{keep_out, load_at};
 use crate::selection::{Pick, orders, pick, same_discipline};
 use crate::{finance, in_parallel};
 
@@ -103,7 +104,8 @@ pub fn replay(world: &World, fixture: FixtureId) -> Option<Replay> {
     })
 }
 
-/// Everything the engine reads, from the sheet and what never changes once a match is played.
+/// Everything the engine reads: from the sheet, from what never changes once a match is played, and
+/// from the attributes the players had that day.
 fn match_input(world: &World, sheet: &MatchSheet) -> MatchInput {
     let f = sheet.fixture;
     let fx = &world.fixtures[f.index()];
@@ -114,13 +116,15 @@ fn match_input(world: &World, sheet: &MatchSheet) -> MatchInput {
         for (role, slot) in roles.iter_mut().zip(&formation.slots) {
             *role = tactics.role(&slot.role).expect("checked rules").tendencies;
         }
-        let player = |(p, &condition): (&PersonId, &u8)| {
+        let player = |(i, &p): (usize, &PersonId)| {
             let person = &world.persons[p.index()];
             PlayerInput {
-                attrs: person.attrs,
+                attrs: world.attrs_on(p, fx.date),
                 positions: person.positions,
                 height_cm: person.height_cm,
-                condition,
+                condition: t.energy[i],
+                risk: t.risk[i],
+                weak: t.weak[i].checked_sub(1),
                 orders: Tendencies::default(),
             }
         };
@@ -128,7 +132,7 @@ fn match_input(world: &World, sheet: &MatchSheet) -> MatchInput {
             formation,
             roles,
             orders: t.orders,
-            players: t.players().iter().zip(&t.energy).map(player).collect(),
+            players: t.players().iter().enumerate().map(player).collect(),
         }
     };
     MatchInput {
@@ -298,10 +302,12 @@ fn apply(world: &mut World, played: Played) {
             let row = world.open_player_season(person, teams[t], edition);
             let kept_out = i == 0 && line.conceded == 0 && line.minutes >= 90;
             add_line(world, row.index(), line, kept_out);
+            let load = &world.rules.development.load;
             let p = &mut world.persons[person.index()];
+            p.load = load_at(p, on, load).saturating_add(line.minutes * 100 / 90);
             (p.energy, p.played_on) = (line.energy.min(1_000), on);
             if line.injury > 0 {
-                p.fit_from = p.fit_from.max(on.add_days(1 + i32::from(line.injury)));
+                keep_out(p, on, line.ailment.into(), line.injury);
             }
             book(world, row.index(), f, line, discipline, &mut rng);
         }
@@ -436,6 +442,7 @@ pub(crate) fn archive(world: &mut World, season: SeasonId) {
             row.ratings = (row.ratings + matches / 2) / matches * matches;
         }
     }
+    world.sort_player_seasons(season);
 }
 
 /// Scores drawn by lot, without players: see `Simulation::with_drawn_scores`.
@@ -549,6 +556,17 @@ mod tests {
             }
         }
         assert_eq!(goals, scored);
+        let closed: Vec<_> = (w.player_seasons.iter())
+            .filter(|r| r.detail.is_none())
+            .map(|r| {
+                let season = w.editions[r.edition.index()].season;
+                (season, r.team, r.person, r.edition)
+            })
+            .collect();
+        for season in (0..w.seasons.len()).map(SeasonId::from_index) {
+            let rows = closed.iter().filter(|r| r.0 == season);
+            assert!(rows.is_sorted(), "une saison close est rangée");
+        }
         assert!(starts.iter().zip(&matches).all(|(s, m)| *s == m * 22));
         assert_eq!(w.validate(), Ok(()));
     }
@@ -743,7 +761,8 @@ mod tests {
     fn a_referee_has_one_match_a_day_and_no_stake_in_a_continental_one() {
         let sim = forty_qualified();
         let mut w = sim.world().clone();
-        for p in w.persons.iter_mut().filter(|p| p.role == Role::Staff) {
+        for p in w.persons.iter_mut().filter(|p| p.is_staff()) {
+            p.skill = 0;
             p.role = Role::Referee; // this world has no one outside its clubs
         }
         w.rebuild_indexes();

@@ -5,6 +5,7 @@ use ofm_rules::Position;
 use ofm_world::{ClubId, ContractKind, Marks, NationId, PersonId, World, share};
 
 use super::squad::Status;
+use crate::development::outlook;
 
 /// Ages at which players without a contract stop, and what a goalkeeper adds.
 const LAST_AGES: (i32, i32) = (34, 38);
@@ -15,7 +16,7 @@ pub fn value(w: &World, person: PersonId, on: Date) -> i64 {
     let (p, rules) = (&w.persons[person.index()], &w.rules.market);
     let age = i64::from(p.birth.age_on(on));
     let ability = i64::from(p.ability());
-    let hope = (i64::from(p.potential) * 10 - ability).max(0);
+    let hope = i64::from(outlook(w, person, on)) - ability;
     let level = ability + share(hope, rules.promise.at(age));
     let left = w.owner_contract(person, on).map_or(0, |c| {
         i64::from(w.contracts[c.index()].end.days() - on.days())

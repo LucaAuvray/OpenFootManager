@@ -35,6 +35,8 @@ pub fn player(rng: &mut Rng, position: Position, tenths: i32) -> PlayerInput {
         positions,
         height_cm: rng.range(170, 196) as u8,
         condition: 100,
+        risk: 100,
+        weak: None,
         orders: Tendencies::default(),
     }
 }

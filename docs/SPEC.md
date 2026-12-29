@@ -141,6 +141,15 @@ physiques précoces).
 
 Aucune progression n'est garantie : un joueur mal encadré peut plafonner sous son potentiel.
 
+**Dans le jeu (jalon 4).** Un bilan toutes les quatre semaines, un lundi (`Due::Review`). Le joueur comble une
+part de sa marge (potentiel moins capacité), selon son âge en mois, décalé par son poste et par son propre rythme,
+puis selon son temps de jeu, le niveau de son effectif, son encadrement, sa fatigue et son sérieux. Le physique
+vient d'abord et part le premier, à partir de 29 ans ; le mental gagne encore après 26 ans. Les points sont
+entiers, arrondis au sort : aucun état fractionnaire à sauvegarder. Mesuré sur dix saisons (`milestone4`) : pic à
+27 ans pour l'attaque, 28 pour la défense, 31 pour les gardiens ; à marge égale, un jeune qui joue progresse une
+fois et demie plus vite que sur le banc. `ofm joueur` montre chaque raison. Les clubs ne lisent pas le potentiel
+mais une estimation (`outlook`), fausse de 3,5 niveaux au plus à 16 ans, exacte à 24.
+
 ### 6.4 Blessures
 
 Trois familles : traumatisme (contact), surcharge (répétition), chronique (terrain, hygiène de
@@ -150,12 +159,23 @@ de jeu, de la qualité du staff médical et du terrain.
 Une blessure a une gravité, une durée estimée (avec incertitude), un risque de rechute et un
 effet sur les attributs physiques à court terme.
 
+**Dans le jeu (jalon 4).** Vingt-cinq blessures nommées (`data/match.toml`) en trois familles : choc et entorse,
+muscle, usure (à l'entraînement seulement). Le risque d'un joueur est le produit de sa fragilité, de son âge, des
+matchs enchaînés, d'une rechute possible pendant 60 jours et de son staff. Au-delà de quatre semaines d'absence,
+le physique baisse et la reprise est progressive. Mesuré sur dix saisons, et en face l'étude UEFA : 27,9 blessures
+pour 1 000 h de match (27,5), 17 % de plus de quatre semaines (16), 10 % de rechutes (12). L'état du terrain n'est
+pas encore pris en compte.
+
 ### 6.5 Staff
 
 Les membres du staff couvrent : entraîneur principal, adjoints, préparateurs physiques,
 entraîneurs des jeunes, recruteurs, médecin, kinés, analyste de données, directeur sportif.
 Chacun a des attributs (compétence, détermination, relationnel, spécialité) et une zone
 d'influence sur la simulation.
+
+**Dans le jeu (jalon 4).** Quatre métiers par club, avec une compétence de 1 à 20 : entraîneur principal
+(technique, mental), préparateur physique (physique, blessures), entraîneur des jeunes (centre de formation),
+médecin (blessures). Ils ne changent pas encore de club.
 
 ---
 
@@ -406,6 +426,12 @@ récupération, cohésion. Chaque programme a un coût de fatigue et un gain att
 L'intensité globale règle le curseur performance/blessure. Le staff module l'efficacité.
 Un joueur surutilisé progresse moins et se blesse plus : c'est le cœur du dilemme de gestion.
 
+**Dans le jeu (jalon 4).** Six semaines types (`data/development.toml`) : vacances, préparation, sans match, un
+match, deux, trois ou plus. L'ordinateur choisit d'après le calendrier de l'équipe ; rien à sauvegarder. Deux
+matchs par semaine pendant un mois empêchent l'énergie de revenir tout à fait : l'entraîneur fait tourner. Le
+choix d'un manager humain et l'entraînement individuel viennent avec l'interface (jalon 6), la cohésion avec le
+vestiaire (jalon 5).
+
 ---
 
 ## 14. Formation, jeunes et recrutement
@@ -417,6 +443,10 @@ club, la qualité de l'académie et une part d'aléatoire.
 Les recruteurs produisent des **rapports** avec une incertitude : un joueur inconnu a une
 fourchette d'attributs large, un joueur suivi longtemps a une fourchette étroite. L'incertitude
 est une mécanique, pas un décor.
+
+**Dans le jeu (jalon 4).** À 19 ans, un jeune quitte le centre. Son club le garde s'il le croit capable de
+dépasser son niveau d'un point pour une place à pourvoir, de deux pour une place de plus ; les autres partent
+libres. Un club qui ne peut pas remplir une feuille de match garde tout le monde.
 
 ---
 
@@ -475,8 +505,8 @@ par jour, ce qui garantit que la simulation d'une journée reste bornée en temp
 **Dans le jeu (jalon 3).** Pendant une fenêtre, un club réfléchit un jour sur cinq, regarde un nombre borné de
 candidats et conclut au plus une affaire ; les réflexions se font en parallèle sur le monde du matin, puis les
 affaires s'appliquent une par une dans un ordre fixe. Le choix porte son score en quatre parts : besoin,
-valeur, finances, calendrier. Jusqu'à la progression des joueurs (jalon 4), un jeune mûrit en une fois l'année
-de ses 19 ans.
+valeur, finances, calendrier. Depuis le jalon 4, un club ne revend pas avant six mois un joueur venu d'ailleurs,
+renonce à celui qui sera absent plus d'un mois et cherche un remplaçant à celui qui l'est pour plus de deux.
 
 ---
 

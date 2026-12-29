@@ -3,25 +3,34 @@
 
 use ofm_core::Date;
 use ofm_match::aptitude;
-use ofm_rules::{ELEVEN, Formation, MAX_SQUAD, MatchRules, Orders, Position};
+use ofm_rules::{ELEVEN, Formation, MAX_SQUAD, MatchRules, Orders, Position, RuleSet};
 use ofm_world::{
     CompetitionKind, FixtureId, NationId, Person, PersonId, Role, TeamId, TeamKind, TeamSheet,
     World,
 };
 
 use crate::knockout::competition;
+use crate::medical::{care, comes_back, load_at, risk, weak_spot};
 
 /// Days after which a player is as fresh as he can be.
 const FULL_REST: i32 = 40;
 
-/// Energy of a player on `on`, in thousandths: a share of what he lacks comes back each day.
-pub fn energy_at(person: &Person, on: Date, rules: &MatchRules) -> u16 {
+/// Energy of a player on `on`, in thousandths: a share of what he lacks comes back each day, as far
+/// as the matches of the last weeks, or a long absence, allow.
+pub fn energy_at(person: &Person, on: Date, rules: &RuleSet) -> u16 {
     let days = (on.days() - person.played_on.days()).clamp(0, FULL_REST);
     let mut lacking = f32::from(1_000 - person.energy);
     for _ in 0..days {
-        lacking *= 1.0 - rules.recovery.share;
+        lacking *= 1.0 - rules.matches.recovery.share;
     }
-    1_000 - lacking as u16
+    let (load, medical) = (&rules.development.load, &rules.development.medical);
+    let most = load.energy.at(load_at(person, on, load).into()) as u16;
+    let most = if comes_back(person, on, rules) {
+        most.min(medical.comeback_energy)
+    } else {
+        most
+    };
+    (1_000 - lacking as u16).min(most)
 }
 
 /// Where a suspension is served: the championship and what goes with it, the cup, or all the
@@ -48,7 +57,7 @@ impl Candidate {
     fn new(world: &World, person: PersonId, on: Date) -> Candidate {
         let rules = &world.rules.matches;
         let p = &world.persons[person.index()];
-        let energy = energy_at(p, on, rules);
+        let energy = energy_at(p, on, &world.rules);
         let fresh = 1.0 - rules.coach.rest * f32::from(1_000 - energy) / 1_000.0;
         let mut worth = Position::ALL.map(|at| aptitude(&p.attrs, &p.positions, at, rules));
         for w in &mut worth {
@@ -168,10 +177,15 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
         count: order.len() as u8,
         players: [PersonId(0); MAX_SQUAD],
         energy: [0; MAX_SQUAD],
+        risk: [0; MAX_SQUAD],
+        weak: [0; MAX_SQUAD],
     };
+    let care = care(world, club);
     for (place, &c) in order.iter().enumerate() {
         sheet.players[place] = squad[c].person;
         sheet.energy[place] = squad[c].energy;
+        sheet.risk[place] = risk(world, squad[c].person, on, care);
+        sheet.weak[place] = weak_spot(&world.persons[squad[c].person.index()], on, &world.rules);
     }
     Pick {
         sheet,
@@ -298,14 +312,17 @@ mod tests {
     #[test]
     fn energy_comes_back_day_by_day() {
         let (mut w, f, home) = match_ahead();
-        let rules = w.rules.matches.clone();
+        let rules = w.rules.clone();
         let p = pick(&w, home, f, 9).sheet.players[0];
         let day = w.meta.today;
         let person = &mut w.persons[p.index()];
         (person.energy, person.played_on) = (500, day);
         let on = |days| energy_at(person, day.add_days(days), &rules);
         assert_eq!(on(0), 500);
-        assert_eq!(on(1), 1_000 - (500.0 * (1.0 - rules.recovery.share)) as u16);
+        assert_eq!(
+            on(1),
+            1_000 - (500.0 * (1.0 - rules.matches.recovery.share)) as u16
+        );
         assert!((1..30).all(|d| on(d) >= on(d - 1)));
         assert_eq!((on(30), on(300)), (1_000, 1_000));
         assert_eq!(energy_at(person, day.add_days(-3), &rules), 500);
@@ -434,7 +451,7 @@ mod tests {
         assert!(team_strength(&w, TeamId(0), on) > 10 && !squad.is_empty());
         for p in squad {
             let person = &mut w.persons[p.index()];
-            person.role = Role::Staff;
+            person.role = Role::Staff(ofm_world::Job::Doctor);
             person.attrs = [20; ofm_world::Attr::COUNT];
         }
         assert_eq!(team_strength(&w, TeamId(0), on), 10);

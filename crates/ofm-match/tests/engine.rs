@@ -8,7 +8,7 @@ use ofm_match::{
     Cause, ChallengeEnd, Engine, Event, Kind, MAX_SQUAD, MatchInput, NOBODY, Report, ShotEnd,
     TieInput, Trace, Weather, shot,
 };
-use ofm_rules::{MatchRules, RuleSet, Tie};
+use ofm_rules::{AilmentKind, MatchRules, RuleSet, Tie};
 
 /// Replays a trace event by event and checks that it could have happened.
 fn check(trace: &Trace, input: &MatchInput, rules: &MatchRules) {
@@ -197,7 +197,7 @@ fn a_match_depends_on_its_input_alone() {
 }
 
 /// Golden value: any change of the engine or of its data moves it. Update it knowingly.
-const ENGINE_FINGERPRINT: u64 = 10_289_142_686_384_663_845;
+const ENGINE_FINGERPRINT: u64 = 8_177_600_284_269_812_757;
 
 #[test]
 fn the_engine_plays_the_matches_it_played() {
@@ -271,7 +271,7 @@ fn teams_reduced_by_cards_and_injuries_play_on_down_to_seven() {
 fn nothing_is_played_once_a_match_is_stopped() {
     let rules = rules();
     let mut harsh = rules.matches.clone();
-    harsh.severities.retain(|s| !s.plays_on);
+    harsh.ailments.retain(|a| !a.plays_on);
     harsh.injury.foul = 0.6;
     harsh.referee.red = 0.0;
     let inputs = (0..60u64).map(|seed| {
@@ -325,6 +325,55 @@ fn a_team_of_fewer_than_seven_does_not_play() {
     let report = Report::new(trace, &rules.matches);
     assert_eq!(report.abandoned_by, Some(1));
     assert_eq!(report.score.regulation, (3, 0));
+}
+
+/// Injuries of 1 500 matches between players at this risk, with this weak spot.
+fn injuries(rules: &RuleSet, risk: u8, weak: Option<u8>) -> Vec<Event> {
+    let mut engine = Engine::new(&rules.matches);
+    let mut found = Vec::new();
+    for seed in 0..1_500 {
+        let mut input = fixture(rules, seed, 130, 130);
+        for p in input.teams.iter_mut().flat_map(|t| &mut t.players) {
+            (p.risk, p.weak) = (risk, weak);
+        }
+        let hurt = engine.play(&input).events().iter();
+        found.extend(hurt.filter(|e| e.kind == Kind::Injury));
+    }
+    found
+}
+
+#[test]
+fn fragile_players_are_hurt_more_often_and_weak_spots_give_way_again() {
+    let rules = rules();
+    let row = |name: &str| {
+        let found = rules.matches.ailments.iter().position(|a| a.name == name);
+        found.unwrap() as u8
+    };
+    let thigh = row("élongation à la cuisse");
+    let (usual, fragile, weak) = (
+        injuries(&rules, 100, None),
+        injuries(&rules, 200, None),
+        injuries(&rules, 100, Some(thigh)),
+    );
+    let twice = fragile.len() as f64 / usual.len() as f64;
+    assert!((1.75..2.25).contains(&twice), "{twice}");
+    assert_eq!(injuries(&rules, 0, None).len(), 0);
+    let share = |all: &[Event]| {
+        let same = all.iter().filter(|e| e.quality == u16::from(thigh)).count();
+        same as f64 / all.len() as f64
+    };
+    assert!(
+        share(&weak) > 1.8 * share(&usual),
+        "{} {}",
+        share(&weak),
+        share(&usual)
+    );
+    for e in &usual {
+        let ailment = &rules.matches.ailments[usize::from(e.quality)];
+        assert_ne!(ailment.family, AilmentKind::Wear, "en match");
+        assert_eq!(e.flags == 1, ailment.plays_on);
+        assert!((ailment.days[0]..=ailment.days[1]).contains(&e.value));
+    }
 }
 
 #[test]

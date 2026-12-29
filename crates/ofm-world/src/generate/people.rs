@@ -1,7 +1,7 @@
 //! Players, staff, people outside clubs and their contracts.
 
 use ofm_core::{Date, Rng};
-use ofm_rules::{Attr, DateRule, Position};
+use ofm_rules::{Attr, DateRule, Family, Position};
 
 use super::{KIND_FREE, naming, stream};
 use crate::economy::{division_level, share};
@@ -13,7 +13,7 @@ use crate::world::World;
 /// Players per position, in the order of `Position::ALL`.
 pub const SENIOR_SHAPE: [u8; Position::COUNT] = [3, 4, 4, 2, 3, 2, 2, 2, 3];
 pub const U19_SHAPE: [u8; Position::COUNT] = [2, 3, 3, 1, 2, 2, 1, 2, 2];
-pub const STAFF_PER_CLUB: u32 = 4;
+pub const STAFF_PER_CLUB: u32 = Job::ALL.len() as u32;
 pub const PERSONS_PER_CLUB: u32 = 47;
 
 const fn total(shape: &[u8; Position::COUNT]) -> u32 {
@@ -80,14 +80,61 @@ pub(crate) struct ClubContext<'a> {
 // its own data file or becomes moddable.
 /// The most reputed club of a division sits this many tenths of a level above the division's
 /// base, the least reputed as many below, the others evenly between by reputation rank.
-const CLUB_SPREAD_TENTHS: i32 = 12;
+const CLUB_SPREAD_TENTHS: i32 = 16;
 /// A player's own quality, applied to all his attributes, lies up to this many tenths of a
 /// level either side of his club's.
 const PLAYER_SPREAD_TENTHS: i32 = 15;
-/// Under-19 squads sit this many levels below their senior club.
-const U19_GAP: i32 = 5;
-/// How much more or less than that, in levels, a boy gains when he becomes a senior player.
-const GROWTH_SPREAD: i32 = 2;
+/// How far from the level of the club its staff may be, in levels.
+const STAFF_SPREAD: i32 = 4;
+/// Ages of a professional squad, and out of how many players each one is found.
+const SENIOR_AGES: [(i32, u32); 20] = [
+    (17, 5),
+    (18, 20),
+    (19, 40),
+    (20, 58),
+    (21, 72),
+    (22, 82),
+    (23, 88),
+    (24, 90),
+    (25, 88),
+    (26, 84),
+    (27, 78),
+    (28, 70),
+    (29, 62),
+    (30, 52),
+    (31, 42),
+    (32, 32),
+    (33, 22),
+    (34, 13),
+    (35, 7),
+    (36, 3),
+];
+/// Tenths of a level between a player and his club, by age: a squad is strongest in its prime.
+const LEVEL_BY_AGE: [(i32, i32); 7] = [
+    (15, -65),
+    (17, -40),
+    (19, -20),
+    (22, 0),
+    (27, 6),
+    (31, 0),
+    (36, -12),
+];
+/// Tenths of a level a player may still gain, by age, and how far from it he may be.
+const ROOM_BY_AGE: [(i32, i32); 5] = [(15, 65), (17, 45), (19, 30), (22, 18), (25, 13)];
+const ROOM_SPREAD: i32 = 500; // thousandths of it
+/// Tenths of a level between the mind of a player and the rest of him, by age. His body is ahead
+/// when his mind is behind, and the other way round: his ability is the same.
+const MIND_BY_AGE: [(i32, i32); 5] = [(15, -14), (20, -8), (27, 0), (34, 9), (36, 10)];
+
+/// Between the points of a table by age, the last ones going on on both sides.
+fn by_age(table: &[(i32, i32)], age: i32) -> i32 {
+    let after = table.partition_point(|p| p.0 <= age);
+    if after == 0 || after == table.len() {
+        return table[after.saturating_sub(1)].1;
+    }
+    let ((x0, y0), (x1, y1)) = (table[after - 1], table[after]);
+    y0 + (y1 - y0) * (age - x0) / (x1 - x0)
+}
 
 /// The club's level in tenths: its division's base, moved by its nation and by its reputation
 /// rank.
@@ -123,9 +170,10 @@ pub fn add_newcomer(
 ) -> PersonId {
     let name = |rng: &mut Rng| &w.persons[rng.pick(namesakes).index()];
     let names = (name(rng).first_name, name(rng).last_name);
-    let mut p = person(rng, names, new.nation, Role::Player, new.ages, on);
-    let own = new.level - U19_GAP * 10 + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
-    fill_player(&mut p, rng, new.position, (own + 5).div_euclid(10));
+    let age = rng.range(new.ages.0, new.ages.1);
+    let mut p = person(rng, names, new.nation, Role::Player, age, on);
+    let own = new.level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
+    fill_player(&mut p, rng, new.position, own, age);
     w.add_person(p)
 }
 
@@ -134,18 +182,20 @@ pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
     let senior = TeamId::from_index(2 * ctx.club.index());
     let u19 = TeamId::from_index(2 * ctx.club.index() + 1);
     let club_level = club_level_tenths(ctx);
-    let squads = [
-        (senior, SENIOR_SHAPE, club_level, (17, 35), 5),
-        (u19, U19_SHAPE, club_level - U19_GAP * 10, (15, 18), 3),
-    ];
-    for (team, shape, squad_level, ages, max_years) in squads {
+    let squads = [(senior, SENIOR_SHAPE, 5), (u19, U19_SHAPE, 3)];
+    for (team, shape, max_years) in squads {
         for (&position, &count) in Position::ALL.iter().zip(&shape) {
             for _ in 0..count {
                 let nation = club_nationality(rng, ctx);
                 let names = ctx.pools[nation.index()].draw(rng);
-                let mut p = person(rng, names, nation, Role::Player, ages, ctx.start);
-                let own = squad_level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
-                fill_player(&mut p, rng, position, (own + 5).div_euclid(10));
+                let age = if team == u19 {
+                    rng.range(15, 18)
+                } else {
+                    senior_age(rng)
+                };
+                let mut p = person(rng, names, nation, Role::Player, age, ctx.start);
+                let own = club_level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
+                fill_player(&mut p, rng, position, own, age);
                 let mut wage = w.rules.market.wage.at(i64::from(p.ability()));
                 if team == u19 {
                     wage /= 4;
@@ -155,10 +205,13 @@ pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
             }
         }
     }
-    for _ in 0..STAFF_PER_CLUB {
+    for job in Job::ALL {
         let nation = club_nationality(rng, ctx);
         let names = ctx.pools[nation.index()].draw(rng);
-        let p = person(rng, names, nation, Role::Staff, (30, 65), ctx.start);
+        let age = rng.range(30, 65);
+        let mut p = person(rng, names, nation, Role::Staff(job), age, ctx.start);
+        let skill = (club_level + 5).div_euclid(10) + rng.range(-STAFF_SPREAD, STAFF_SPREAD);
+        p.skill = skill.clamp(1, 20) as u8;
         let of_a_player = w.rules.market.wage.at(i64::from(club_level));
         let wage = share(of_a_player, rng.range(80, 400));
         sign(w, rng, p, senior, 5, wage, ctx);
@@ -182,7 +235,7 @@ pub(crate) fn add_free_people(
     let others: u32 = groups.iter().map(|g| g.1).sum();
     let groups = groups
         .into_iter()
-        .chain([(Role::Player, count - others, (17, 36))]);
+        .chain([(Role::Player, count - others, (0, 0))]);
     let mut rng = Rng::from_seed(0);
     let mut i = 0;
     for (role, n, ages) in groups {
@@ -192,11 +245,15 @@ pub(crate) fn add_free_people(
             }
             let nation = NationId(rng.below(pools.len() as u32));
             let names = pools[nation.index()].draw(&mut rng);
-            let mut p = person(&mut rng, names, nation, role, ages, start);
+            let age = match role {
+                Role::Player => senior_age(&mut rng),
+                _ => rng.range(ages.0, ages.1),
+            };
+            let mut p = person(&mut rng, names, nation, role, age, start);
             if role == Role::Player {
-                let base = rng.range(3, 12);
+                let level = rng.range(25, 125);
                 let position = *rng.pick(&Position::ALL);
-                fill_player(&mut p, &mut rng, position, base);
+                fill_player(&mut p, &mut rng, position, level, age);
             }
             w.persons.push(p);
             i += 1;
@@ -234,16 +291,27 @@ fn club_nationality(rng: &mut Rng, ctx: &ClubContext) -> NationId {
     }
 }
 
+fn senior_age(rng: &mut Rng) -> i32 {
+    let all: u32 = SENIOR_AGES.iter().map(|a| a.1).sum();
+    let mut draw = rng.below(all);
+    for (age, weight) in SENIOR_AGES {
+        if draw < weight {
+            return age;
+        }
+        draw -= weight;
+    }
+    unreachable!("the draw is below the sum of the weights")
+}
+
 /// A person with player data at zero.
 fn person(
     rng: &mut Rng,
     (first_name, last_name): (NameId, NameId),
     nation: NationId,
     role: Role,
-    (youngest, oldest): (i32, i32),
+    age: i32,
     start: Date,
 ) -> Person {
-    let age = rng.range(youngest, oldest);
     Person {
         first_name,
         last_name,
@@ -251,6 +319,7 @@ fn person(
         nation,
         role,
         reputation: rng.below(3_000) as u16,
+        skill: 0,
         foot: Foot::Right,
         height_cm: 0,
         weight_kg: 0,
@@ -259,7 +328,9 @@ fn person(
         potential: 0,
         energy: 1_000,
         played_on: Date::default(),
+        load: 0,
         fit_from: Date::default(),
+        ailment: 0,
     }
 }
 
@@ -276,17 +347,31 @@ fn birth_for_age(rng: &mut Rng, start: Date, age: i32) -> Date {
     earliest.add_days(rng.below((latest.days() - earliest.days() + 1) as u32) as i32)
 }
 
-/// Fills the player data around `base`, the expected level: at most 20, down to 0 or -1 for the
-/// under-19s of the weakest clubs; every attribute is clamped to 1..=20.
-fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, base: i32) {
+/// Fills the player data for a player of `age` whose club, or worth in his prime, is at `level`,
+/// in tenths; every attribute is clamped to 1..=20.
+fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, level: i32, age: i32) {
     let keeper = position == Position::Goalkeeper;
-    for a in Attr::ALL {
-        let value = match (keeper, Attr::GOALKEEPING.contains(&a)) {
-            (false, true) => rng.range(1, 5),
-            (true, false) => base - 4 + rng.range(-3, 3),
-            _ => base + rng.range(-3, 3),
-        };
-        p.attrs[a as usize] = value.clamp(1, 20) as u8;
+    let own = level + by_age(&LEVEL_BY_AGE, age);
+    let mind = by_age(&MIND_BY_AGE, age);
+    let body = -mind * Family::Mental.attrs().len() as i32 / Family::Physical.attrs().len() as i32;
+    for (family, shift) in [
+        (Family::Technical, 0),
+        (Family::Mental, mind),
+        (Family::Physical, body),
+        (Family::Goalkeeping, 0),
+    ] {
+        for &a in family.attrs() {
+            let value = match (keeper, family == Family::Goalkeeping) {
+                (false, true) => rng.range(1, 5),
+                (keeper, keeping) => {
+                    let aside = if keeper && !keeping { 40 } else { 0 };
+                    // rounded at random: the mean is `own`, to the tenth
+                    let level = own + shift - aside + rng.range(0, 9);
+                    level.div_euclid(10) + rng.range(-3, 3)
+                }
+            };
+            p.attrs[a as usize] = value.clamp(1, 20) as u8;
+        }
     }
     p.positions[position as usize] = 20;
     if !keeper {
@@ -309,24 +394,11 @@ fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, base: i32) {
     };
     p.height_cm = height as u8;
     p.weight_kg = (height - 105 + rng.range(-6, 10)) as u8;
-    let level = p.level();
-    p.potential = rng.range(i32::from(level), 20) as u8;
-    p.reputation = u16::from(level) * 400 + rng.below(400) as u16;
-}
-
-/// A boy of an academy becomes a senior player: he makes up what separates an academy from its
-/// club, more or less, without going over his potential.
-pub fn grow_up(p: &mut Person, rng: &mut Rng) {
-    let left = i32::from(p.potential) - i32::from(p.level());
-    let gain = (U19_GAP + rng.range(-GROWTH_SPREAD, GROWTH_SPREAD)).clamp(0, left.max(0));
-    let keeper = p.best_position() == Position::Goalkeeper;
-    for a in Attr::ALL {
-        if keeper || !Attr::GOALKEEPING.contains(&a) {
-            let value = &mut p.attrs[a as usize];
-            *value = (i32::from(*value) + gain).min(20) as u8;
-        }
-    }
-    p.reputation += gain as u16 * 400;
+    let room = by_age(&ROOM_BY_AGE, age);
+    let room = share(room.into(), 1_000 + rng.range(-ROOM_SPREAD, ROOM_SPREAD)) as i32;
+    // whole levels, rounded at random too
+    p.potential = ((p.ability() + room + rng.range(0, 9)) / 10).clamp(1, 20) as u8;
+    p.reputation = p.deserved_reputation();
 }
 
 /// Adds the person with a contract from the start of the nation's first season to the end of
@@ -358,7 +430,7 @@ fn sign(
 mod tests {
     use crate::generate::{first_divisions, small_params as small, *};
     use crate::world::test_rules;
-    use ofm_rules::{Attr, Position};
+    use ofm_rules::{Attr, Family, Position};
 
     #[test]
     fn club_level_spreads_evenly_by_reputation_rank() {
@@ -400,7 +472,7 @@ mod tests {
         let count = |r| w.persons.iter().filter(|p| p.role == r).count();
         assert_eq!(w.persons.len(), 120_000);
         assert_eq!(count(Role::Player), 109_316);
-        assert_eq!(count(Role::Staff), 2_000);
+        assert_eq!(w.persons.iter().filter(|p| p.is_staff()).count(), 2_000);
         assert_eq!(count(Role::Referee), 1_930);
         assert_eq!(count(Role::Journalist), 2_412);
         assert_eq!(count(Role::Agent), 1_930);
@@ -445,10 +517,10 @@ mod tests {
         for (i, p) in w.persons.iter().enumerate() {
             let age = p.birth.age_on(start);
             let ok = match (p.role, kind_of[i]) {
-                (Role::Player, Some(TeamKind::Senior)) => (17..=35).contains(&age),
+                (Role::Player, Some(TeamKind::Senior)) => (17..=36).contains(&age),
                 (Role::Player, Some(TeamKind::Under19)) => (15..=18).contains(&age),
                 (Role::Player, None) => (17..=36).contains(&age),
-                (Role::Staff, _) => (30..=65).contains(&age),
+                (Role::Staff(_), _) => (30..=65).contains(&age),
                 (Role::Referee, _) => (25..=50).contains(&age),
                 _ => (25..=65).contains(&age),
             };
@@ -466,6 +538,76 @@ mod tests {
                 assert!(Attr::GOALKEEPING.iter().all(|a| p.attr(*a) <= 5));
             }
         }
+    }
+
+    #[test]
+    fn a_squad_has_the_ages_of_a_real_one() {
+        let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
+        let start = GenParams::preset(WorldSize::Standard).start;
+        let seniors: Vec<(i32, &Person)> = (0..w.clubs.len())
+            .flat_map(|c| w.squad_at(w.senior_team(ClubId::from_index(c)), start))
+            .map(|p| &w.persons[p.index()])
+            .filter(|p| p.is_player())
+            .map(|p| (p.birth.age_on(start), p))
+            .collect();
+        let mean = |values: &mut dyn Iterator<Item = i32>| {
+            let all: Vec<i32> = values.collect();
+            f64::from(all.iter().sum::<i32>()) / all.len() as f64
+        };
+        let age = mean(&mut seniors.iter().map(|(a, _)| *a));
+        assert!((25.0..27.0).contains(&age), "{age:.1} ans");
+        let between = |from: i32, to: i32| {
+            (seniors.iter())
+                .filter(move |(a, _)| (from..=to).contains(a))
+                .map(|(_, p)| *p)
+        };
+        let ability = |from, to| mean(&mut between(from, to).map(Person::ability));
+        // the young and the old are behind those in their prime
+        assert!(ability(18, 19) + 12.0 < ability(25, 29));
+        assert!(ability(34, 36) + 5.0 < ability(25, 29));
+        let room = |from, to| {
+            mean(&mut between(from, to).map(|p| i32::from(p.potential) * 10 - p.ability()))
+        };
+        assert!(room(17, 19) > 20.0, "{}", room(17, 19));
+        // most players stop short of their potential
+        assert!(
+            room(29, 36) < 16.0 && room(29, 36) * 2.0 < room(17, 19),
+            "{}",
+            room(29, 36)
+        );
+        // the body first, the mind last
+        let lead = |from, to| {
+            mean(
+                &mut between(from, to).filter(|p| p.positions[0] == 0).map(|p| {
+                    let of = |f: Family| -> i32 {
+                        let sum: i32 = f.attrs().iter().map(|a| i32::from(p.attr(*a))).sum();
+                        sum * 10 / f.attrs().len() as i32
+                    };
+                    of(Family::Physical) - of(Family::Mental)
+                }),
+            )
+        };
+        assert!(lead(18, 20) > 10.0 && lead(33, 36) < -8.0);
+    }
+
+    #[test]
+    fn a_club_has_one_of_each_job_and_a_large_one_better_ones() {
+        let w = generate(&small(), &test_rules(), 7);
+        let mut skills = Vec::new();
+        for c in (0..w.clubs.len()).map(ClubId::from_index) {
+            let staff: Vec<&Person> = (w.contracts_of_team(w.senior_team(c)).iter())
+                .map(|id| &w.persons[w.contracts[id.index()].person.index()])
+                .filter(|p| p.is_staff())
+                .collect();
+            let jobs: Vec<Role> = staff.iter().map(|p| p.role).collect();
+            assert_eq!(jobs, Job::ALL.map(Role::Staff));
+            let sum: i32 = staff.iter().map(|p| i32::from(p.skill)).sum();
+            skills.push((w.clubs[c.index()].reputation, sum));
+        }
+        skills.sort_unstable();
+        let half = skills.len() / 2;
+        let sum = |s: &[(u16, i32)]| s.iter().map(|s| s.1).sum::<i32>();
+        assert!(sum(&skills[half..]) > sum(&skills[..half]) + half as i32);
     }
 
     #[test]

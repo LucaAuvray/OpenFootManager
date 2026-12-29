@@ -1,5 +1,7 @@
 //! The ball in play: the carrier's choice, passes, first touches, challenges, loose balls.
 
+use ofm_rules::InjuryCause;
+
 use crate::engine::{
     AREA_HALF_WIDTH, Ball, Engine, Flight, LENGTH, MIDDLE, PENALTY_AREA, SIDE, SLOTS, TICK, WIDTH,
     distance, odds_of, permille, place, seen_by, shift, side_of,
@@ -184,7 +186,9 @@ impl Engine {
         let win = shift(r.win, edge);
         let mut e = self.event(Kind::Challenge(ChallengeEnd::Beaten), d, Some(c));
         e.chance = permille(win);
-        let hurt = self.injury.happens(self.rules.injury.challenge);
+        // the carrier is hurt more often than the tackler
+        let (his, own) = (0.7 * self.s.risk[c], 0.3 * self.s.risk[d]);
+        let hurt = (self.injury).happens(self.rules.injury.challenge * (his + own));
         let foul = self.foul_odds(d, c, edge) * care.max(0.6);
         if self.referee.happens(foul) {
             e.kind = Kind::Challenge(ChallengeEnd::Foul);
@@ -215,9 +219,10 @@ impl Engine {
             lost = false;
         }
         if hurt {
-            let victim = if self.injury.happens(0.7) { c } else { d };
-            self.hurt(input, victim);
-            lost |= !matches!(self.s.ball, Ball::Held) || self.s.carrier != c;
+            let carrier = self.injury.happens(his / (his + own));
+            self.hurt(input, if carrier { c } else { d }, InjuryCause::Contact);
+            // nothing more is played once a team is too short of players
+            lost |= self.s.abandoned || !matches!(self.s.ball, Ball::Held) || self.s.carrier != c;
         }
         lost
     }

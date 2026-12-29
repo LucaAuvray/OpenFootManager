@@ -2,7 +2,7 @@
 //! suspensions to serve.
 
 use ofm_core::Date;
-use ofm_rules::{MAX_SQUAD, Orders, Weather};
+use ofm_rules::{Attr, MAX_SQUAD, Orders, Weather};
 use serde::{Deserialize, Serialize};
 
 use crate::ids::*;
@@ -21,6 +21,10 @@ pub struct TeamSheet {
     pub players: [PersonId; MAX_SQUAD],
     /// Energy of each at kick-off, in per cent.
     pub energy: [u8; MAX_SQUAD],
+    /// Risk of injury of each, in per cent of the usual one.
+    pub risk: [u8; MAX_SQUAD],
+    /// The injury each may have again: its row in the rules plus one, 0 for none.
+    pub weak: [u8; MAX_SQUAD],
 }
 
 impl TeamSheet {
@@ -30,8 +34,7 @@ impl TeamSheet {
 }
 
 /// Everything chosen before a match: with it, the match can be played again as it was.
-// shortcut: the attributes are those of the players today, fine while they never change; once
-// players progress (milestone 4), a sheet must keep the attributes it was played with.
+/// The attributes are not in it: `World::attrs_on` finds those of the day.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatchSheet {
     pub fixture: FixtureId,
@@ -41,6 +44,15 @@ pub struct MatchSheet {
     pub teams: [TeamSheet; 2],
     /// Fingerprint of the trace: a replay that finds it is the same match.
     pub fingerprint: u32,
+}
+
+/// An attribute that went up or down, after the matches of the day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    pub on: Date,
+    pub person: PersonId,
+    pub attr: Attr,
+    pub by: i8,
 }
 
 /// What a player did for a team in an edition.
@@ -124,8 +136,27 @@ impl World {
         found.ok().map(|i| &self.sheets[i])
     }
 
-    /// Drops the sheets of the matches played before `day`.
+    /// The attributes a player had for the matches of `day`: today's, less what changed since.
+    /// Exact for the players of the sheets still kept.
+    pub fn attrs_on(&self, person: PersonId, day: Date) -> [u8; Attr::COUNT] {
+        let mut attrs = self.persons[person.index()].attrs;
+        let mut later = &self.changes[self.changes.partition_point(|c| c.on < day)..];
+        while let Some(first) = later.first() {
+            let (same_day, next) = later.split_at(later.partition_point(|c| c.on == first.on));
+            let his = &same_day[same_day.partition_point(|c| c.person < person)..];
+            for c in his.iter().take_while(|c| c.person == person) {
+                let value = &mut attrs[c.attr as usize];
+                *value = value.wrapping_sub(c.by as u8);
+            }
+            later = next;
+        }
+        attrs
+    }
+
+    /// Drops the sheets of the matches played before `day`, and the changes no other needs.
     pub fn forget_sheets_before(&mut self, day: Date) {
+        let old = self.changes.partition_point(|c| c.on < day);
+        self.changes.drain(..old);
         let old = (self.sheets).partition_point(|s| self.fixtures[s.fixture.index()].date < day);
         self.sheets.drain(..old);
     }
@@ -184,6 +215,31 @@ impl World {
 
     pub fn player_seasons_in(&self, edition: EditionId) -> &[PlayerSeasonId] {
         &self.index.player_seasons_by_edition[edition.index()]
+    }
+
+    /// Puts the rows of a season that is over in order, by team, player and edition, in the places
+    /// they had together: side by side, what a player did takes far less room in a save.
+    pub fn sort_player_seasons(&mut self, season: SeasonId) {
+        let editions = self.editions_of_season(season).to_vec();
+        let index = &mut self.index;
+        let mut places: Vec<PlayerSeasonId> = (editions.iter())
+            .flat_map(|e| std::mem::take(&mut index.player_seasons_by_edition[e.index()]))
+            .collect();
+        places.sort_unstable();
+        let mut rows: Vec<PlayerSeason> = (places.iter())
+            .map(|id| self.player_seasons[id.index()].clone())
+            .collect();
+        rows.sort_unstable_by_key(|r| (r.team, r.person, r.edition));
+        for row in &rows {
+            index.player_seasons_by_person[row.person.index()]
+                .retain(|id| places.binary_search(id).is_err());
+        }
+        for (&id, row) in places.iter().zip(rows) {
+            index.player_seasons_by_edition[row.edition.index()].push(id);
+            let career = &mut index.player_seasons_by_person[row.person.index()];
+            career.insert(career.partition_point(|other| *other < id), id);
+            self.player_seasons[id.index()] = row;
+        }
     }
 
     /// Suspensions of a player, in the order they were pronounced.
@@ -246,6 +302,13 @@ impl World {
                     "énergie hors bornes",
                 )?;
                 ensure(t.orders.in_range(), "sheets", i, "consigne hors de -2..=2")?;
+                let ailments = self.rules.matches.ailments.len();
+                ensure(
+                    t.weak.iter().all(|&w| usize::from(w) <= ailments),
+                    "sheets",
+                    i,
+                    "blessure inconnue",
+                )?;
             }
             let mut on_sheet: Vec<PersonId> =
                 (s.teams.iter().flat_map(|t| t.players()).copied()).collect();
@@ -255,6 +318,18 @@ impl World {
                 "sheets",
                 i,
                 "joueur en double",
+            )?;
+        }
+        for (i, c) in self.changes.iter().enumerate() {
+            ensure(player(c.person), "changes", i, "joueur inconnu")?;
+            ensure(
+                i == 0 || {
+                    let above = &self.changes[i - 1];
+                    (above.on, above.person) <= (c.on, c.person)
+                },
+                "changes",
+                i,
+                "changements en désordre",
             )?;
         }
         let mut keys = Vec::with_capacity(self.player_seasons.len());
@@ -325,6 +400,95 @@ mod tests {
         w.forget_sheets_before(day);
         assert_eq!(w.sheet_of(first), None);
         assert_eq!(w.sheet_of(second).unwrap().fixture, second);
+    }
+
+    #[test]
+    fn a_past_match_finds_the_attributes_of_its_day() {
+        let mut w = played_world();
+        let day = |n| w.fixtures[0].date.add_days(n);
+        let (first, second) = (day(3), day(10));
+        let change = |on, person, attr, by| Change {
+            on,
+            person: PersonId(person),
+            attr,
+            by,
+        };
+        w.changes = vec![
+            change(first, 0, Attr::Pace, 1),
+            change(first, 2, Attr::Pace, 1),
+            change(first, 2, Attr::Passing, 1),
+            change(first, 2, Attr::Passing, 1),
+            change(second, 2, Attr::Pace, -1),
+            change(second, 3, Attr::Balance, 1),
+        ];
+        w.persons[3].role = Role::Player;
+        let now = w.persons[2].attrs;
+        let pace_and_passing = |w: &World, on| {
+            let attrs = w.attrs_on(PersonId(2), on);
+            let gap = |a: Attr| i32::from(attrs[a as usize]) - i32::from(now[a as usize]);
+            assert_eq!(gap(Attr::Balance), 0);
+            (gap(Attr::Pace), gap(Attr::Passing))
+        };
+        assert_eq!(pace_and_passing(&w, second.add_days(1)), (0, 0));
+        assert_eq!(
+            pace_and_passing(&w, second),
+            (1, 0),
+            "avant le bilan du soir"
+        );
+        assert_eq!(pace_and_passing(&w, first.add_days(1)), (1, 0));
+        assert_eq!(pace_and_passing(&w, first), (0, -2));
+        w.sheets.clear(); // their referee is now a player
+        assert_eq!(w.validate(), Ok(()));
+        assert_eq!(from_bytes(&to_bytes(&w)).unwrap(), w);
+        w.forget_sheets_before(second);
+        assert_eq!(w.changes.len(), 2);
+        w.changes.swap(0, 1);
+        assert_eq!(w.validate().unwrap_err().table, "changes");
+    }
+
+    #[test]
+    fn a_closed_season_is_put_in_order_in_the_places_it_had() {
+        let mut w = played_world();
+        w.player_seasons.clear();
+        w.rebuild_indexes();
+        let cup = w.add_edition(w.editions[0].clone());
+        let season = w.add_season(w.seasons[0].clone());
+        let next = w.add_edition(Edition {
+            season,
+            ..w.editions[0]
+        });
+        let league = EditionId(0);
+        for (person, team, edition) in [
+            (2, 1, league),
+            (0, 0, next),
+            (1, 0, cup),
+            (0, 0, league),
+            (2, 1, cup),
+            (1, 0, league),
+        ] {
+            let id = w.open_player_season(PersonId(person), TeamId(team), edition);
+            w.player_seasons[id.index()].goals = (person * 10 + edition.0) as u16;
+        }
+        w.sort_player_seasons(SeasonId(0));
+        let rows: Vec<_> = (w.player_seasons.iter())
+            .map(|r| (r.person.0, r.team.0, r.edition, u32::from(r.goals)))
+            .collect();
+        let row =
+            |person, team, edition: EditionId| (person, team, edition, person * 10 + edition.0);
+        assert_eq!(
+            rows,
+            [
+                row(0, 0, league),
+                row(0, 0, next), // of another season: it does not move
+                row(1, 0, league),
+                row(1, 0, cup),
+                row(2, 1, league),
+                row(2, 1, cup),
+            ]
+        );
+        let mut rebuilt = w.clone();
+        rebuilt.rebuild_indexes();
+        assert_eq!(rebuilt, w);
     }
 
     #[test]

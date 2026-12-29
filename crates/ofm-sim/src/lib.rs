@@ -3,16 +3,19 @@
 
 mod continental;
 mod control;
+mod development;
 mod finance;
 mod generation;
 mod knockout;
 mod league;
 mod market;
 mod matchday;
+mod medical;
 mod plan;
 mod rest;
 mod season;
 mod selection;
+mod training;
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -28,9 +31,11 @@ pub use continental::{
     SeasonPoints, club_coefficient, exempt_rounds, league_phase_ranking, nation_coefficient,
     nation_ranking, nation_season_value, qualifying_season, season_points,
 };
+pub use development::{Progress, outlook, progress, training_week};
 pub use league::league_ranking;
 pub use market::{transfer_window, value as player_value};
 pub use matchday::{Replay, replay};
+pub use medical::{Character, character, expected_return, injury_risk, load_at};
 pub use plan::{check_feasibility, national_continental_weeks};
 pub use selection::{energy_at, team_strength};
 
@@ -141,6 +146,8 @@ pub(crate) enum Due {
     ContractEnd(ContractId),
     /// The last day of a season: the next one is opened.
     SeasonEnd(SeasonId),
+    /// Every four weeks: players grow and decline.
+    Review,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -213,6 +220,7 @@ impl Simulation {
             }
         }
         agenda.push(finance::month_end(world.meta.today), Due::Payday);
+        agenda.push(development::next_review(world.meta.today), Due::Review);
         for (i, s) in world.seasons.iter().enumerate() {
             // a continental season is closed by the opening of the next one
             if !s.closed && s.nation.is_some() {
@@ -258,11 +266,12 @@ impl Simulation {
             fixtures: 0,
             seasons_closed: Vec::new(),
         };
-        let mut matches = Vec::new();
+        let (mut matches, mut played) = (Vec::new(), Vec::new());
         let mut progressed = false;
         for due in self.agenda.take_day(today) {
             if !progressed && due > Due::Fixture(FixtureId(u32::MAX)) {
-                report.fixtures = self.play(mem::take(&mut matches));
+                played = mem::take(&mut matches);
+                self.play(&played);
                 progressed = true;
             }
             match due {
@@ -280,7 +289,6 @@ impl Simulation {
                         market::month(self);
                         match today.ymd().1 {
                             1 | 7 => generation::retire(self),
-                            6 => generation::grow(self),
                             _ => {}
                         }
                     }
@@ -293,12 +301,22 @@ impl Simulation {
                     season::close_season(self, s);
                     report.seasons_closed.push(s);
                 }
+                Due::Review => {
+                    if !self.drawn_scores {
+                        development::review(self);
+                    }
+                    let next = development::next_review(today.add_days(1));
+                    self.agenda.push(next, Due::Review);
+                }
             }
         }
         if !progressed {
-            report.fixtures = self.play(matches);
+            played = matches;
+            self.play(&played);
         }
+        report.fixtures = played.len() as u32;
         if !self.drawn_scores {
+            medical::train(self, &played);
             market::day(self);
         }
         let kept = i32::from(self.world.rules.defaults.match_sheet_days);
@@ -350,18 +368,17 @@ impl Simulation {
         days
     }
 
-    /// Plays the matches of the day, then the closings they trigger; returns how many.
-    fn play(&mut self, matches: Vec<FixtureId>) -> u32 {
+    /// Plays the matches of the day, then the closings they trigger.
+    fn play(&mut self, matches: &[FixtureId]) {
         if self.drawn_scores {
-            matchday::draw_scores(&mut self.world, &matches);
+            matchday::draw_scores(&mut self.world, matches);
         } else {
-            matchday::play(&mut self.world, &matches, self.threads);
+            matchday::play(&mut self.world, matches, self.threads);
         }
         let touched = (matches.iter())
             .map(|f| self.world.fixtures[f.index()].edition)
             .collect();
         self.progress(&touched);
-        matches.len() as u32
     }
 
     /// Reacts to the day's results, edition by edition: league closings and deciders, knockout
@@ -486,7 +503,7 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::*;
     use super::*;
-    use ofm_world::{Contract, Fixture, NationId, Role, TeamId};
+    use ofm_world::{Contract, Fixture, NationId, TeamId};
 
     #[test]
     fn a_fixture_is_played_on_its_day() {
@@ -517,7 +534,7 @@ mod tests {
         let mut w = demo();
         let today = w.meta.today;
         let of = |staff: bool| {
-            let is_staff = |c: &Contract| w.persons[c.person.index()].role == Role::Staff;
+            let is_staff = |c: &Contract| w.persons[c.person.index()].is_staff();
             w.contracts
                 .iter()
                 .position(|c| is_staff(c) == staff)
@@ -527,6 +544,9 @@ mod tests {
         w.contracts[staff].end = today;
         w.contracts[player].end = today;
         let person = w.contracts[player].person;
+        // or another club could sign him the same day
+        w.persons[person.index()].attrs = [1; ofm_world::Attr::COUNT];
+        w.persons[person.index()].potential = 1;
         let mut sim = Simulation::new(w);
         sim.advance_day();
         let w = sim.world();

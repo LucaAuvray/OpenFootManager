@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::continental::*;
 use crate::economy::{Account, Clause, Payment, Sanction, Talk};
 use crate::ids::*;
-use crate::matches::{Ban, MatchSheet, PlayerSeason};
+use crate::matches::{Ban, Change, MatchSheet, PlayerSeason};
 use crate::model::*;
 use crate::names::Names;
 #[cfg(test)]
@@ -57,6 +57,8 @@ pub struct World {
     pub sanctions: Vec<Sanction>,
     /// The talks of the last days, in order.
     pub talks: Vec<Talk>,
+    /// How the players of `sheets` changed since, by day then by player.
+    pub changes: Vec<Change>,
     pub(crate) index: Indexes,
 }
 
@@ -296,6 +298,7 @@ impl World {
             + table(&self.accounts)
             + table(&self.sanctions)
             + table(&self.talks)
+            + table(&self.changes)
             + groups(&i.accounts_by_club)
             + groups(&i.player_seasons_by_person)
             + groups(&i.player_seasons_by_edition)
@@ -392,6 +395,7 @@ impl World {
             ("sheets", self.sheets.len()),
             ("player_seasons", self.player_seasons.len()),
             ("bans", self.bans.len()),
+            ("changes", self.changes.len()),
         ];
         for (table, len) in tables {
             ensure(len <= u32::MAX as usize, table, len, "table trop grande")?;
@@ -512,6 +516,18 @@ impl World {
                 "réputation hors bornes",
             )?;
             ensure(p.energy <= 1_000, "persons", i, "énergie hors bornes")?;
+            ensure(
+                p.is_staff() == (1..=20).contains(&p.skill) && p.skill <= 20,
+                "persons",
+                i,
+                "compétence hors de 1..=20 pour un membre du staff, nulle sinon",
+            )?;
+            ensure(
+                usize::from(p.ailment) <= self.rules.matches.ailments.len(),
+                "persons",
+                i,
+                "blessure inconnue",
+            )?;
             if p.role == Role::Player {
                 let in_scale = |v: &u8| (1..=20).contains(v);
                 ensure(
@@ -870,6 +886,8 @@ pub(crate) fn played_world() -> World {
             count: 1,
             players,
             energy: [100; MAX_SQUAD],
+            risk: [100; MAX_SQUAD],
+            weak: [0; MAX_SQUAD],
         }
     };
     for (i, (home, away)) in [(TeamId(0), TeamId(1)), (TeamId(1), TeamId(0))]

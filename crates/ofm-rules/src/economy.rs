@@ -24,6 +24,18 @@ impl Curve {
         y0 + (y1 - y0) * (x - x0) / (x1 - x0)
     }
 
+    /// The value at an age in months, for a curve by age in years.
+    pub fn at_months(&self, months: i64) -> i64 {
+        let after = self.0.partition_point(|p| p[0] * 12 <= months);
+        let (Some(&[x0, y0]), Some(&[x1, y1])) = (
+            after.checked_sub(1).and_then(|i| self.0.get(i)),
+            self.0.get(after),
+        ) else {
+            return self.0[after.saturating_sub(1)][1];
+        };
+        y0 + (y1 - y0) * (months - x0 * 12) / ((x1 - x0) * 12)
+    }
+
     /// The largest `x` between the first and last points whose value is at most `y`, for a curve
     /// that never goes down.
     pub fn reach(&self, y: i64) -> i64 {
@@ -39,7 +51,7 @@ impl Curve {
         low
     }
 
-    fn check(&self, key: &str) -> Result<(), RulesError> {
+    pub(crate) fn check(&self, key: &str) -> Result<(), RulesError> {
         ensure(!self.0.is_empty(), key, "aucun point")?;
         ensure(
             self.0.windows(2).all(|p| p[0][0] < p[1][0]),

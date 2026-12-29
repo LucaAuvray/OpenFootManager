@@ -3,6 +3,7 @@
 mod continental;
 mod market;
 mod matches;
+mod person;
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -25,6 +26,7 @@ const USAGE: &str = "usage :
   ofm calendrier <fichier> --club <nom> [--nation <nom>]
   ofm match <fichier> --club <nom> [--nation <nom>] [--date <AAAA-MM-JJ>]
   ofm joueurs <fichier> [--competition <nom> | --club <nom> [--nation <nom>]]
+  ofm joueur <fichier> --nom <nom> [--club <nom>] [--nation <nom>]
   ofm effectif <fichier> --club <nom> [--nation <nom>]
   ofm transferts <fichier> [--club <nom>] [--nation <nom>]
   ofm finances <fichier> --club <nom> [--nation <nom>]
@@ -84,6 +86,14 @@ enum Command {
     Players {
         path: PathBuf,
         of: Players,
+    },
+    /// One player.
+    Player {
+        path: PathBuf,
+        name: String,
+        /// Those of his club, to tell him apart from others of the same name.
+        club: Option<String>,
+        nation: Option<String>,
     },
     /// Players under contract.
     Squad {
@@ -269,6 +279,26 @@ fn parse(args: &[String]) -> Result<Command, String> {
             };
             Ok(Command::Players { path, of })
         }
+        "joueur" => {
+            let (path, options) = file_and_options("joueur", rest)?;
+            let (mut name, mut club, mut nation) = (None, None, None);
+            for (option, value) in options {
+                let to = match option {
+                    "--nom" => &mut name,
+                    "--club" => &mut club,
+                    "--nation" => &mut nation,
+                    other => return Err(format!("option inconnue : {other}")),
+                };
+                *to = Some(value.to_owned());
+            }
+            let name = name.ok_or("joueur : --nom <nom> attendu")?;
+            Ok(Command::Player {
+                path,
+                name,
+                club,
+                nation,
+            })
+        }
         "effectif" => {
             let (path, options) = file_and_options("effectif", rest)?;
             let (club, nation) = club_and_nation("effectif", &options)?;
@@ -354,6 +384,12 @@ fn main() -> ExitCode {
             date,
         } => show_match(&path, &club, nation.as_deref(), date),
         Command::Players { path, of } => players(&path, &of),
+        Command::Player {
+            path,
+            name,
+            club,
+            nation,
+        } => player(&path, &name, club.as_deref(), nation.as_deref()),
         Command::Squad { path, club, nation } => {
             of_club(&path, &club, nation.as_deref(), market::contract_lines)
         }
@@ -963,6 +999,21 @@ fn players(path: &Path, of: &Players) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn player(
+    path: &Path,
+    name: &str,
+    club: Option<&str>,
+    nation: Option<&str>,
+) -> Result<(), Box<dyn Error>> {
+    let w = load(path)?;
+    let club = club.map(|c| find_club(&w, c, nation)).transpose()?;
+    let nation = nation.map(|n| find_nation(&w, n)).transpose()?;
+    for line in person::player_lines(&w, person::find_player(&w, name, club, nation)?) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 /// Prints what `lines` says of the club named `club`.
 fn of_club(
     path: &Path,
@@ -1200,6 +1251,16 @@ pub(crate) mod tests {
         }
         assert!(parse(&args("transferts m.ofm --date 2026-11-28")).is_err());
         assert!(parse(&args("finances m.ofm")).is_err());
+        assert_eq!(
+            parse(&args("joueur m.ofm --club Orsk --nom Vel")),
+            Ok(Command::Player {
+                path: "m.ofm".into(),
+                name: "Vel".into(),
+                club: Some("Orsk".into()),
+                nation: None
+            })
+        );
+        assert!(parse(&args("joueur m.ofm --club Orsk")).is_err());
         assert_eq!(
             parse(&args("effectif m.ofm --club Orsk")),
             Ok(Command::Squad {

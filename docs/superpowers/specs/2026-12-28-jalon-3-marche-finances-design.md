@@ -164,8 +164,8 @@ Monde standard, graine 42, dix saisons :
   que jusqu'à 25 joueurs.
 - Un club dont les salaires dépassent son budget de 10 % propose ses joueurs les mieux payés.
 - Un jeune mûrit en une fois en juin de l'année de ses 19 ans ; sa clause de libération et l'option d'un prêt
-  suivent sa valeur. Une obligation d'achat garde son prix, et ne se signe pas avant ses 20 ans. À remplacer par la
-  progression du jalon 4, avec un nouveau réglage du volume du marché.
+  suivent sa valeur. Une obligation d'achat garde son prix, et ne se signe pas avant ses 20 ans. Remplacé au
+  jalon 4 par la progression mois après mois : voir sa conception.
 
 Résultat : 4,1 à 6,9 arrivées par club et par an, dont un sixième payantes ; salaires de 0,66 à 0,90 des
 revenus ; trésorerie médiane de 34 à 68 % des revenus ; la dixième saison, 15 sanctions pour pertes sur 500 clubs, dont

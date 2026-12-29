@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 3 terminé** (transferts, contrats, finances). Prochain : jalon 4 (SPEC §22).
+**État : jalon 4 terminé** (entraînement, blessures, progression). Prochain : jalon 5 (SPEC §22).
 
 ## Documents de référence (source de vérité)
 
@@ -61,11 +61,12 @@ crates/
                `matches.rs` : feuilles des matchs récents, saison des joueurs, suspensions ;
                `economy.rs` : comptes des clubs, clauses, échéances, sanctions, discussions, budgets ;
                `columns.rs` : tables sauvegardées par colonnes
-  ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, effectif,
+  ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, joueur, effectif,
                transferts, finances, palmares, coefficients, qualification, info
   ofm-rules/   règles en TOML (calendriers, formats, classement, match, tactiques, confédération),
                algorithmes purs (places continentales, phase de ligue, tableau final, coefficients) ;
-               `economy.rs` : règles du marché, des finances, des effectifs et du contrôle
+               `economy.rs` : règles du marché, des finances, des effectifs et du contrôle ;
+               `development.rs` : progression, entraînement, fatigue et risque de blessure
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
                simulé par agenda dérivé, coupe,
                supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
@@ -75,7 +76,10 @@ crates/
                `matchday.rs` : matchs joués en lots parallèles, forme, blessures, cartons,
                suspensions, statistiques, rejeu d'un match ; `finance.rs` : billetterie, paie, bilan de
                saison ; `control.rs` : contrôle financier ; `market/` : besoins, recherche, réponses
-               du vendeur et du joueur, prêts, prolongations ; `generation.rs` : jeunes, retraites
+               du vendeur et du joueur, prêts, prolongations ; `generation.rs` : jeunes, retraites ;
+               `development.rs` : bilan des joueurs toutes les quatre semaines et ses raisons, potentiel
+               estimé ; `training.rs` : semaine de chaque équipe, staff ; `medical.rs` : fatigue
+               accumulée, risque, blessures à l'entraînement
   ofm-match/   moteur de match headless (dépend de core et de rules seulement) : `Engine::play`
                prend un `MatchInput`, rend une trace ; `Report` en tire score, statistiques,
                notes, buts et causes du résultat
@@ -85,8 +89,9 @@ data/          règles livrées, lues par `ofm nouveau` puis copiées dans la pa
                supercoupe), continental/ (confédération : liste d'accès, coefficients ; c1 à c3 : tours et
                dates), balance.toml (contrats et niveau des nations, calibrés par
                calibration_targets_hold et nation_levels_are_calibrated), market.toml et finance.toml (valeur, salaires,
-               négociation, recettes et dépenses, vérifiés par milestone3), match.toml (réglages du
-               moteur, calibrés par ofm-match/tests/ et les deux tests précédents), tactics.toml
+               négociation, recettes et dépenses, vérifiés par milestone3), development.toml (progression,
+               entraînement, fatigue, vérifiés par milestone4), match.toml (réglages du moteur, liste des
+               blessures, calibrés par ofm-match/tests/ et les deux tests précédents), tactics.toml
                (formations et rôles)
 ```
 
@@ -170,7 +175,8 @@ cargo run --release -p ofm-cli -- classement monde.ofm [--competition <nom>]  # 
 cargo run --release -p ofm-cli -- calendrier monde.ofm --club <nom> [--nation <nom>]  # nation : homonymes
 cargo run --release -p ofm-cli -- match monde.ofm --club <nom> [--nation <nom>] [--date AAAA-MM-JJ]  # le dernier sans date
 cargo run --release -p ofm-cli -- joueurs monde.ofm [--competition <nom> | --club <nom> [--nation <nom>]]
-cargo run --release -p ofm-cli -- effectif monde.ofm --club <nom> [--nation <nom>]  # niveau, valeur, salaire, fin de contrat
+cargo run --release -p ofm-cli -- joueur monde.ofm --nom <nom> [--club <nom>] [--nation <nom>]  # attributs, état, progression et raisons
+cargo run --release -p ofm-cli -- effectif monde.ofm --club <nom> [--nation <nom>]  # niveau, tendance, valeur, salaire, blessés
 cargo run --release -p ofm-cli -- transferts monde.ofm [--club <nom>] [--nation <nom>]  # sans club : les plus chers
 cargo run --release -p ofm-cli -- finances monde.ofm --club <nom> [--nation <nom>]
 cargo run --release -p ofm-cli -- palmares monde.ofm [--nation <nom>]

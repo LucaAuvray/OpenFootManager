@@ -1,6 +1,6 @@
 //! Changes, injuries, sendings-off, and who fills the hole.
 
-use ofm_rules::Position;
+use ofm_rules::{InjuryCause, Position};
 
 use crate::MAX_SQUAD;
 use crate::engine::{ALL, Ball, Engine, SIDE, SLOTS, Status, side_of};
@@ -117,40 +117,28 @@ impl Engine {
             if !self.s.on[p] {
                 continue;
             }
-            let odds = r.strain * (1.0 + r.strain_tired * (1.0 - self.s.energy[p]));
-            if self.injury.happens(odds) {
-                self.hurt(input, p);
+            let tired = 1.0 + r.strain_tired * (1.0 - self.s.energy[p]);
+            if self.injury.happens(r.strain * tired * self.s.risk[p]) {
+                self.hurt(input, p, InjuryCause::Effort);
             }
         }
     }
 
     /// `p` is hurt: he plays on, is replaced, or leaves his team a man short.
-    pub(crate) fn hurt(&mut self, input: &MatchInput, p: usize) {
+    pub(crate) fn hurt(&mut self, input: &MatchInput, p: usize, cause: InjuryCause) {
         if !self.s.on[p] || self.s.abandoned {
             return;
         }
-        let total: u32 = self
-            .rules
-            .severities
-            .iter()
-            .map(|s| u32::from(s.weight))
-            .sum();
-        let mut draw = self.injury.below(total);
-        let mut severity = self.rules.severities[0];
-        for s in &self.rules.severities {
-            severity = *s;
-            if draw < u32::from(s.weight) {
-                break;
-            }
-            draw -= u32::from(s.weight);
-        }
-        let spread = u32::from(severity.max_days - severity.min_days) + 1;
-        let days = severity.min_days + self.injury.below(spread) as u16;
+        let weak = self.s.weak[p].map(usize::from);
+        let dice = &mut self.injury;
+        let (row, days) = (self.rules).draw_ailment(cause, weak, |n| dice.below(n));
+        let plays_on = self.rules.ailments[row].plays_on;
         let mut e = self.event(Kind::Injury, p, None);
         e.value = days;
-        e.flags = u8::from(severity.plays_on);
+        e.quality = row as u16;
+        e.flags = u8::from(plays_on);
         self.push(e);
-        if severity.plays_on {
+        if plays_on {
             self.s.sound[p] *= 1.0 - self.rules.injury.handicap;
             self.refresh(p);
             return;
@@ -301,6 +289,8 @@ mod tests {
                     positions,
                     height_cm: 180,
                     condition: 100,
+                    risk: 100,
+                    weak: None,
                     orders: Tendencies::default(),
                 }
             })
@@ -327,13 +317,13 @@ mod tests {
     fn a_player_who_plays_on_hurt_stays_hurt_in_another_place() {
         let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
         let mut rules = RuleSet::load_dir(&data).unwrap();
-        rules.matches.severities.retain(|s| s.plays_on);
+        rules.matches.ailments.retain(|a| a.plays_on);
         let input = level_teams(&rules);
         let mut engine = Engine::new(&rules.matches);
         engine.set_up(&input);
         let (from, to) = (SLOTS - 1, SLOTS - 2);
         engine.leave(to);
-        engine.hurt(&input, from);
+        engine.hurt(&input, from, InjuryCause::Contact);
         let share = |engine: &Engine, p: usize| engine.s.form[p] / engine.s.fit[p];
         let hurt = share(&engine, from);
         engine.shift_player(&input, from, to);

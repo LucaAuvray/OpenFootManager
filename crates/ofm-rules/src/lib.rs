@@ -4,6 +4,7 @@ mod calendar;
 mod coefficient;
 mod continental;
 mod date_rule;
+mod development;
 mod economy;
 mod format;
 mod league_phase;
@@ -34,6 +35,10 @@ pub use continental::{
     continental_season, continental_weeks, from_continental_texts, leg_days, supercup_day,
 };
 pub use date_rule::{Align, DateRule, Interval};
+pub use development::{
+    CharacterRules, Development, Family, FamilyRules, GrowthFactors, Intensity, LoadRules,
+    MedicalRules, PROGRAMMES_PER_WEEK, Programme, TrainingRules, WeekKind, WeekPlan,
+};
 pub use economy::{
     AnswerRules, Control, Curve, Finance, Market, Prizes, Registration, Seller, TransferWindow,
 };
@@ -43,7 +48,8 @@ pub use format::{
 };
 pub use league_phase::{LpDraw, LpMatch, LpTeam, draw_league_phase};
 pub use match_rules::{
-    MatchRules, Severity, SkillMixes, Skills, Weather, WeatherEffect, WeatherRules,
+    Ailment, AilmentKind, InjuryCause, MatchRules, SkillMixes, Skills, Weather, WeatherEffect,
+    WeatherRules,
 };
 pub use player::{Attr, Position};
 pub use ranking::{Played, Ranking, Row, Separator, Split, rank, rank_from};

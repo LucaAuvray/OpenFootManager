@@ -9,6 +9,7 @@ use super::deal::LEAST_WAGE;
 use super::player::{Offer, answer, seasons_offered};
 use super::squad::{Squad, Status};
 use super::{Refused, contract_end, cut, refused};
+use crate::development::outlook;
 use crate::{Simulation, in_parallel};
 
 /// Wage offered over what the club pays at this level, round after round.
@@ -17,7 +18,7 @@ const ROUNDS: [i64; 3] = [950, 1_050, 1_200];
 /// its bench.
 const SLACK: (i32, i32) = (30, 5);
 /// Age from which it keeps only its starters, and age of a promising player.
-const AGES: (i32, i32) = (32, 22);
+const AGES: (i32, i32) = (34, 22);
 /// Longest contract, from the day it is signed: in years, for a minor then for an adult.
 const LONGEST: [i32; 2] = [3, 5];
 /// What a club keeps for newcomers: places on its bench, and thousandths of its wages.
@@ -110,7 +111,7 @@ fn consider(
             Status::Rotation => ability >= squad.target - SLACK.1 && age < AGES.0,
             Status::Surplus => false,
         };
-        let kept = kept || (age <= AGES.1 && i32::from(p.potential) * 10 >= squad.target);
+        let kept = kept || (age <= AGES.1 && outlook(w, person, today) >= squad.target);
         let places = if place == Status::Key {
             full
         } else {

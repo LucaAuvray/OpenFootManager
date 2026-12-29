@@ -1,5 +1,7 @@
 //! Shots, fouls and everything that stops the ball: restarts, set pieces, cards.
 
+use ofm_rules::InjuryCause;
+
 use crate::MAX_SQUAD;
 use crate::engine::{
     ALL, Ball, Engine, LENGTH, MIDDLE, SIDE, SLOTS, WIDTH, distance, permille, place, seen_by,
@@ -205,8 +207,8 @@ impl Engine {
         let penalty = self.in_own_area(1 - team, x, y);
         self.note(Kind::Foul, d, Some(c));
         self.card(input, d, penalty);
-        if self.injury.happens(self.rules.injury.foul) {
-            self.hurt(input, c);
+        if (self.injury).happens(self.rules.injury.foul * self.s.risk[c]) {
+            self.hurt(input, c, InjuryCause::Contact);
         }
         if self.s.abandoned {
             return;

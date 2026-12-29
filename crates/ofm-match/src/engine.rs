@@ -160,6 +160,9 @@ pub(crate) struct State {
     pub fit: [f32; ALL],
     /// Share of his skills a player hurt on the pitch keeps.
     pub sound: [f32; ALL],
+    /// Risk of injury, against the usual one, and the ailment that may come back.
+    pub risk: [f32; ALL],
+    pub weak: [Option<u8>; ALL],
     pub reach: [f32; ALL],
     /// First touch, as it is now.
     pub control: [f32; ALL],
@@ -233,6 +236,8 @@ impl State {
             form: [0.0; ALL],
             fit: [0.0; ALL],
             sound: [1.0; ALL],
+            risk: [1.0; ALL],
+            weak: [None; ALL],
             reach: [0.0; ALL],
             control: [0.0; ALL],
             skills: [Skills::default(); ALL],
@@ -433,6 +438,8 @@ impl Engine {
         s.skills[p].aerial += (f32::from(player.height_cm) - 180.0) * 0.15;
         s.fit[p] = familiarity_factor(player.positions[s.position[p] as usize], &self.rules);
         s.sound[p] = 1.0;
+        s.risk[p] = f32::from(player.risk) / 100.0;
+        s.weak[p] = player.weak;
         s.energy[p] = f32::from(player.condition.min(100)) / 100.0;
         s.metres[p] = 0.0;
         s.load[p] = 0.0;

@@ -72,6 +72,19 @@ fn release(w: &World, contract: ContractId) -> Option<i64> {
     })
 }
 
+/// Days a club keeps a player it has signed, and the longest absence a medical lets through.
+const KEEPS: i32 = 183;
+const MEDICAL: i32 = 31;
+
+/// Whether the club that owns a player signed him from elsewhere too lately to sell him.
+pub(crate) fn just_arrived(w: &World, contract: ContractId, on: Date) -> bool {
+    let own = &w.contracts[contract.index()];
+    on.days() - own.start.days() < KEEPS
+        && (w.contracts_of_person(own.person).iter())
+            .filter(|c| w.contracts[c.index()].start < own.start)
+            .any(|&c| w.club_of(c) != w.club_of(contract))
+}
+
 /// Whether a club can do without one of its players.
 fn spares(w: &World, seller: &Squad, person: PersonId, on: Date) -> bool {
     match seller.status(w, person) {
@@ -181,6 +194,9 @@ pub(crate) fn negotiate(
 ) -> Result<Deal, TalkEnd> {
     let (rules, today) = (&w.rules.market, w.meta.today);
     let p = &w.persons[person.index()];
+    if p.fit_from.days() - start.days() > MEDICAL - 1 {
+        return Err(TalkEnd::FailedMedical);
+    }
     let budget = w.account(squad.club).transfer_budget;
     let from = w.owner_contract(person, start.min(today.add_days(1)));
     let seller = from.map(|c| Squad::new(w, w.club_of(c), today));
@@ -197,9 +213,10 @@ pub(crate) fn negotiate(
         let rich = if asked * 3 <= budget { 150 } else { 0 };
         let most = i64::from(rules.buyer) + hurry + rich;
         let most = share(value(w, person, today), most);
+        let kept = just_arrived(w, contract, today);
         let (affordable, agreed) = (
             asked + agents(w, asked, 0) <= budget,
-            asked <= most || clause,
+            (asked <= most || clause) && !kept,
         );
         let lent = match status(seller) {
             Status::Surplus => true,
@@ -212,6 +229,8 @@ pub(crate) fn negotiate(
             kind = ContractKind::Loan;
         } else if affordable && agreed {
             (fee, released) = (asked, clause);
+        } else if kept {
+            return Err(TalkEnd::JustArrived);
         } else {
             return Err(TalkEnd::TooExpensive {
                 asked: asked as u32,

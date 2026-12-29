@@ -17,7 +17,7 @@ pub use economy::{
 };
 pub use generate::{GenParams, WorldSize, generate};
 pub use ids::*;
-pub use matches::{Ban, BanReason, MatchSheet, PlayerSeason, SeasonDetail, TeamSheet};
+pub use matches::{Ban, BanReason, Change, MatchSheet, PlayerSeason, SeasonDetail, TeamSheet};
 pub use model::*;
 pub use names::Names;
 pub use ofm_rules::{Attr, Position};

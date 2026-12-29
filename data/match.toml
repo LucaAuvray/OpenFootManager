@@ -205,29 +205,138 @@ foul = 0.008
 strain = 0.00018
 strain_tired = 4.0
 handicap = 0.12
+relapse = 0.3
+relapse_longer = 1.33
 
-# Durée d'indisponibilité, en jours : à peu près la moitié des blessures dure plus d'une semaine.
-[[severities]]
+# Blessures : fréquence dans leur famille et durée d'absence, en jours. `contact` : un choc ; `strain` : un muscle ;
+# `wear` : l'usure de l'entraînement. Avec `plays_on`, le joueur termine le match.
+[[ailments]]
+name = "coup"
+family = "contact"
 weight = 20
-min_days = 1
-max_days = 3
+days = [1, 3]
 plays_on = true
-[[severities]]
-weight = 25
-min_days = 4
-max_days = 7
-[[severities]]
-weight = 37
-min_days = 8
-max_days = 28
-[[severities]]
-weight = 14
-min_days = 29
-max_days = 90
-[[severities]]
+[[ailments]]
+name = "béquille"
+family = "contact"
+weight = 20
+days = [2, 7]
+[[ailments]]
+name = "plaie"
+family = "contact"
+weight = 8
+days = [3, 8]
+[[ailments]]
+name = "entorse légère de la cheville"
+family = "contact"
+weight = 26
+days = [6, 20]
+[[ailments]]
+name = "entorse grave de la cheville"
+family = "contact"
+weight = 12
+days = [21, 55]
+[[ailments]]
+name = "entorse du genou"
+family = "contact"
+weight = 11
+days = [14, 60]
+[[ailments]]
+name = "commotion"
+family = "contact"
+weight = 5
+days = [7, 16]
+[[ailments]]
+name = "luxation de l'épaule"
+family = "contact"
+weight = 3
+days = [30, 90]
+[[ailments]]
+name = "fracture du pied"
+family = "contact"
 weight = 4
-min_days = 91
-max_days = 260
+days = [50, 110]
+[[ailments]]
+name = "fracture de la jambe"
+family = "contact"
+weight = 1
+days = [140, 280]
+[[ailments]]
+name = "rupture du ligament croisé"
+family = "contact"
+weight = 1
+days = [180, 300]
+[[ailments]]
+name = "crampes"
+family = "strain"
+weight = 6
+days = [1, 2]
+plays_on = true
+[[ailments]]
+name = "contracture"
+family = "strain"
+weight = 26
+days = [2, 6]
+[[ailments]]
+name = "élongation à la cuisse"
+family = "strain"
+weight = 26
+days = [7, 21]
+[[ailments]]
+name = "élongation aux adducteurs"
+family = "strain"
+weight = 18
+days = [7, 20]
+[[ailments]]
+name = "élongation au mollet"
+family = "strain"
+weight = 12
+days = [7, 20]
+[[ailments]]
+name = "déchirure à la cuisse"
+family = "strain"
+weight = 18
+days = [20, 56]
+[[ailments]]
+name = "déchirure au mollet"
+family = "strain"
+weight = 8
+days = [20, 50]
+[[ailments]]
+name = "rupture d'un tendon"
+family = "strain"
+weight = 1
+days = [150, 260]
+[[ailments]]
+name = "fatigue musculaire"
+family = "wear"
+weight = 16
+days = [1, 4]
+[[ailments]]
+name = "tendinite du genou"
+family = "wear"
+weight = 10
+days = [6, 28]
+[[ailments]]
+name = "tendinite d'Achille"
+family = "wear"
+weight = 9
+days = [8, 35]
+[[ailments]]
+name = "douleurs au dos"
+family = "wear"
+weight = 12
+days = [3, 12]
+[[ailments]]
+name = "pubalgie"
+family = "wear"
+weight = 8
+days = [25, 90]
+[[ailments]]
+name = "fracture de fatigue"
+family = "wear"
+weight = 3
+days = [60, 120]
 
 # Remplacements décidés par l'entraîneur : minute du premier, minutes entre deux arrêts, puis ce que le
 # remplaçant doit apporter en part de niveau. On touche peu à la défense : il doit y apporter plus.

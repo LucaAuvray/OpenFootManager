@@ -93,7 +93,8 @@ pub enum Kind {
     SecondYellow,
     Red,
     Offside,
-    /// `actor` is hurt; `value`: days out, `flags`: 1 when he plays on.
+    /// `actor` is hurt; `value`: days out, `flags`: 1 when he plays on, `quality`: row of the
+    /// ailment in the rules.
     Injury,
     /// `actor` leaves, `other` comes on.
     Substitution(SubReason),

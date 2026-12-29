@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **7**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **8**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -35,16 +35,20 @@ se compressent bien mieux. Un champ oublié dans `columnar!` ne compile pas. Deu
 précèdent la compression :
 
 - *un champ qui se déduit presque des autres de sa ligne* (`Related`) est écrit par écart : attributs
-  autour de la moyenne de ceux qui précèdent, réputation autour de 400 par niveau, poids autour de la
+  autour de la moyenne de ceux qui précèdent, réputation autour de 40 par dixième de niveau, potentiel autour du niveau, poids autour de la
   taille moins 105, stade autour de celui de l'équipe à domicile, visiteur autour du receveur, minutes
-  autour de 90 par titularisation, somme des notes par sa moyenne quand elle est entière ;
+  autour de 90 par titularisation et de 20 par entrée en jeu, somme des notes par sa moyenne quand elle est entière ;
 - *une colonne de nombres* se range de trois façons : telle quelle (`Plain`), par écart avec la ligne du
   dessus (`Step`, pour des identifiants voisins), ou octet par octet (`Bytes` : l'octet de poids faible de
   toutes les lignes, puis le suivant…, pour des nombres dispersés).
 
-Le monde complet pèse 22 Mo à la création, puis prend 3,2 Mo la première saison et 2,6 Mo les suivantes :
-48,6 Mo après dix saisons, pour un budget de 50 (`ten_seasons_of_the_full_world_fit_the_file_budget`). **La
-marge est mince** : toute table qui grandit avec les saisons doit être pesée avant d'être ajoutée.
+À la clôture d'une saison, ses lignes de `PSEA` sont rangées par équipe, joueur et édition, dans les places qu'elles
+occupaient ensemble : les compétitions d'un même joueur se suivent, et la table perd un huitième de son poids.
+
+Le monde complet pèse 21,9 Mo à la création, puis prend 3,1 Mo la première saison et de 2,1 à 2,9 Mo les suivantes :
+47,2 Mo après dix saisons jouées pour de vrai, pour un budget de 50. `milestone4` le vérifie à chaque fois à partir de
+dix saisons du monde standard, ramenées au nombre de matchs du monde complet (47,7 Mo : 1 % de trop). **La marge est
+mince** : toute table qui grandit avec les saisons doit être pesée avant d'être ajoutée.
 
 ## Sections
 
@@ -80,6 +84,7 @@ marge est mince** : toute table qui grandit avec les saisons doit être pesée a
 | `ACCT` | `Vec<Account>` : compte d'un club pour une saison : ouverture, budgets, total de chaque poste |
 | `SANC` | `Vec<Sanction>` : sanctions du contrôle financier |
 | `TALK` | `Vec<Talk>` : issue des négociations récentes, avec sa raison ; gardées quelques jours |
+| `CHNG` | `Vec<Change>` : points d'attributs gagnés ou perdus par les joueurs présents sur une feuille gardée, triés par jour puis par joueur ; le rejeu d'un match les défait, et ils partent avec les feuilles |
 
 L'identifiant d'une ligne est son indice dans sa table.
 
@@ -136,6 +141,10 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 8** (jalon 4) : ajout de la section `CHNG` après `TALK`. `Person` gagne `skill` (staff), `load` (matchs récents, en
+  centièmes) et `ailment` (dernière blessure, ligne de `match.toml` plus un) ; `Role::Staff` porte le métier ;
+  `MatchSheet` gagne le risque et le point faible de chaque joueur ; `TalkEnd` gagne deux raisons. `RULE` porte les
+  règles de progression (`development`) et la liste des blessures. Les lignes `PSEA` d'une saison close sont rangées.
 - **Version 7** (jalon 3) : ajout des sections `CLAU`, `PAYM`, `ACCT`, `SANC` et `TALK` après `BANS`.
   `Contract` gagne `kind` (définitif ou prêt) et `fee`, `Role` gagne `Retired`, `Entry` gagne `cards` (points
   de cartons, pour le départage) et `Discipline` gagne `points`.
@@ -163,7 +172,7 @@ avec la première version publique.
   `chances_per_level`.
 - **Version 1** (jalon 0) : les dix premières sections.
 
-## Invariants de la version 7
+## Invariants de la version 8
 
 Contrôlés par `World::validate()` avant la reconstruction des index (donc sans les lire) :
 
