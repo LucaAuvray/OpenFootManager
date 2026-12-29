@@ -45,10 +45,9 @@ précèdent la compression :
 À la clôture d'une saison, ses lignes de `PSEA` sont rangées par équipe, joueur et édition, dans les places qu'elles
 occupaient ensemble : les compétitions d'un même joueur se suivent, et la table perd un huitième de son poids.
 
-Le monde complet pèse 21,9 Mo à la création, puis prend 3,1 Mo la première saison et de 2,1 à 2,9 Mo les suivantes :
-47,2 Mo après dix saisons jouées pour de vrai, pour un budget de 50. `milestone4` le vérifie à chaque fois à partir de
-dix saisons du monde standard, ramenées au nombre de matchs du monde complet (47,7 Mo : 1 % de trop). **La marge est
-mince** : toute table qui grandit avec les saisons doit être pesée avant d'être ajoutée.
+Le monde complet pèse 22 Mo à la création, puis prend 2,7 Mo par saison en moyenne : 48,7 Mo après dix saisons jouées
+pour de vrai (47,2 au jalon 4), pour un budget de 50. `milestone4` le vérifie à chaque fois à partir de dix saisons du
+monde standard, ramenées au nombre de matchs du monde complet (49,4 Mo : 1 % de trop). **La marge n'est plus que de 1,3 Mo** : toute table qui grandit avec les saisons doit être pesée avant d'être ajoutée.
 
 ## Sections
 

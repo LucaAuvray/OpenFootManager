@@ -147,3 +147,5 @@ d'entraîneurs de l'année et leurs raisons), `MNGR` (humains). Le budget reste 
   point par match contre 1,37.
 - Le champion sort des quatre meilleurs effectifs dans 73 % de 160 championnats (71 % sans effet du vestiaire) : le vestiaire ne
   fausse pas le classement. Le seuil du test, sur 32 championnats, passe de 70 à 60 % : 8 points d'écart y sont du hasard.
+- Sauvegarde du monde complet après dix saisons jouées : 48,7 Mo pour 50. Journée la plus chargée (2 134 matchs) : 1,24 s sur
+  batterie, à juger sur secteur ou en CI ; les suites des matchs en prennent 0,17 s.
