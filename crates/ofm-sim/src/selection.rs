@@ -1,16 +1,17 @@
 //! Who plays: the players a coach can field, the eleven and the bench a coach run by the computer
-//! picks, and his orders.
+//! picks, and his orders; what becomes of the team a human wants.
 
 use ofm_core::Date;
 use ofm_match::aptitude;
 use ofm_rules::{ELEVEN, Formation, MAX_SQUAD, MatchRules, Orders, Position, RuleSet};
 use ofm_world::{
-    Cause, CompetitionKind, FixtureId, NationId, Person, PersonId, Pledge, Promise, Role, TeamId,
-    TeamKind, TeamSheet, World,
+    Cause, ClubId, CompetitionKind, FixtureId, NationId, Person, PersonId, Plan, Pledge, Promise,
+    Role, TeamId, TeamKind, TeamSheet, World,
 };
 
 use crate::knockout::competition;
 use crate::life::{Group, drive};
+use crate::matchday::squad_rules;
 use crate::medical::{care, comes_back, load_at, risk, weak_spot};
 
 /// Days after which a player is as fresh as he can be.
@@ -81,10 +82,24 @@ impl Candidate {
     }
 }
 
+/// Why a player his coach wants does not play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    Injured,
+    Suspended,
+    SetAside,
+    /// He plays for another club now.
+    Gone,
+}
+
 /// A team ready to play.
 pub(crate) struct Pick {
-    /// Without orders: they depend on the opponent.
+    /// Without orders when they depend on the opponent.
     pub sheet: TeamSheet,
+    /// Those of a human.
+    pub orders: Option<Orders>,
+    /// Players a human wants and cannot have.
+    pub missing: Vec<(PersonId, Missing)>,
     /// Mean worth of the eleven.
     pub level: f32,
     /// Players of the club this match is served by.
@@ -102,12 +117,19 @@ fn best_by<T>(items: &[T], worth: impl Fn(&T) -> Option<f32>) -> Option<usize> {
     best.map(|(i, _)| i)
 }
 
+/// The team the human who coaches a club wants.
+pub(crate) fn plan_of(world: &World, club: ClubId) -> Option<&Plan> {
+    world.managers[world.manager_of(club)?].plan.as_ref()
+}
+
 /// The squad of `team` for `fixture`, its best eleven in the formation that suits it best, and
 /// `bench` substitutes. Injured and suspended players stay out; a club short of players, or of a
-/// goalkeeper, calls up its under-19s.
+/// goalkeeper, calls up its under-19s. A human has the players he wants, in the places he gives them,
+/// and his assistant sees to the others.
 pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -> Pick {
     let on = world.fixtures[fixture.index()].date;
     let club = world.teams[team.index()].club;
+    let plan = plan_of(world, club);
     let young = world
         .teams_of_club(club)
         .iter()
@@ -136,6 +158,9 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
     let mut squad = fit(team);
     let mut reserve = young.map_or_else(Vec::new, &mut fit);
     let wanted = ELEVEN + usize::from(bench).min(MAX_SQUAD - ELEVEN);
+    // a human may call up an under-19 of his own accord
+    let named = |c: &Candidate| plan.is_some_and(|p| p.players.contains(&Some(c.person)));
+    squad.extend(reserve.extract_if(.., |c| named(c)));
     let keeps = |c: &Candidate| {
         let p = &world.persons[c.person.index()];
         p.best_position() == Position::Goalkeeper
@@ -151,15 +176,26 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
         squad.push(reserve.remove(i));
     }
 
+    let place = |p: PersonId| squad.iter().position(|c| c.person == p);
+    let asked = |i: usize| plan.and_then(|plan| place(plan.players[i]?));
+    let fixed: [Option<usize>; ELEVEN] = std::array::from_fn(asked);
     let mut chosen: Option<(usize, Vec<usize>, f32)> = None;
     for (i, formation) in world.rules.tactics.formations.iter().enumerate() {
-        let (eleven, worth) = eleven(formation, &squad);
+        if plan.is_some_and(|p| usize::from(p.formation) != i) {
+            continue;
+        }
+        let (eleven, worth) = eleven(formation, &squad, &fixed);
         if chosen.as_ref().is_none_or(|(_, _, best)| worth > *best) {
             chosen = Some((i, eleven, worth));
         }
     }
     let (formation, mut order, worth) = chosen.expect("the rules hold a formation");
     let starters = order.len();
+    for c in (ELEVEN..MAX_SQUAD).filter_map(asked) {
+        if order.len() < wanted && !order.contains(&c) {
+            order.push(c);
+        }
+    }
     let slots = &world.rules.tactics.formations[formation].slots;
     // a goalkeeper on the bench, then one player per place, from one line to the next
     let covered = (0..ELEVEN - 1).map(|i| 1 + i * 3 % (ELEVEN - 1));
@@ -182,6 +218,7 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
     let mut sheet = TeamSheet {
         formation: formation as u8,
         orders: Orders::default(),
+        roles: plan.map_or([0; ELEVEN], |p| p.roles),
         count: order.len() as u8,
         players: [PersonId(0); MAX_SQUAD],
         energy: [0; MAX_SQUAD],
@@ -199,21 +236,54 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
         sheet.weak[place] = weak_spot(&world.persons[squad[c].person.index()], on, &world.rules);
         sheet.drive[place] = drive(world, squad[c].person);
     }
+    let why = |p: PersonId| {
+        if world.club_on(p, on) != Some(club) {
+            Missing::Gone
+        } else if suspended.contains(&p) {
+            Missing::Suspended
+        } else if world.has_episode(p, Cause::SetAside) {
+            Missing::SetAside
+        } else {
+            Missing::Injured
+        }
+    };
+    let missing = (plan
+        .iter()
+        .flat_map(|p| p.players.iter().copied().flatten()))
+    .filter(|p| place(*p).is_none())
+    .map(|p| (p, why(p)))
+    .collect();
     Pick {
         sheet,
+        orders: plan.map(|p| p.orders),
+        missing,
         level: worth / starters.max(1) as f32,
         suspended,
     }
 }
 
-/// The players of `squad` in the slots of `formation`, and their total worth: the best for each
-/// slot in turn, then every exchange that improves the team.
-fn eleven(formation: &Formation, squad: &[Candidate]) -> (Vec<usize>, f32) {
+/// The players of `squad` in the slots of `formation`, and their total worth: those a human has
+/// `fixed` in their places, the best of the others for each slot in turn, then every exchange that
+/// improves the team.
+fn eleven(
+    formation: &Formation,
+    squad: &[Candidate],
+    fixed: &[Option<usize>; ELEVEN],
+) -> (Vec<usize>, f32) {
     let slots = &formation.slots[..ELEVEN.min(squad.len())];
     let worth = |c: usize, slot: usize| squad[c].worth[slots[slot].position as usize];
     let mut place = vec![None; squad.len()];
     let mut order = Vec::with_capacity(MAX_SQUAD);
-    for slot in 0..slots.len() {
+    for (slot, c) in fixed[..slots.len()].iter().enumerate() {
+        if let Some(c) = c {
+            place[*c] = Some(slot);
+        }
+    }
+    for (slot, asked) in fixed[..slots.len()].iter().enumerate() {
+        if let Some(asked) = asked {
+            order.push(*asked);
+            continue;
+        }
         let mut best = None;
         for c in (0..squad.len()).filter(|&c| place[c].is_none()) {
             if best.is_none_or(|b| worth(c, slot) > worth(b, slot)) {
@@ -227,8 +297,8 @@ fn eleven(formation: &Formation, squad: &[Candidate]) -> (Vec<usize>, f32) {
     let mut better = true;
     while better {
         better = false;
-        for slot in 0..slots.len() {
-            for c in 0..squad.len() {
+        for slot in (0..slots.len()).filter(|s| fixed[*s].is_none()) {
+            for c in (0..squad.len()).filter(|c| !fixed.contains(&Some(*c))) {
                 let now = order[slot];
                 let gain = match place[c] {
                     _ if c == now => continue,
@@ -252,6 +322,37 @@ fn eleven(formation: &Formation, squad: &[Candidate]) -> (Vec<usize>, f32) {
     }
     let total = (0..slots.len()).map(|slot| worth(order[slot], slot)).sum();
     (order, total)
+}
+
+/// The team a club would send out for its next match.
+pub struct LineUp {
+    pub fixture: FixtureId,
+    pub sheet: TeamSheet,
+    /// Those of a human; none when they depend on the opponent.
+    pub orders: Option<Orders>,
+    pub missing: Vec<(PersonId, Missing)>,
+}
+
+/// The next match of a team, from today on.
+pub fn next_fixture(world: &World, team: TeamId) -> Option<FixtureId> {
+    let to_play = |f: &FixtureId| world.fixtures[f.index()].score.is_none();
+    (world.fixtures_of_team(team).iter().copied())
+        .filter(to_play)
+        .min_by_key(|f| (world.fixtures[f.index()].date, *f))
+}
+
+/// The team `club` would play its next match with, were it today; `None` without a match to come.
+pub fn line_up(world: &World, club: ClubId) -> Option<LineUp> {
+    let team = world.senior_team(club);
+    let fixture = next_fixture(world, team)?;
+    let bench = squad_rules(world, world.fixtures[fixture.index()].edition).bench;
+    let p = pick(world, team, fixture, bench);
+    Some(LineUp {
+        fixture,
+        sheet: p.sheet,
+        orders: p.orders,
+        missing: p.missing,
+    })
 }
 
 /// Mean level, in tenths of a level (at most 200), of the best goalkeeper and the ten best
@@ -430,6 +531,126 @@ mod tests {
             p.fit_from = day.add_days(5);
         }
         assert_eq!(pick(&w, home, f, 9).sheet.count, 0);
+    }
+
+    /// The home team of `match_ahead` under a human, and the plan his assistant would have made.
+    fn coached() -> (World, FixtureId, TeamId, Plan) {
+        let (mut w, f, home) = match_ahead();
+        let sheet = pick(&w, home, f, 9).sheet;
+        let mut plan = Plan {
+            formation: sheet.formation,
+            ..Plan::default()
+        };
+        for (place, p) in plan.players.iter_mut().zip(sheet.players()) {
+            *place = Some(*p);
+        }
+        let club = w.teams[home.index()].club;
+        let (coach, _) = w.head_coach(club, w.meta.today).unwrap();
+        w.managers.push(ofm_world::Manager::new(coach));
+        (w, f, home, plan)
+    }
+
+    #[test]
+    fn a_human_has_the_team_he_wants() {
+        let (mut w, f, home, mut plan) = coached();
+        let left_to_his_assistant = pick(&w, home, f, 9);
+        assert_eq!(left_to_his_assistant.orders, None);
+        // a forward in defence, a substitute up front, a role and orders of his own
+        plan.players.swap(1, 10);
+        plan.players.swap(10, 14);
+        plan.roles[4] = 2;
+        plan.orders.tempo = 2;
+        w.managers[0].plan = Some(plan);
+        assert_eq!(w.validate(), Ok(()));
+        let p = pick(&w, home, f, 9);
+        let named: Vec<PersonId> = plan.players.iter().copied().flatten().collect();
+        assert_eq!(p.sheet.players(), named);
+        assert_eq!((p.sheet.roles, p.orders), (plan.roles, Some(plan.orders)));
+        assert!(p.missing.is_empty() && p.level < left_to_his_assistant.level);
+        // the match is played with it, and can be played again
+        let day = w.meta.today;
+        w.fixtures[f.index()].date = day;
+        crate::matchday::play(&mut w, &[f], 1);
+        let sheet = &w.sheet_of(f).unwrap().teams[0];
+        assert_eq!((sheet.players(), sheet.orders.tempo), (&named[..], 2));
+        let again = crate::replay(&w, f).unwrap();
+        assert!(again.faithful);
+        let role = |r: usize| w.rules.tactics.roles[r].tendencies;
+        assert_eq!(again.input.teams[0].roles[4], role(1));
+    }
+
+    #[test]
+    fn his_assistant_replaces_who_cannot_play_and_fills_the_places_left() {
+        let (mut w, f, home, mut plan) = coached();
+        let day = w.fixtures[f.index()].date;
+        let [keeper, hurt, banned, aside] = [0, 3, 6, 10].map(|i| plan.players[i].unwrap());
+        w.persons[hurt.index()].fit_from = day.add_days(1);
+        w.add_ban(Ban {
+            person: banned,
+            fixture: f,
+            matches: 1,
+            reason: BanReason::Red,
+        });
+        w.add_episode(ofm_world::Episode {
+            person: aside,
+            on: w.meta.today,
+            cause: Cause::SetAside,
+            by: 0,
+        });
+        // someone of another club, and two places left open
+        let stranger = pick(&w, w.fixtures[f.index()].away, f, 9).sheet.players[4];
+        plan.players[8] = Some(stranger);
+        (plan.players[5], plan.players[12]) = (None, None);
+        w.managers[0].plan = Some(plan);
+        let p = pick(&w, home, f, 9);
+        assert_eq!(p.sheet.count, 20);
+        assert_eq!(
+            p.missing,
+            [
+                (hurt, Missing::Injured),
+                (banned, Missing::Suspended),
+                (stranger, Missing::Gone),
+                (aside, Missing::SetAside),
+            ]
+        );
+        let kept = |i: &usize| plan.players[*i].is_some() && ![3, 6, 8, 10].contains(i);
+        for i in (0..ELEVEN).filter(kept) {
+            assert_eq!(p.sheet.players[i], plan.players[i].unwrap());
+        }
+        assert_eq!(p.sheet.players[0], keeper);
+        let mut unique = p.sheet.players().to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), 20);
+        // a formation alone: the best eleven for it
+        let other = (plan.formation + 1) % 6;
+        w.managers[0].plan = Some(Plan {
+            formation: other,
+            ..Plan::default()
+        });
+        let p = pick(&w, home, f, 9);
+        assert_eq!((p.sheet.formation, p.sheet.count), (other, 20));
+    }
+
+    #[test]
+    fn the_next_line_up_is_the_one_of_the_first_match_to_come() {
+        let (mut w, _, home, plan) = coached();
+        w.managers[0].plan = Some(plan);
+        let club = w.teams[home.index()].club;
+        let up = line_up(&w, club).unwrap();
+        let fx = &w.fixtures[up.fixture.index()];
+        assert!(fx.score.is_none() && [fx.home, fx.away].contains(&home));
+        assert_eq!(up.orders, Some(plan.orders));
+        assert!(up.sheet.count >= 18);
+        for f in &mut w.fixtures {
+            f.score.get_or_insert(ofm_world::Score {
+                home: 0,
+                away: 0,
+                extra: None,
+                penalties: None,
+            });
+        }
+        assert!(line_up(&w, club).is_none());
     }
 
     #[test]

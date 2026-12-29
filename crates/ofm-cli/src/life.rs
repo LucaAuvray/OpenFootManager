@@ -323,6 +323,7 @@ fn reaction_lines(w: &World, intent: Intent, reaction: Reaction) -> Vec<String> 
                 _ => "par semaine pour les salaires",
             }
         ),
+        (_, Reaction::Noted) => "c'est noté".into(),
         _ => "vous démissionnez".into(),
     };
     vec![line]

@@ -70,6 +70,11 @@ single = { programmes = ["physical", "technical", "tactical"], intensity = "norm
 double = { programmes = ["recovery", "technical", "tactical"], intensity = "normal" }
 crowded = { programmes = ["recovery", "recovery", "tactical"], intensity = "light" }
 
+# Travail individuel décidé par un manager : ce que gagne la famille travaillée, ce que perdent les autres.
+[training.focus]
+gain = 1_180
+others = 900
+
 # Fatigue accumulée, en centièmes de match : ce qu'il en reste d'un jour à l'autre, l'énergie qu'elle laisse
 # retrouver et le risque de blessure qu'elle ajoute.
 [load]

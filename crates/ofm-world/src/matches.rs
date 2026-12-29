@@ -2,7 +2,7 @@
 //! suspensions to serve.
 
 use ofm_core::Date;
-use ofm_rules::{Attr, MAX_SQUAD, Orders, Weather};
+use ofm_rules::{Attr, ELEVEN, MAX_SQUAD, Orders, Weather};
 use serde::{Deserialize, Serialize};
 
 use crate::ids::*;
@@ -15,6 +15,8 @@ pub struct TeamSheet {
     /// Index into the formations of `World::rules`.
     pub formation: u8,
     pub orders: Orders,
+    /// The role of each place: a row of the roles plus one, 0 for that of the formation.
+    pub roles: [u8; ELEVEN],
     /// How many of the places below are filled.
     pub count: u8,
     /// The starters in the order of the formation, then the bench.
@@ -310,6 +312,13 @@ impl World {
                     "énergie hors bornes",
                 )?;
                 ensure(t.orders.in_range(), "sheets", i, "consigne hors de -2..=2")?;
+                let roles = self.rules.tactics.roles.len();
+                ensure(
+                    t.roles.iter().all(|r| usize::from(*r) <= roles),
+                    "sheets",
+                    i,
+                    "rôle inconnu",
+                )?;
                 ensure(
                     t.drive.iter().all(|d| (-3..=3).contains(d)),
                     "sheets",

@@ -37,8 +37,9 @@ pub use continental::{
 };
 pub use date_rule::{Align, DateRule, Interval};
 pub use development::{
-    CharacterRules, Development, Family, FamilyRules, GrowthFactors, Intensity, LoadRules,
-    MedicalRules, PROGRAMMES_PER_WEEK, Programme, TrainingRules, WeekKind, WeekPlan,
+    CharacterRules, Development, Family, FamilyRules, FocusRules, GrowthFactors, Intensity,
+    LoadRules, MedicalRules, PROGRAMMES_PER_WEEK, Programme, TrainingRules, WeekKind, WeekPlan,
+    Weeks,
 };
 pub use economy::{
     AnswerRules, Control, Curve, Finance, Market, Prizes, Registration, Seller, TransferWindow,

@@ -16,12 +16,12 @@
 
 ## Lots
 
-- [ ] **1. Équipe.** `ofm-world` : `Manager.plan: Option<Plan>` (`formation: u8, orders: Orders, eleven: [Option<PersonId>; 11],
+- [x] **1. Équipe.** `ofm-world` : `Manager.plan: Option<Plan>` (`formation: u8, orders: Orders, eleven: [Option<PersonId>; 11],
       bench: Vec<PersonId>`), format 10, validation. `ofm-sim` : `Intent::Line(Option<Plan>)`, `Refusal::BadPlan` ; `selection::pick`
       respecte le plan, l'adjoint complète ; `lineup(w, club) -> LineUp` (feuille prévue, remplacés et raison).
       Tests : le onze voulu joue ; un blessé est remplacé et signalé ; plan vide = choix de l'adjoint dans cette formation ;
       un joueur parti du club sort du plan ; doublon et joueur d'un autre club refusés.
-- [ ] **2. Entraînement.** `Manager.training: Vec<(Date, Weeks)>`, `Manager.focus: Vec<Focus>` ; `Intent::Train`, `Intent::Focus` ;
+- [x] **2. Entraînement.** `Manager.training: Vec<(Date, Weeks)>`, `Manager.focus: Vec<Focus>` ; `Intent::Train`, `Intent::Focus` ;
       effet au lundi suivant. Tests : le passé ne change pas ; dur = plus de gain et plus de risque ; travail individuel borné.
 - [ ] **3. Recrutement.** `Manager.recruits: bool` ; `World.bids` (offres reçues) ; `Manager.listed`, `Manager.haggled` ;
       `Intent::{Offer, Reply, List, Renew, Release, Recruiter}` ; `deal::barrier` dit quelle règle bloque. Tests : indemnité trop basse

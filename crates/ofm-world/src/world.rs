@@ -909,6 +909,7 @@ pub(crate) fn played_world() -> World {
         TeamSheet {
             formation: 0,
             orders: Orders::default(),
+            roles: [0; ofm_rules::ELEVEN],
             count: 1,
             players,
             energy: [100; MAX_SQUAD],

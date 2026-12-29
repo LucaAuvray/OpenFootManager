@@ -72,7 +72,7 @@ fn play_one(world: &World, f: FixtureId, referee: Option<PersonId>, engine: &mut
     };
     let gap = home.level - away.level + ground;
     let side = |p: &Pick, gap: f32| TeamSheet {
-        orders: orders(gap, rules),
+        orders: p.orders.unwrap_or_else(|| orders(gap, rules)),
         ..p.sheet.clone()
     };
     let mut sheet = MatchSheet {
@@ -127,8 +127,10 @@ fn match_input(world: &World, sheet: &MatchSheet) -> MatchInput {
     let team = |t: &TeamSheet| {
         let formation = tactics.formations[usize::from(t.formation)].clone();
         let mut roles = [Tendencies::default(); ofm_rules::ELEVEN];
-        for (role, slot) in roles.iter_mut().zip(&formation.slots) {
-            *role = tactics.role(&slot.role).expect("checked rules").tendencies;
+        for ((role, slot), asked) in roles.iter_mut().zip(&formation.slots).zip(t.roles) {
+            let role_of = |r: u8| &tactics.roles[usize::from(r)];
+            let own = || tactics.role(&slot.role).expect("checked rules");
+            *role = asked.checked_sub(1).map_or_else(own, role_of).tendencies;
         }
         let player = |(i, &p): (usize, &PersonId)| {
             let person = &world.persons[p.index()];
@@ -184,7 +186,7 @@ fn rules_of<T>(
     }
 }
 
-fn squad_rules(world: &World, edition: EditionId) -> Squad {
+pub(crate) fn squad_rules(world: &World, edition: EditionId) -> Squad {
     rules_of(world, edition, NationProfile::squad, Confederation::squad)
 }
 

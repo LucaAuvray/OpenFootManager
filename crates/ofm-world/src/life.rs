@@ -2,7 +2,7 @@
 //! what they were promised, the coaches who left, and the managers played by humans.
 
 use ofm_core::Date;
-use ofm_rules::{Context, Life};
+use ofm_rules::{Context, ELEVEN, Family, Life, MAX_SQUAD, Orders, RuleSet, Weeks};
 use serde::{Deserialize, Serialize};
 
 use crate::ids::*;
@@ -234,6 +234,76 @@ pub struct Manager {
     pub press: Option<Conference>,
     /// Keys of the last questions asked, the latest first; 0 for none.
     pub asked: [u16; 16],
+    /// None: his assistant picks the team.
+    pub plan: Option<Plan>,
+    /// How he has his team train, from the Monday each regime starts on, the oldest first: those of
+    /// the last weeks, whose work still counts.
+    pub regimes: Vec<Regime>,
+    pub focus: Vec<Focus>,
+}
+
+/// The weeks a human plans, from a Monday on; none when he leaves them to his staff again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Regime {
+    pub from: Date,
+    pub weeks: Option<Weeks>,
+}
+
+/// The family of attributes a player works on alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Focus {
+    pub person: PersonId,
+    pub family: Family,
+    pub since: Date,
+}
+
+impl Manager {
+    /// He leaves his club: nothing he decided there follows him.
+    pub fn leave_club(&mut self) {
+        *self = Manager {
+            press: self.press,
+            asked: self.asked,
+            ..Manager::new(self.person)
+        };
+    }
+
+    /// Someone who has not decided anything yet.
+    pub fn new(person: PersonId) -> Manager {
+        Manager {
+            person,
+            press: None,
+            asked: [0; 16],
+            plan: None,
+            regimes: Vec::new(),
+            focus: Vec::new(),
+        }
+    }
+}
+
+/// The team a human wants; his assistant fills the places he leaves and replaces who cannot play.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plan {
+    /// Index into the formations of `World::rules`.
+    pub formation: u8,
+    pub orders: Orders,
+    /// The role of each place: a row of the roles plus one, 0 for that of the formation.
+    pub roles: [u8; ELEVEN],
+    /// The starters in the order of the formation, then those he wants on the bench.
+    pub players: [Option<PersonId>; MAX_SQUAD],
+}
+
+impl Plan {
+    /// Whether it can be asked for: known formation and roles, orders in range, nobody twice.
+    pub fn is_sound(&self, rules: &RuleSet) -> bool {
+        let named: Vec<PersonId> = self.players.iter().copied().flatten().collect();
+        let mut unique = named.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        usize::from(self.formation) < rules.tactics.formations.len()
+            && (self.roles.iter()).all(|r| usize::from(*r) <= rules.tactics.roles.len())
+            && self.orders.in_range()
+            && unique.len() == named.len()
+    }
 }
 
 /// Rows of `person` in a table sorted by person.
@@ -374,6 +444,21 @@ impl World {
                 i,
                 "un manager est un entraîneur, une seule fois",
             )?;
+            ensure(
+                m.plan.is_none_or(|p| {
+                    p.is_sound(&self.rules) && p.players.iter().flatten().all(|p| player(*p))
+                }),
+                "managers",
+                i,
+                "équipe impossible",
+            )?;
+            ensure(
+                m.regimes.is_sorted_by(|a, b| a.from < b.from)
+                    && m.focus.iter().all(|f| player(f.person)),
+                "managers",
+                i,
+                "entraînement impossible",
+            )?;
             let Some(press) = &m.press else { continue };
             let asked = |q: &Question| {
                 let topic = self.rules.press.topic(q.context);
@@ -504,12 +589,26 @@ mod tests {
         assert_eq!(
             refused(&|w| {
                 let person = players(w).next().unwrap();
-                w.managers.push(Manager {
-                    person,
-                    press: None,
-                    asked: [0; 16],
-                });
+                w.managers.push(Manager::new(person));
             }),
+            "managers"
+        );
+        let planned = |change: &dyn Fn(&mut Plan, PersonId)| {
+            refused(&|w| {
+                let (coach, _) = w.head_coach(ClubId(0), w.meta.today).unwrap();
+                let (mut plan, player) = (Plan::default(), players(w).next().unwrap());
+                change(&mut plan, player);
+                w.managers.push(Manager {
+                    plan: Some(plan),
+                    ..Manager::new(coach)
+                });
+            })
+        };
+        assert_eq!(planned(&|p, _| p.formation = 200), "managers");
+        assert_eq!(planned(&|p, _| p.roles[3] = 200), "managers");
+        assert_eq!(planned(&|p, _| p.orders.tempo = 3), "managers");
+        assert_eq!(
+            planned(&|p, him| (p.players[0], p.players[20]) = (Some(him), Some(him))),
             "managers"
         );
         assert_eq!(refused(&|w| w.persons[0].mood = 101), "persons");

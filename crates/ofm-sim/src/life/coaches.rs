@@ -103,6 +103,9 @@ pub(crate) fn leave(sim: &mut Simulation, club: ClubId, exit: Exit) {
     }
     let w = &mut sim.world;
     turn_page(w, club, person);
+    if let Some(m) = w.managers.iter_mut().find(|m| m.person == person) {
+        m.leave_club();
+    }
     let seat = &mut w.seats[club.index()];
     seat.notice = None;
     (seat.credit, seat.matches, seat.form) = (0, 0, seat.form / 3);
@@ -472,6 +475,85 @@ mod tests {
     fn coach(sim: &Simulation) -> Option<PersonId> {
         let w = sim.world();
         w.head_coach(CLUB, w.meta.today).map(|(p, _)| p)
+    }
+
+    #[test]
+    fn a_human_decides_of_his_team_and_its_training_until_he_leaves() {
+        let mut sim = season();
+        let me = sim.take_charge(CLUB, ("Alex", "Martin"), None).unwrap();
+        sim.advance_day();
+        let up = crate::line_up(sim.world(), CLUB).unwrap();
+        let mut plan = ofm_world::Plan {
+            formation: up.sheet.formation,
+            ..Default::default()
+        };
+        plan.players[..up.sheet.players().len()].copy_from_slice(
+            &up.sheet
+                .players()
+                .iter()
+                .map(|p| Some(*p))
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(
+            sim.submit(me, Intent::Line(Some(plan))),
+            Ok(crate::Reaction::Noted)
+        );
+        let refused = |sim: &mut Simulation, change: &dyn Fn(&mut ofm_world::Plan)| {
+            let mut other = plan;
+            change(&mut other);
+            sim.submit(me, Intent::Line(Some(other))).unwrap_err()
+        };
+        assert_eq!(refused(&mut sim, &|p| p.formation = 99), Refusal::BadPlan);
+        assert_eq!(
+            refused(&mut sim, &|p| p.players[1] = p.players[2]),
+            Refusal::BadPlan
+        );
+        let w = sim.world();
+        let theirs = crate::line_up(w, ClubId(4)).unwrap().sheet.players[2];
+        let (coach, _) = w.head_coach(CLUB, w.meta.today).unwrap();
+        for stranger in [theirs, coach] {
+            let refusal = refused(&mut sim, &|p| p.players[2] = Some(stranger));
+            assert_eq!(refusal, Refusal::NotHisPlayer);
+        }
+        assert_eq!(sim.world().managers[me].plan, Some(plan));
+
+        let focus = |player, family| Intent::Focus { player, family };
+        let [keeper, back] = [0, 1].map(|i| up.sheet.players[i]);
+        let physical = Some(ofm_rules::Family::Physical);
+        assert_eq!(
+            sim.submit(me, focus(back, physical)),
+            Ok(crate::Reaction::Noted)
+        );
+        assert_eq!(
+            sim.submit(me, focus(back, physical)),
+            Ok(crate::Reaction::Noted)
+        );
+        assert_eq!(sim.world().managers[me].focus.len(), 1);
+        assert_eq!(
+            sim.submit(me, focus(keeper, physical)),
+            Err(Refusal::Keeper)
+        );
+        assert_eq!(
+            sim.submit(me, focus(theirs, physical)),
+            Err(Refusal::NotHisPlayer)
+        );
+        let weeks = [*sim
+            .world()
+            .rules
+            .development
+            .training
+            .week(ofm_rules::WeekKind::Double); 5];
+        assert_eq!(
+            sim.submit(me, Intent::Train(Some(weeks))),
+            Ok(crate::Reaction::Noted)
+        );
+        assert_eq!(sim.world().managers[me].regimes.len(), 1);
+        assert_eq!(sim.world().validate(), Ok(()));
+        assert!(from_bytes(&to_bytes(sim.world())).unwrap() == *sim.world());
+
+        sim.submit(me, Intent::Resign).unwrap();
+        let m = &sim.world().managers[me];
+        assert!(m.plan.is_none() && m.regimes.is_empty() && m.focus.is_empty());
     }
 
     #[test]

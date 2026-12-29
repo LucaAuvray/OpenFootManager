@@ -1,17 +1,18 @@
 //! What a human may do: he sends an intent, the simulation checks it, carries it out and tells what
 //! came of it. Nothing else changes the world on his behalf.
 
-use std::fmt;
+use std::{fmt, mem};
 
 use ofm_core::{Date, Rng};
+use ofm_rules::{Family, Position, Weeks};
 use ofm_world::generate::add_staff;
-use ofm_world::{Cause, ClubId, Exit, Job, Manager, PersonId, Pledge, World};
+use ofm_world::{Cause, ClubId, Exit, Focus, Job, Manager, PersonId, Plan, Pledge, World};
 
 use super::board::{self, Demand, No};
 use super::press::{self, Echo};
 use super::talks::{self, Heard, Meeting, Say, Tell};
 use super::{Group, coaches};
-use crate::Simulation;
+use crate::{Simulation, training};
 
 /// Age, and skill at most, of a human who starts.
 const AGE: i32 = 40;
@@ -19,6 +20,10 @@ const SKILL: (u16, u16) = (7, 14);
 /// Points of reputation in a level of skill.
 const FAME_PER_LEVEL: u16 = 480;
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "sent one at a time, never stored"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
     Talk {
@@ -35,6 +40,15 @@ pub enum Intent {
     },
     Ask(Demand),
     Resign,
+    /// The team he wants; none to leave it to his assistant.
+    Line(Option<Plan>),
+    /// How his team trains, from next Monday on; none to leave it to his staff.
+    Train(Option<Weeks>),
+    /// What a player works on alone; none for nothing in particular.
+    Focus {
+        player: PersonId,
+        family: Option<Family>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +64,8 @@ pub enum Reaction {
     /// Money added to a budget.
     Granted(i64),
     Resigned,
+    /// It is as he wishes.
+    Noted,
 }
 
 /// Why nothing was done.
@@ -68,6 +84,10 @@ pub enum Refusal {
     NoQuestion,
     NoReply,
     Board(No),
+    /// A formation, a role or an order that does not exist, or a player named twice.
+    BadPlan,
+    /// Goalkeepers train apart already.
+    Keeper,
 }
 
 impl fmt::Display for Refusal {
@@ -82,6 +102,8 @@ impl fmt::Display for Refusal {
             Refusal::NotAside => write!(f, "ce joueur n'est pas à l'écart"),
             Refusal::NoQuestion => write!(f, "aucune question en attente sous ce numéro"),
             Refusal::NoReply => write!(f, "aucune réponse sous ce numéro"),
+            Refusal::BadPlan => write!(f, "cette équipe n'est pas possible"),
+            Refusal::Keeper => write!(f, "les gardiens s'entraînent déjà à part"),
             Refusal::Board(No::Broke) => {
                 write!(f, "la direction refuse : le club n'en a pas les moyens")
             }
@@ -166,11 +188,7 @@ impl Simulation {
         if let Some(all) = &mut self.coaches {
             all[nation.index()].push(person); // the last id
         }
-        w.managers.push(Manager {
-            person,
-            press: None,
-            asked: [0; 16],
-        });
+        w.managers.push(Manager::new(person));
         w.managers.len() - 1
     }
 
@@ -246,6 +264,47 @@ impl Simulation {
             Intent::Resign => {
                 coaches::leave(self, club, Exit::Resigned);
                 Ok(Reaction::Resigned)
+            }
+            Intent::Line(plan) => {
+                if let Some(plan) = &plan {
+                    let his = |p: &PersonId| {
+                        w.persons[p.index()].is_player() && w.club_on(*p, today) == Some(club)
+                    };
+                    let known = |p: &PersonId| p.index() < w.persons.len();
+                    let named = || plan.players.iter().flatten();
+                    if !plan.is_sound(&w.rules) || !named().all(known) {
+                        return Err(Refusal::BadPlan);
+                    }
+                    if !named().all(his) {
+                        return Err(Refusal::NotHisPlayer);
+                    }
+                }
+                self.world.managers[manager].plan = plan;
+                Ok(Reaction::Noted)
+            }
+            Intent::Train(weeks) => {
+                training::decide(&mut self.world, manager, weeks);
+                Ok(Reaction::Noted)
+            }
+            Intent::Focus { player, family } => {
+                let p = w.persons.get(player.index());
+                let p = p.filter(|p| p.is_player() && w.club_on(player, today) == Some(club));
+                let p = p.ok_or(Refusal::NotHisPlayer)?;
+                if p.best_position() == Position::Goalkeeper || family == Some(Family::Goalkeeping)
+                {
+                    return Err(Refusal::Keeper);
+                }
+                let w = &mut self.world;
+                let mut all = mem::take(&mut w.managers[manager].focus);
+                // those who left the club since are forgotten
+                all.retain(|f| f.person != player && w.club_on(f.person, today) == Some(club));
+                all.extend(family.map(|family| Focus {
+                    person: player,
+                    family,
+                    since: today,
+                }));
+                w.managers[manager].focus = all;
+                Ok(Reaction::Noted)
             }
         }
     }

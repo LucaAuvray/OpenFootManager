@@ -2,8 +2,8 @@
 //! his staff is worth.
 
 use ofm_core::Date;
-use ofm_rules::{Family, WeekKind};
-use ofm_world::{ClubId, Job, TeamId, World};
+use ofm_rules::{Family, WeekKind, WeekPlan, Weeks};
+use ofm_world::{ClubId, Job, Regime, TeamId, World};
 
 /// Weeks looked at when players are reviewed.
 const WEEKS: usize = 4;
@@ -55,16 +55,48 @@ pub fn week_of(w: &World, team: TeamId, day: Date) -> (WeekKind, u8) {
     (kind, matches)
 }
 
+/// What a team does in the week of `day`: as the human who coaches it decided before that week, or as
+/// its staff does.
+pub fn week_plan(w: &World, team: TeamId, day: Date) -> (WeekKind, WeekPlan) {
+    let (kind, _) = week_of(w, team, day);
+    let usual = *w.rules.development.training.week(kind);
+    let own = || {
+        let place = WeekKind::PLANNED.iter().position(|k| *k == kind)?;
+        let manager = w.manager_of(w.teams[team.index()].club)?;
+        let regimes = &w.managers[manager].regimes;
+        let regime = regimes.iter().rfind(|r| r.from <= day)?;
+        Some(regime.weeks?[place])
+    };
+    (kind, own().unwrap_or(usual))
+}
+
+/// The next Monday, when what is decided today starts.
+pub fn next_week(day: Date) -> Date {
+    monday(day).add_days(7)
+}
+
+/// A human changes the weeks of his team from the next one on.
+pub(crate) fn decide(w: &mut World, manager: usize, weeks: Option<Weeks>) {
+    let today = w.meta.today;
+    let from = next_week(today);
+    let regimes = &mut w.managers[manager].regimes;
+    regimes.retain(|r| r.from < from);
+    regimes.push(Regime { from, weeks });
+    // the one in force when the work that still counts began, and those since
+    let counts = monday(today).add_days(-7 * (WEEKS as i32 - 1));
+    let old = regimes.partition_point(|r| r.from <= counts);
+    regimes.drain(..old.saturating_sub(1));
+}
+
 /// What the last weeks of a team brought to each family of attributes, in thousandths of an
 /// ordinary week, up to the one of `day`.
 pub(crate) fn gains(w: &World, team: TeamId, day: Date) -> [i64; Family::COUNT] {
     let rules = &w.rules.development.training;
     let mut sums = [0; Family::COUNT];
     for back in 0..WEEKS as i32 {
-        let (kind, _) = week_of(w, team, day.add_days(-7 * back));
-        let plan = rules.week(kind);
+        let (_, plan) = week_plan(w, team, day.add_days(-7 * back));
         for (sum, family) in sums.iter_mut().zip(Family::ALL) {
-            *sum += rules.gain(plan, family);
+            *sum += rules.gain(&plan, family);
         }
     }
     sums.map(|sum| sum / WEEKS as i64)
@@ -107,6 +139,51 @@ mod tests {
 
     fn d(y: i32, m: u8, day: u8) -> Date {
         Date::from_ymd(y, m, day).unwrap()
+    }
+
+    #[test]
+    fn a_human_changes_the_weeks_to_come_and_not_those_gone_by() {
+        // a match every Saturday; the review falls on a Monday
+        let mondays = d(2026, 9, 7);
+        let days: Vec<Date> = (0..12).map(|i| mondays.add_days(5 + 7 * i)).collect();
+        let (mut w, team) = playing(&days);
+        let club = w.teams[team.index()].club;
+        w.meta.today = mondays.add_days(30); // a Wednesday
+        let (coach, _) = w.head_coach(club, w.meta.today).unwrap();
+        w.managers.push(ofm_world::Manager::new(coach));
+        let now = w.meta.today;
+        let usual = gains(&w, team, now);
+        let hard = WeekPlan {
+            programmes: [ofm_rules::Programme::Physical; 3],
+            intensity: ofm_rules::Intensity::Hard,
+        };
+        decide(&mut w, 0, Some([hard; 5]));
+        // this week and the past ones are what they were
+        assert_eq!(gains(&w, team, now), usual);
+        assert_eq!(next_week(now), mondays.add_days(35));
+        let physical = |day| gains(&w, team, day)[Family::Physical as usize];
+        let steps: Vec<i64> = (0..6).map(|i| physical(now.add_days(7 * i))).collect();
+        assert!(steps[..5].is_sorted_by(|a, b| a < b) && steps[4] == steps[5]);
+        assert_eq!(
+            week_plan(&w, team, next_week(now)),
+            (WeekKind::Single, hard)
+        );
+        // changed again the same week: the last word counts; left to the staff, all is as usual
+        decide(&mut w, 0, None);
+        assert_eq!(w.managers[0].regimes.len(), 1);
+        assert_eq!(gains(&w, team, now.add_days(28)), usual);
+        // old regimes are forgotten once their work no longer counts
+        for i in 0..8 {
+            w.meta.today = now.add_days(7 * i);
+            decide(&mut w, 0, (i % 2 == 0).then_some([hard; 5]));
+        }
+        assert_eq!(w.managers[0].regimes.len(), WEEKS + 1);
+        // holidays are holidays
+        assert_eq!(week_plan(&w, team, d(2027, 6, 15)).0, WeekKind::Holiday);
+        assert_eq!(
+            week_plan(&w, team, d(2027, 6, 15)).1.programmes,
+            [ofm_rules::Programme::Rest; 3]
+        );
     }
 
     /// A world whose first team plays on these days only.

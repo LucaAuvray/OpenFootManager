@@ -4,7 +4,7 @@ use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{InjuryCause, LoadRules, RuleSet};
 use ofm_world::{ClubId, FixtureId, Job, Person, PersonId, TeamId, World};
 
-use crate::training::{staff, week_of};
+use crate::training::{staff, week_of, week_plan};
 use crate::{Simulation, in_parallel};
 
 /// Bounds of a risk, in per cent of the usual one.
@@ -171,8 +171,8 @@ fn hurt_in_training(
     let key = u64::from(team.0) << 20 | (today.days() as u64 & 0xF_FFFF);
     let mut rng = Rng::substream(w.meta.seed, Stream::Training, key);
     let mut draw = (rng.next_u64() % 1_000_000_000_000) as i64;
-    let (kind, matches) = week_of(w, team, today);
-    let plan = rules.week(kind);
+    let (_, matches) = week_of(w, team, today);
+    let plan = &week_plan(w, team, today).1;
     let days = (7 - i64::from(matches)).max(TRAINING_DAYS);
     let intensity = i64::from(rules.intensity(plan.intensity).risk);
     // odds that a player is hurt, for each per cent of risk, in units of 1 / 10^12: `training` is

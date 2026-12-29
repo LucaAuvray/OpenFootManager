@@ -44,7 +44,8 @@ pub use market::{transfer_window, value as player_value};
 pub use matchday::{Replay, replay};
 pub use medical::{Character, character, expected_return, injury_risk, load_at};
 pub use plan::{check_feasibility, national_continental_weeks};
-pub use selection::{energy_at, team_strength};
+pub use selection::{LineUp, Missing, energy_at, line_up, next_fixture, team_strength};
+pub use training::{next_week, week_plan};
 
 /// Why a game could not be created.
 #[derive(Debug)]

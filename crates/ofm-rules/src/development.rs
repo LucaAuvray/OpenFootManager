@@ -9,7 +9,7 @@ use crate::rules::{RulesError, ensure};
 use crate::{Attr, Position};
 
 /// A group of attributes that grow and decline together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Family {
     Technical,
     Mental,
@@ -175,6 +175,29 @@ pub enum WeekKind {
     Crowded,
 }
 
+impl WeekKind {
+    /// Weeks a coach plans: all but the holidays.
+    pub const PLANNED: [WeekKind; 5] = [
+        WeekKind::Preparation,
+        WeekKind::Free,
+        WeekKind::Single,
+        WeekKind::Double,
+        WeekKind::Crowded,
+    ];
+}
+
+/// A coach's own week for each of `WeekKind::PLANNED`.
+pub type Weeks = [WeekPlan; WeekKind::PLANNED.len()];
+
+/// Work of a player on his own, in thousandths of what the week brings: to the family he works on,
+/// and to the others.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FocusRules {
+    pub gain: u16,
+    pub others: u16,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgrammeTable {
@@ -211,6 +234,7 @@ pub struct TrainingRules {
     pub programmes: ProgrammeTable,
     pub intensities: IntensityTable,
     pub weeks: WeekTable,
+    pub focus: FocusRules,
 }
 
 impl TrainingRules {
@@ -400,6 +424,7 @@ impl Development {
             let rules = t.intensity(i);
             at_most("training.intensities", rules.gain.max(rules.risk), 5_000)?;
         }
+        at_most("training.focus", t.focus.gain.max(t.focus.others), 5_000)?;
         at_most("load.kept", self.load.kept, 999)?;
         curve("load.energy", &self.load.energy, 1_000)?;
         curve("load.risk", &self.load.risk, 5_000)?;

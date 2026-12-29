@@ -2,7 +2,7 @@
 
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{Attr, Family, Position, WeekKind};
-use ofm_world::{Change, ClubId, Job, Person, PersonId, TeamId, TeamKind, World};
+use ofm_world::{Change, ClubId, Focus, Job, Person, PersonId, TeamId, TeamKind, World};
 
 use crate::medical::{Character, character, load_at};
 use crate::training::{OLD_DAYS, gains, staff, week_of};
@@ -38,6 +38,8 @@ pub(crate) struct Setting {
     training: [i64; Family::COUNT],
     /// Effect of the staff on each family, in thousandths.
     staff: [i64; Family::COUNT],
+    /// What a human has some of his players work on.
+    focus: Vec<Focus>,
     /// Mean ability of the squad, in tenths.
     level: i64,
     /// Matches played this season.
@@ -66,6 +68,7 @@ impl Setting {
             // boys train at the rhythm of their club
             training: gains(w, senior, on),
             staff: Family::ALL.map(by_family),
+            focus: (w.manager_of(t.club)).map_or_else(Vec::new, |m| w.managers[m].focus.clone()),
             level: squad.iter().sum::<i64>() / squad.len().max(1) as i64,
             matches: season_so_far(w, team, on).0,
             academy,
@@ -201,6 +204,19 @@ pub(crate) fn evolve(w: &World, person: PersonId, on: Date, setting: Option<&Set
             }
             found.load = (factors.load).at(load_at(p, on, &rules.load).into());
             (found.training, found.staff) = (s.training, s.staff);
+            if let Some(f) = s.focus.iter().find(|f| f.person == person) {
+                let focus = &rules.training.focus;
+                // only the days since the last review count
+                let days = i64::from((on.days() - f.since.days()).clamp(0, REVIEW_DAYS));
+                for (gain, family) in found.training.iter_mut().zip(Family::ALL) {
+                    let own = i64::from(if family == f.family {
+                        focus.gain
+                    } else {
+                        focus.others
+                    });
+                    *gain = *gain * (1_000 + (own - 1_000) * days / i64::from(REVIEW_DAYS)) / 1_000;
+                }
+            }
         }
         None => found.free = factors.unattached.into(),
     }
@@ -428,10 +444,41 @@ mod tests {
         Setting {
             training: [1_000; Family::COUNT],
             staff: [1_000; Family::COUNT],
+            focus: Vec::new(),
             level: 100,
             matches: 0,
             academy: false,
         }
+    }
+
+    #[test]
+    fn work_on_his_own_moves_a_players_gains_from_a_family_to_the_others() {
+        let mut w = demo();
+        let club = ClubId(0);
+        let today = w.meta.today;
+        let him = (w.squad_at(w.senior_team(club), today))
+            .find(|p| {
+                let p = &w.persons[p.index()];
+                p.is_player() && p.best_position() != Position::Goalkeeper
+            })
+            .unwrap();
+        let before = progress(&w, him).training;
+        let (coach, _) = w.head_coach(club, today).unwrap();
+        w.managers.push(ofm_world::Manager::new(coach));
+        let mut since = |days: i32| {
+            w.managers[0].focus = vec![Focus {
+                person: him,
+                family: Family::Physical,
+                since: today.add_days(-days),
+            }];
+            progress(&w, him).training
+        };
+        assert_eq!(since(0), before);
+        let (half, full) = (since(14), since(60));
+        let physical = Family::Physical as usize;
+        assert!(before[physical] < half[physical] && half[physical] < full[physical]);
+        assert!(before[0] > half[0] && half[0] > full[0]);
+        assert_eq!(full[physical], before[physical] * 1_180 / 1_000);
     }
 
     #[test]

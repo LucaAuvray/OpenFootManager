@@ -339,6 +339,12 @@ impl World {
             .find(|c| self.contracts[c.index()].kind == ContractKind::Loan)
     }
 
+    /// The club he plays for on a day, on loan or not.
+    pub fn club_on(&self, person: PersonId, on: Date) -> Option<ClubId> {
+        let c = (self.loan_of(person, on)).or_else(|| self.owner_contract(person, on))?;
+        Some(self.club_of(c))
+    }
+
     /// The contract he has signed for later.
     pub fn next_contract(&self, person: PersonId, on: Date) -> Option<ContractId> {
         self.contracts_of_person(person)
