@@ -44,6 +44,8 @@ pub struct Seat {
 pub struct Game {
     pub sim: Simulation,
     pub seats: Vec<Seat>,
+    /// Since when someone is done, and waits for the others.
+    waited: Instant,
     plugins: Plugins,
     /// Changed since it was written.
     pub dirty: bool,
@@ -61,6 +63,7 @@ impl Game {
         Game {
             sim,
             seats: Vec::new(),
+            waited: Instant::now(),
             plugins,
             dirty: false,
         }
@@ -182,11 +185,13 @@ impl Game {
     }
 
     /// Those the others have waited for longer than `patience` are away from now on; returns them.
+    /// shortcut: a host stopped every day starts counting again each time, keep the hours in the file of the places then
     pub fn excuse_late(&mut self, patience: Duration) -> Vec<usize> {
         if !self.seats.iter().any(|s| s.going) {
             return Vec::new();
         }
-        let late = |s: &Seat| !s.going && !s.away && s.since.elapsed() >= patience;
+        let waited = self.waited.elapsed();
+        let late = |s: &Seat| !s.going && !s.away && s.since.elapsed().min(waited) >= patience;
         let late = (0..self.seats.len()).filter(|&i| late(&self.seats[i]));
         let late: Vec<usize> = late.collect();
         late.iter().for_each(|&i| self.excuse(i));
@@ -211,6 +216,9 @@ impl Game {
                     return Vec::new();
                 }
                 let said = self.kick_off(seat);
+                if !self.seats.iter().any(|s| s.going) {
+                    self.waited = Instant::now();
+                }
                 self.seats[seat].going = said.is_none();
                 self.dirty = true;
                 said.unwrap_or_default()
@@ -604,9 +612,14 @@ mod tests {
         sit(&mut game, "Bob Vent", ClubId(8));
         let now = Duration::ZERO;
         assert!(game.excuse_late(now).is_empty(), "nobody waits yet");
+        // he has not come for long, but nobody waited for him until now
+        let while_ago = Duration::from_millis(200);
+        std::thread::sleep(while_ago);
         game.obey(0, Ask::Continue);
+        assert!(game.excuse_late(while_ago).is_empty());
+        std::thread::sleep(while_ago);
         assert!(game.excuse_late(Duration::from_secs(60)).is_empty());
-        assert_eq!(game.excuse_late(now), [1]);
+        assert_eq!(game.excuse_late(while_ago), [1]);
         assert!(game.ready());
         assert_eq!(game.head(0).others[0].state, State::Away);
         let start = game.sim.world().meta.today;
@@ -661,6 +674,50 @@ mod tests {
         };
         assert!(!game.obey(0, decide(2999))[0].good);
         assert!(game.obey(0, decide(3000)).is_empty());
+    }
+
+    /// Whatever bytes a guest sends, what they stand for is carried out or refused.
+    #[test]
+    fn nothing_that_can_be_asked_for_breaks_the_game() {
+        let mut game = game(&[]);
+        sit(&mut game, "Ada Lune", ClubId(0));
+        let mut rng = ofm_core::Rng::from_seed(8);
+        let mut kinds = [0; 5];
+        let mut accepted = 0;
+        for i in 0..20_000 {
+            let bytes: Vec<u8> = (0..80)
+                .map(|_| match rng.below(10) {
+                    0..5 => rng.below(2) as u8,
+                    5..9 => rng.below(30) as u8,
+                    _ => rng.below(256) as u8,
+                })
+                .collect();
+            let Ok((ask, _)) = postcard::take_from_bytes::<Ask>(&bytes) else {
+                continue;
+            };
+            let kind = match &ask {
+                Ask::Look(_) => 0,
+                Ask::Send(intent) if **intent == Intent::Resign => continue,
+                Ask::Send(_) => 1,
+                Ask::Take(..) => 2,
+                Ask::Continue => 3,
+                Ask::Halt => 4,
+            };
+            kinds[kind] += 1;
+            let said = game.obey(0, ask);
+            accepted += u32::from(kind == 1 && said.iter().all(|s| s.good));
+            game.head(0);
+            if kind == 0 {
+                game.look(0);
+            }
+            if i % 100 == 0 {
+                game.seats[0].going = true;
+                game.day();
+            }
+        }
+        assert!(kinds.iter().all(|k| *k > 100), "{kinds:?}");
+        assert!(accepted > 100, "{accepted} {kinds:?}");
+        assert_eq!(game.sim.world().validate(), Ok(()));
     }
 
     #[test]

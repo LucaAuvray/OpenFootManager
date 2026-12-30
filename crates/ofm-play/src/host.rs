@@ -7,7 +7,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::wire::{GREETING, Hello, Key, Message, PROTOCOL, Reader, SMALL, Welcome, Writer, admit};
+use crate::wire::{
+    GREETING, Hello, Key, Message, PROTOCOL, Reader, SMALL, Welcome, Writer, admit, knock,
+};
 use crate::{Answer, Ask};
 
 /// Connections at once.
@@ -232,6 +234,13 @@ fn serve(stream: TcpStream, key: Key, tell: &Tell) -> io::Result<()> {
     tell(Event::Gone(line.id));
     let _ = sender.join(); // a panic has already been reported
     Ok(())
+}
+
+/// Whether the game of this key is already open to others on this machine.
+pub(crate) fn hosted(port: u16, key: Key) -> bool {
+    let here = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let stream = TcpStream::connect_timeout(&here, GREETING);
+    stream.is_ok_and(|stream| knock(stream, key).is_ok())
 }
 
 /// The address of this machine on its network, for the invitations.

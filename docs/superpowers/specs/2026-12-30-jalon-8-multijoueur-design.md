@@ -54,3 +54,17 @@
 
 Temps réel, discussion entre joueurs, annuaire de parties, relais Internet (il faut une adresse joignable : réseau local, VPN ou port ouvert),
 avertissement par courriel quand c'est son tour.
+
+## Écarts et résultats
+
+- **Critère tenu** : `milestone8.rs` fait jouer Ada (hôte) et Bob (invité) du 1ᵉʳ juillet au 16 août suivant par de vraies connexions, hôte
+  arrêté puis relancé en janvier. 80 et 86 tours, 22 et 26 matchs, conférences de presse ; Ada change deux fois de club en route. 7,5 s en release,
+  11 à 15 s en debug ; même déroulé sur sept passages.
+- **Deux fenêtres** (`ofm-app/tests/shared.rs`) partagent une partie au clic, de l'invitation à la fin du partage.
+- **Solo inchangé** : les tests du jalon 6 passent sans être assouplis.
+- **Demandes au hasard** : 400 000 suites d'octets lues comme des demandes d'invité, sans erreur ni monde incohérent (20 000 dans la suite).
+- **Budget** de la journée la plus chargée : 0,93 à 0,95 s sur `main` comme sur `jalon-8`, mesurés en alternance sur la même machine.
+- **Ajouté** : `ofm heberger` se choisit un port avec `--port` ; dans la fenêtre, un port déjà pris au premier partage est remplacé par un
+  autre, puis gardé.
+- **Limites connues** : IPv4 seulement ; le délai d'absence repart de zéro quand l'hôte redémarre ; hôte et invités doivent avoir la même
+  version ; un hôte malveillant peut envoyer à ses invités des écrans mal formés, qui fermeraient leur fenêtre.

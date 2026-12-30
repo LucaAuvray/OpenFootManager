@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 7 terminé** (contenus communautaires, atelier, greffons, import). Prochain : jalon 8 (SPEC §22).
+**État : jalon 8 terminé** (multijoueur asynchrone), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
 
 ## Documents de référence (source de vérité)
 
@@ -46,13 +46,13 @@ Si le code s'écarte de la spec par choix, mettre la spec à jour dans le même 
 
 - Rust stable, workspace cargo. Les crates de simulation n'ont **aucune** dépendance graphique,
   réseau ou plateforme.
-- Décisions volontairement ouvertes, à trancher au jalon qui en a besoin (pas avant) : rendu 3D
-  optionnel, réseau multijoueur (jalon 8). Tranché : sauvegarde postcard + zstd + CRC-32 (`docs/SAVE-FORMAT.md`) ; interface en
+- Décision volontairement ouverte, à trancher au jalon qui en a besoin (pas avant) : rendu 3D
+  optionnel. Tranché : réseau en TCP et fils de la bibliothèque standard, chiffré par `snow`, connu du seul `ofm-play` ; sauvegarde postcard + zstd + CRC-32 (`docs/SAVE-FORMAT.md`) ; interface en
   egui, connue du seul `ofm-app` ; règles en TOML, surchargées clé par clé ; greffons en Rhai, en lecture seule, connus du seul `ofm-content`.
 
 ## Architecture visée
 
-Les neuf crates ci-dessous existent. Corriger ce bloc quand le code change :
+Les dix crates ci-dessous existent. Corriger ce bloc quand le code change :
 
 ```
 crates/
@@ -61,11 +61,11 @@ crates/
                `matches.rs` : feuilles des matchs récents, saison des joueurs, suspensions ;
                `economy.rs` : comptes des clubs, clauses, échéances, sanctions, discussions, budgets ;
                `life.rs` : sièges d'entraîneur, événements, promesses, départs, humains (équipe voulue, semaines,
-               offres reçues, décisions en match) ;
+               offres reçues, décisions en match, feuille du match commencé) ;
                `columns.rs` : tables sauvegardées par colonnes ; `content.rs` : ce qu'un contenu apporte à un nouveau monde
   ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, joueur, effectif,
                transferts, finances, palmares, coefficients, qualification, info ; `life.rs` : diriger, vestiaire,
-               direction, parler, reunion, ecarter, reintegrer, presse, demander, demissionner ; `content.rs` : contenu, greffon
+               direction, parler, reunion, ecarter, reintegrer, presse, demander, demissionner ; `content.rs` : contenu, greffon ; `host.rs` : heberger
   ofm-rules/   règles en TOML (calendriers, formats, classement, match, tactiques, confédération),
                algorithmes purs (places continentales, phase de ligue, tableau final, coefficients) ;
                `economy.rs` : règles du marché, des finances, des effectifs et du contrôle ;
@@ -94,8 +94,11 @@ crates/
                `table.rs` (CSV), `pack.rs` (lecture et vérification), `assemble.rs` (règles fondues et contenu d'une partie),
                `adapter.rs` (import), `plugins.rs`, `api.rs` et `blocks.rs` (greffons : bornes, fonctions, blocs rendus),
                `draft.rs` (contenu en cours d'édition, contenus d'un dossier)
-  ofm-app/     binaire `openfootmanager`, seul à connaître egui : `desk.rs` (fil de simulation, demandes et réponses),
-               `shell.rs` (barre, navigation), `draw.rs` (dessin des blocs), `pitch.rs` et `film.rs` (terrain, match),
+  ofm-play/    une partie en cours, à une ou plusieurs places, sans graphisme : `game.rs` (places, tours, jours), `desk.rs` (fil de
+               simulation, demandes et réponses), `places.rs` (fichiers `.places` et `.lien`), `wire.rs` (invitations, messages
+               chiffrés), `host.rs` (écoute, lignes), `guest.rs` (appel, reconnexion)
+  ofm-app/     binaire `openfootmanager`, seul à connaître egui : `shell.rs` (barre, navigation), `shared.rs` (invitation, managers),
+               `draw.rs` (dessin des blocs), `pitch.rs` et `film.rs` (terrain, match),
                `start.rs`, `workshop.rs` (atelier : éditeur de contenus), `theme.rs`
   ofm-match/   moteur de match headless (dépend de core et de rules seulement) : `Engine::play`
                prend un `MatchInput`, rend une trace ; `Report` en tire score, statistiques,
@@ -213,6 +216,7 @@ cargo run --release -p ofm-cli -- ecarter monde.ofm --joueur <nom>     # reinteg
 cargo run --release -p ofm-cli -- presse monde.ofm [--question <n> --reponse <n>]
 cargo run --release -p ofm-cli -- demander monde.ofm --objet transferts|salaires|temps
 cargo run --release -p ofm-cli -- demissionner monde.ofm
+cargo run --release -p ofm-cli -- heberger monde.ofm [--port <n>] [--delai <heures>]  # partie partagée, sans fenêtre
 cargo run --release -p ofm-cli -- palmares monde.ofm [--nation <nom>]
 cargo run --release -p ofm-cli -- coefficients monde.ofm [--clubs]
 cargo run --release -p ofm-cli -- qualification monde.ofm --club <nom> [--nation <nom>]

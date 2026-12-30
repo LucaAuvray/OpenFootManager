@@ -3,9 +3,9 @@
 **Jeu de gestion de football libre, rapide et moddable, écrit en Rust.**
 *Open-source football management game written in Rust. [English summary below](#english-summary).*
 
-> 🚧 **Jouable, pas encore fini.** Une saison complète se joue dans une fenêtre (jalons 0 à 7) : composer, entraîner, recruter,
-> mener ses matchs, parler à ses joueurs, à la presse et à la direction, et ajouter ses propres pays, clubs, joueurs et règles.
-> Manque le multijoueur. Aucune version publiée : il faut compiler, et une partie peut ne plus s'ouvrir après une mise à jour.
+> 🚧 **Jouable, pas encore fini.** Une saison complète se joue dans une fenêtre (jalons 0 à 8) : composer, entraîner, recruter,
+> mener ses matchs, parler à ses joueurs, à la presse et à la direction, ajouter ses propres pays, clubs, joueurs et règles, et
+> partager une partie entre plusieurs managers. Aucune version publiée : il faut compiler, et une partie peut ne plus s'ouvrir après une mise à jour.
 
 ```sh
 cargo run --release -p ofm-app
@@ -67,6 +67,18 @@ Mesurés en intégration continue : un objectif manqué fait échouer le build.
 | 7 | Éditeur, modding, import | un contenu communautaire se charge |
 | 8 | Multijoueur asynchrone | deux managers terminent une saison |
 
+## Jouer à plusieurs
+
+Plusieurs managers dirigent chacun un club dans le même monde, sans être devant l'écran en même temps. L'hôte clique « Inviter » et envoie
+l'invitation ; les autres la collent dans « Rejoindre une partie ». Les jours passent quand tout le monde a fini son tour, et l'adjoint
+remplace qui ne vient pas. Sur une machine allumée en permanence, sans fenêtre :
+
+```sh
+cargo run --release -p ofm-cli -- heberger partie.ofm
+```
+
+L'hôte doit être joignable : même réseau, VPN commun, ou port ouvert sur sa box. Tout ce qui circule est chiffré par la clé de l'invitation.
+
 ## Ajouter un pays, des clubs, des joueurs, une règle
 
 L'atelier, sur l'écran de départ, fait tout sans toucher à un fichier. Un contenu est un dossier de textes (TOML et CSV) qui
@@ -109,7 +121,8 @@ aucun code, nom, visuel, donnée ou valeur numérique d'un jeu existant n'est ut
 OpenFootManager is a free and open-source football (soccer) management game written in Rust. A full
 season can be played in a window: line-ups, training, transfers, matches led from the bench, dressing room, press and board.
 Community content (nations, clubs, players, house rules, read-only scripts) is made in the built-in workshop or as plain TOML and
-CSV files, and foreign databases can be imported through an adapter.
+CSV files, and foreign databases can be imported through an adapter. Several managers can share a world and play their turns over the
+network, each when it suits them.
 There is no release yet (build it with `cargo run --release -p ofm-app`), and the game and its specification are in French.
 
 Goals: a full match day simulated in under a second, a match in under 15 ms, explainable decisions

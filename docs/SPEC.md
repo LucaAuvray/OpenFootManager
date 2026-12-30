@@ -255,7 +255,7 @@ dont un gardien) engage aussitôt des joueurs sans contrat, sauf pendant le prem
 recompose son effectif. Prêts d'un an au plus, de plus de 21 ans : six donnés, six reçus,
 trois entre deux clubs. 5 % d'une indemnité vont aux clubs qui ont formé le joueur entre 12 et 23 ans.
 Les offres pour les joueurs d'un manager qui recrute attendent sa réponse quelques jours, puis expirent ; une clause
-libératoire se paie sans son avis (jalon 6).
+libératoire se paie sans son avis (jalon 6). Celle d'un autre humain aussi, qui apprend sa réponse le lendemain (jalon 8).
 *Reporté :* bonus conditionnels, échange de joueurs, indemnité de formation.
 
 ### 8.4 Éligibilité et permis
@@ -614,6 +614,27 @@ Format, colonnes, fonctions des greffons et adaptateur : `docs/CONTENT-FORMAT.md
 Deux modes : asynchrone (plusieurs managers sur une même partie, chacun joue son tour) et
 temps réel (marché commun, rencontres simultanées). Le serveur est **autoritaire** : il exécute
 le moteur, les clients n'envoient que des intentions.
+
+**Dans le jeu (jalon 8) : l'asynchrone.** L'hôte ouvre sa partie et donne une invitation (`adresse:port/clé`) ; `ofm heberger` fait
+de même sans fenêtre, sur une machine allumée en permanence. Chacun donne son nom et prend un club libre.
+
+- **Le tour.** « Continuer » veut dire « j'ai fini, réveillez-moi s'il m'arrive quelque chose ». Les jours passent quand tous l'ont dit et
+  s'arrêtent pour celui que quelque chose attend. Une partie solo est la même chose à une seule place. Quand plus personne n'a de club,
+  ils s'arrêtent chaque semaine.
+- **Les absents.** Quand les autres attendent quelqu'un depuis 24 h (`--delai`), son adjoint dirige et les jours passent sans lui. Il revient dès
+  qu'il demande quelque chose. L'hôte peut aussi ne plus l'attendre, ou libérer la place de qui a perdu sa clé.
+- **Le marché commun.** L'offre pour le joueur d'un autre humain lui est transmise ; sa réponse arrête les jours de l'acheteur. Un club dirigé
+  par un humain n'est pas à prendre.
+- **Les matchs.** Un match commencé garde ses deux équipes, quoi que fassent les autres pendant ce temps. Deux humains face à face ne sont
+  pas là au même moment : le match se joue sur leurs consignes, les adjoints font les changements, et chacun regarde le film ensuite.
+- **Ce qui circule.** L'hôte simule et envoie des écrans ; l'invité envoie des demandes, toutes vérifiées. Il n'a donc jamais le monde :
+  rien ne peut diverger, et les tactiques des autres restent chez l'hôte. Pendant son match, le film s'arrête à la prochaine pause : la suite n'est pas envoyée.
+- **La sécurité.** TCP, messages chiffrés et authentifiés par la clé de l'invitation (`Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s`) ; sans elle,
+  on n'obtient pas un octet. Une clé personnelle rend sa place à chacun. Demandes de 64 Kio et réponses de 16 Mio au plus, 64 connexions,
+  32 managers. Qui a l'invitation peut entrer : elle se donne à ceux qui jouent, et « Ne plus partager » l'annule.
+
+L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hôte et invités jouent avec la même version du jeu.
+*Reporté :* temps réel et banc à deux, discussion, annuaire de parties, relais par Internet, avertissement quand c'est son tour.
 
 ---
 

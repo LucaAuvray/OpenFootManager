@@ -485,8 +485,18 @@ mod tests {
             texts(&v)
         );
 
+        // the film stops at each moment left to him: what follows is not known before he has let it go
+        let mut shown = film(&v);
+        assert!(shown.more);
+        while shown.more {
+            let last = shown.frames.last().unwrap();
+            assert!(last.pause && last.clock > u32::from(shown.live.unwrap()));
+            let next = film(&at(&sim, last.clock as u16));
+            assert_eq!(next.frames[..shown.frames.len()], shown.frames[..]);
+            shown = next;
+        }
+
         // the end: nothing more to decide, and the report tells the same match
-        let shown = film(&v);
         let end = shown.frames.last().unwrap().clock as u16;
         assert!(at(&sim, end).intents().is_empty());
         sim.advance_day();

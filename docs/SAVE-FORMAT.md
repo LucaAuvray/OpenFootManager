@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **11**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **12**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -138,6 +138,16 @@ sur la cible. Si une étape échoue, le `.tmp` est supprimé et l'ancienne sauve
 
 Pour un même monde, les octets écrits sont identiques d'une exécution à l'autre et d'une plateforme
 à l'autre.
+
+## À côté d'une sauvegarde
+
+Deux fichiers TOML, écrits par `crates/ofm-play/src/places.rs`, portent des clés. Ils ne se donnent à personne ; un `.ofm`, lui, n'en
+contient aucune.
+
+- `<partie>.places`, chez l'hôte d'une partie partagée : clé et port de la partie, puis pour chaque manager son nom, sa clé, s'il a fini
+  son tour (`going`) et si son adjoint dirige (`away`). Sans ce fichier, la partie s'ouvre comme une partie solo, et les autres
+  reprennent leur club par leur nom avec une nouvelle invitation.
+- `<nom> en ligne.lien`, chez l'invité : adresse, clé de la partie, clé de sa place. L'adresse se change à la main si celle de l'hôte change.
 
 ## Versions
 

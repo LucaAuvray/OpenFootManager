@@ -223,7 +223,7 @@ impl Clerk {
                 None => self.rest(),
             }
         }
-        for said in self.leave() {
+        for said in self.leave().err().unwrap_or_default() {
             eprintln!("{}", said.text);
         }
     }
@@ -301,6 +301,18 @@ impl Clerk {
     }
 
     fn carry_out(&mut self, order: Order) {
+        let stays = matches!(
+            order,
+            Order::Ask(_)
+                | Order::Share(..)
+                | Order::Unshare
+                | Order::Excuse(_)
+                | Order::Free(_)
+                | Order::Save
+        );
+        if !stays && let Err(said) = self.leave() {
+            return self.reply(said); // it would be lost
+        }
         let said = match order {
             Order::New {
                 size,
@@ -320,7 +332,7 @@ impl Clerk {
                 Some(name) => return self.call(Link::new(invite, name), file),
                 None => vec![bad("Donnez votre nom")],
             },
-            Order::Leave => self.leave(),
+            Order::Leave => Vec::new(),
             order => match &mut self.table {
                 Table::None => Vec::new(),
                 Table::There(there) => {
@@ -343,16 +355,19 @@ impl Clerk {
                         Order::Save => here.save(),
                         _ => Vec::new(),
                     };
-                    if here.own {
-                        return self.show(vec![(0, said)], Some(0));
+                    if !here.own {
+                        self.show(Vec::new(), None);
                     }
-                    self.show(Vec::new(), None);
                     said
                 }
             },
         };
+        self.reply(said);
+    }
+
+    /// To whoever sits here.
+    fn reply(&mut self, said: Vec<Said>) {
         match &self.table {
-            // just opened
             Table::Here(here) if here.own => self.show(vec![(0, said)], Some(0)),
             _ => self.blank(said),
         }
@@ -368,11 +383,10 @@ impl Clerk {
         };
         match setup.new_game(&GenParams::preset(size), seed) {
             Ok(sim) => {
-                let mut said = self.leave();
                 let mut here = Here::new(sim, file, true);
                 here.sit("", None);
                 here.game.seats[0].here = true;
-                said.extend(here.save());
+                let said = here.save();
                 self.table = Table::Here(Box::new(here));
                 said
             }
@@ -391,7 +405,7 @@ impl Clerk {
             Ok(read) => read,
             Err(e) => return vec![bad(e)],
         };
-        let mut said = self.leave();
+        let mut said = Vec::new();
         let own = sharing.is_none();
         let first = world
             .managers
@@ -416,6 +430,12 @@ impl Clerk {
         if let Some(sharing) = sharing.or(last.map(|_| Sharing::default())) {
             let port = sharing.port.or(last).unwrap_or(PORT);
             said.extend(here.listen(key, port, sharing.patience, &self.mail));
+            let saved = last.zip(key).filter(|_| here.invite().is_none());
+            if saved.is_some_and(|(port, key)| host::hosted(port, key)) {
+                // one would write over the other
+                let text = "Cette partie est déjà ouverte sur cette machine : rejoignez-la avec son invitation";
+                return vec![bad(text)];
+            }
             // a window shows it otherwise
             let invite = here.invite().filter(|_| !own);
             said.extend(invite.map(|i| good(format!("Invitation : {i}"))));
@@ -424,18 +444,21 @@ impl Clerk {
         said
     }
 
-    /// Saves the game and closes it.
-    fn leave(&mut self) -> Vec<Said> {
-        match std::mem::replace(&mut self.table, Table::None) {
-            Table::Here(mut here) if here.game.dirty => {
-                here.save().into_iter().filter(|s| !s.good).collect()
+    /// Saves the game and closes it; it stays open when it cannot be saved.
+    fn leave(&mut self) -> Result<(), Vec<Said>> {
+        if let Table::Here(here) = &mut self.table
+            && here.game.dirty
+        {
+            let failed: Vec<Said> = here.save().into_iter().filter(|s| !s.good).collect();
+            if !failed.is_empty() {
+                return Err(failed);
             }
-            _ => Vec::new(),
         }
+        self.table = Table::None;
+        Ok(())
     }
 
     fn call(&mut self, link: Link, file: PathBuf) {
-        let mut said = self.leave();
         let mail = self.mail.clone();
         let tell = move |id, heard| {
             let _ = mail.send(Mail::Heard(id, heard)); // the desk is closed
@@ -449,12 +472,8 @@ impl Clerk {
                     joining: true,
                     asked: 1,
                 });
-                self.tell(said);
             }
-            Err(e) => {
-                said.push(bad(e.to_string()));
-                self.blank(said);
-            }
+            Err(e) => self.blank(vec![bad(e.to_string())]),
         }
     }
 
@@ -758,7 +777,9 @@ impl Here {
             address: host::address().unwrap_or("127.0.0.1".into()),
             door: door.ok().map(|door| (id, door)),
         });
-        said.extend(self.write_places());
+        if self.invite().is_some() {
+            said.extend(self.write_places());
+        }
         said
     }
 

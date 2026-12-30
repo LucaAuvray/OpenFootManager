@@ -219,6 +219,60 @@ fn a_host_without_a_window() {
     assert!(!ada.head.away);
 }
 
+/// Opened twice on the same machine, one would write over the other.
+#[test]
+fn a_game_already_hosted_here_does_not_open_twice() {
+    let folder = Folder::new("twice");
+    let (mut host, _guest) = two(&folder);
+    host.order(Order::Save);
+    let game = folder.file("a.ofm");
+    let mut again = Player::new();
+    for order in [
+        Order::Load(game.clone()),
+        Order::Host(game.clone(), Sharing::default()),
+    ] {
+        again.order(order);
+        assert!(
+            again.closed && again.told("déjà ouverte"),
+            "{:?}",
+            again.said
+        );
+    }
+    drop(host);
+    again.order(Order::Load(game));
+    assert!(
+        !again.closed && again.head.invite.is_some(),
+        "{:?}",
+        again.said
+    );
+}
+
+/// A game that cannot be written is not closed: it would be lost.
+#[test]
+fn nobody_leaves_a_game_that_is_not_saved() {
+    let folder = Folder::new("full");
+    let game = folder.file("a.ofm");
+    let mut host = Player::host(&game);
+    host.club(ClubId(3), "Ada Lune");
+    // nothing can be written there any more
+    std::fs::remove_file(&game).unwrap();
+    std::fs::create_dir_all(game.join("in the way")).unwrap();
+    let other = Order::Load(folder.file("b.ofm"));
+    for order in [Order::Leave, other] {
+        host.order(order);
+        assert!(
+            !host.closed && host.told("non enregistrée"),
+            "{:?}",
+            host.said
+        );
+    }
+    std::fs::remove_dir_all(&game).unwrap();
+    assert_eq!(host.head.club, "Racing Mialditir");
+    host.order(Order::Leave);
+    assert!(host.closed && host.said.is_empty(), "{:?}", host.said);
+    assert_eq!(load(&game).unwrap().managers.len(), 1);
+}
+
 /// Whatever is asked for, the host stays up and the game whole.
 #[test]
 fn nothing_asked_for_from_afar_breaks_the_game() {
