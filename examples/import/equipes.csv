@@ -1,0 +1,6 @@
+numero;nom;ville;niveau;places;cote;actif
+11;Rapid Tavel;Tavel;D1;18500;82;oui
+12;Tavel Ouest;Tavel;D1;9000;64;oui
+13;Mirane FC;Mirane;D1;;71;oui
+21;Coste-Blanche;Coste-Blanche;D2;4200;38;oui
+30;Vieux Club;Tavel;D1;1000;10;non

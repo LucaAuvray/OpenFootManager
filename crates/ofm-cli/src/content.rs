@@ -1,9 +1,9 @@
-//! Community contents: checked, packed in one file and unpacked.
+//! Community contents: checked, packed in one file, unpacked, and made from a foreign base.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use ofm_content::{Files, Pack, Problem, Setup, archive, assemble, read, write_dir};
+use ofm_content::{Files, Pack, Problem, Setup, archive, assemble, import, read, write_dir};
 
 use crate::file_and_options;
 
@@ -16,13 +16,19 @@ pub enum Order {
     Check(Vec<PathBuf>, PathBuf),
     Pack(PathBuf, PathBuf),
     Unpack(PathBuf, PathBuf),
+    Import {
+        adapter: PathBuf,
+        source: PathBuf,
+        to: PathBuf,
+        data: PathBuf,
+    },
 }
 
 /// The words after `contenu`.
 pub fn parse(rest: &[String]) -> Result<Order, String> {
     let (what, rest) = rest
         .split_first()
-        .ok_or("contenu : verifier, empaqueter ou deballer attendu")?;
+        .ok_or("contenu : verifier, empaqueter, deballer ou importer attendu")?;
     let two = |what: &str| match rest {
         [from, to] => Ok((from.into(), to.into())),
         _ => Err(format!("contenu {what} : deux chemins attendus")),
@@ -46,6 +52,24 @@ pub fn parse(rest: &[String]) -> Result<Order, String> {
         }
         "empaqueter" => two("empaqueter").map(|(from, to)| Order::Pack(from, to)),
         "deballer" => two("deballer").map(|(from, to)| Order::Unpack(from, to)),
+        "importer" => {
+            let (adapter, options) = file_and_options("contenu importer", rest)?;
+            let (mut source, mut to, mut data) = (None, None, PathBuf::from("data"));
+            for (option, value) in options {
+                match option {
+                    "--source" => source = Some(value.into()),
+                    "--vers" => to = Some(value.into()),
+                    "--donnees" => data = value.into(),
+                    _ => return Err(format!("contenu importer : option inconnue : {option}")),
+                }
+            }
+            Ok(Order::Import {
+                adapter,
+                source: source.ok_or("contenu importer : --source <dossier> attendu")?,
+                to: to.ok_or("contenu importer : --vers <dossier> attendu")?,
+                data,
+            })
+        }
         other => Err(format!("contenu : « {other} » inconnu")),
     }
 }
@@ -107,6 +131,25 @@ pub fn run(order: &Order) -> Result<(), Box<dyn Error>> {
             write_dir(to, &Files::new(), &files).map_err(|p| told(vec![p]))?;
             println!("{} : {} textes", to.display(), files.len());
         }
+        Order::Import {
+            adapter,
+            source,
+            to,
+            data,
+        } => {
+            let text = std::fs::read_to_string(adapter)
+                .map_err(|e| format!("{} : {e}", adapter.display()))?;
+            let made = import(&text, source, data).map_err(told)?;
+            write_dir(to, &Files::new(), &made.files).map_err(|p| told(vec![p]))?;
+            for p in made.refused.iter().take(SHOWN) {
+                println!("écarté : {p}");
+            }
+            let count = made.refused.len();
+            println!(
+                "{} : contenu prêt, {count} ligne(s) écartée(s)",
+                to.display()
+            );
+        }
     }
     Ok(())
 }
@@ -135,6 +178,15 @@ mod tests {
             ("verifier a", Order::Check(vec!["a".into()], "data".into())),
             ("empaqueter a b", Order::Pack("a".into(), "b".into())),
             ("deballer b a", Order::Unpack("b".into(), "a".into())),
+            (
+                "importer a --source s --vers v",
+                Order::Import {
+                    adapter: "a".into(),
+                    source: "s".into(),
+                    to: "v".into(),
+                    data: "data".into(),
+                },
+            ),
         ] {
             assert_eq!(parse(&args(line)), Ok(order));
         }
@@ -143,6 +195,7 @@ mod tests {
             "verifier",
             "verifier --donnees d",
             "empaqueter a",
+            "importer a --vers v",
             "jeter a",
         ] {
             assert!(parse(&args(line)).is_err(), "{line}");

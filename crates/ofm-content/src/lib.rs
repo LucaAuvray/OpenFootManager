@@ -1,6 +1,7 @@
 //! Community contents: texts in a folder or in one file, checked as a whole, then laid over the game. The engine knows
 //! nothing of them.
 
+mod adapter;
 mod assemble;
 mod files;
 mod pack;
@@ -8,6 +9,7 @@ mod table;
 
 use std::fmt;
 
+pub use adapter::{Import, import};
 pub use assemble::{Setup, assemble};
 pub use files::{Files, archive, read, read_archive, write_dir};
 pub use pack::{ClubLine, DivisionFile, FORMAT, Manifest, NationFile, Pack, PlayerLine};

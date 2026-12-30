@@ -94,9 +94,9 @@ pub struct Pack {
 }
 
 const MANIFEST: &str = "pack.toml";
-const CLUBS: &str = "clubs.csv";
-const PLAYERS: &str = "players.csv";
-const CLUB_COLUMNS: [&str; 10] = [
+pub(crate) const CLUBS: &str = "clubs.csv";
+pub(crate) const PLAYERS: &str = "players.csv";
+pub(crate) const CLUB_COLUMNS: [&str; 10] = [
     "nation",
     "division",
     "name",
@@ -285,17 +285,25 @@ fn read_clubs(text: &str, problems: &mut Vec<Problem>) -> Vec<ClubLine> {
     })
 }
 
-fn read_players(text: &str, problems: &mut Vec<Problem>) -> Vec<PlayerLine> {
+/// The columns of `players.csv`: who he is, then an attribute each.
+pub(crate) fn player_columns() -> Vec<String> {
     let attrs = Attr::ALL.map(|a| name_of(&a));
-    let known: Vec<&str> = (PLAYER_COLUMNS.into_iter())
-        .chain(attrs.iter().map(String::as_str))
-        .collect();
+    (PLAYER_COLUMNS.into_iter())
+        .map(str::to_owned)
+        .chain(attrs)
+        .collect()
+}
+
+fn read_players(text: &str, problems: &mut Vec<Problem>) -> Vec<PlayerLine> {
+    let columns = player_columns();
+    let attrs = &columns[PLAYER_COLUMNS.len()..];
+    let known: Vec<&str> = columns.iter().map(String::as_str).collect();
     let positions = Position::ALL.map(|p| name_of(&p)).join(", ");
     let needed = &PLAYER_COLUMNS[..6];
     table::read(PLAYERS, text, &known, needed, problems, |row| {
         let also = "des postes et leur maîtrise, comme « winger:15 striker:12 »";
         let mut own = [0; Attr::COUNT];
-        for (value, name) in own.iter_mut().zip(&attrs) {
+        for (value, name) in own.iter_mut().zip(attrs) {
             *value = row.number(name, 1..=20).unwrap_or(0);
         }
         for column in &PLAYER_COLUMNS[2..6] {

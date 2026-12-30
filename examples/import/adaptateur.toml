@@ -1,0 +1,44 @@
+# Lit une base inventée, faite par quelqu'un d'autre avec ses propres colonnes, et en fait un contenu :
+#   ofm contenu importer examples/import/adaptateur.toml --source examples/import --vers mon-contenu
+# Toutes les possibilités sont décrites dans docs/CONTENT-FORMAT.md.
+format = 1
+
+# Le contenu produit : les clés de pack.toml.
+[pack]
+id = "base-importee"
+name = "Base importée"
+version = "1.0"
+
+# Les pays, comme dans nations/*.toml : une base de clubs ne dit pas comment ils jouent.
+[[nations]]
+code = "TAV"
+name = "Tavérie"
+profile = "compact"
+calendar = "autumn-spring-break"
+divisions = [{ name = "Ligue A", clubs = 10 }, { name = "Ligue B", clubs = 10 }]
+
+[clubs]
+file = "equipes.csv"
+only = { column = "actif", values = ["oui"] }
+[clubs.columns]
+nation = { value = "TAV" }
+division = { column = "niveau", values = { "D1" = "1", "D2" = "2" } }
+name = { column = "nom" }
+city = { column = "ville" }
+capacity = { column = "places" }
+reputation = { column = "cote", from = [0, 100], to = [2000, 9500] }
+
+[players]
+file = "joueurs.csv"
+separator = "|"
+encoding = "latin1"
+[players.columns]
+nation = { value = "TAV" }
+# La base désigne les clubs par un numéro : on va chercher leur nom dans l'autre fichier.
+club = { column = "equipe", lookup = { file = "equipes.csv", column = "numero", give = "nom" } }
+first_name = { column = "identite", part = "first" }
+last_name = { column = "identite", part = "rest" }
+birth = { column = "naissance", date = "DD/MM/YYYY" }
+position = { column = "poste", values = { "G" = "goalkeeper", "D" = "centre_back", "M" = "central_mid", "A" = "striker" } }
+level = { column = "note", from = [0, 100], to = [4, 19] }
+foot = { column = "pied", values = { "D" = "right", "G" = "left" }, other = "" }

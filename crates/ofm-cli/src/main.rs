@@ -45,7 +45,8 @@ const USAGE: &str = "usage :
   ofm info <fichier>
   ofm contenu verifier <dossier ou .ofmpack>... [--donnees <dossier>]
   ofm contenu empaqueter <dossier> <fichier.ofmpack>
-  ofm contenu deballer <fichier.ofmpack> <dossier>";
+  ofm contenu deballer <fichier.ofmpack> <dossier>
+  ofm contenu importer <adaptateur.toml> --source <dossier> --vers <dossier> [--donnees <dossier>]";
 
 /// How far `simuler` goes.
 #[derive(Debug, PartialEq, Eq)]
