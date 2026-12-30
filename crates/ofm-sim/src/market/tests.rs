@@ -200,6 +200,56 @@ fn a_player_too_good_for_his_team_does_not_extend() {
 }
 
 #[test]
+fn a_player_who_costs_nothing_is_signed_for_what_he_gives_now() {
+    let mut w = world_on(d(2026, 7, 10));
+    let person = (0..w.persons.len())
+        .map(PersonId::from_index)
+        .find(|p| w.persons[p.index()].is_player() && w.contracts_of_person(*p).is_empty())
+        .unwrap();
+    let mut value = |birth: i32, potential: u8| {
+        let p = &mut w.persons[person.index()];
+        (p.birth, p.potential) = (d(birth, 1, 1), potential);
+        let need = Need {
+            position: p.best_position(),
+            urgency: 70,
+            range: (0, 200),
+        };
+        let judge = Judge::new(&w, Some(A));
+        let day = (Mode::Free, w.meta.today.add_days(1));
+        let marks = weigh(&w, &judge, &squad(&w, A), &need, person, day);
+        marks.expect("free to come").value
+    };
+    let ready = value(2001, 20);
+    // the same for a player formed and not yet old, whatever he may become
+    assert_eq!(
+        [value(2001, 12), value(2004, 20), value(1997, 12)],
+        [ready; 3]
+    );
+    assert!(value(2007, 20) < ready && value(1994, 12) < ready);
+}
+
+#[test]
+fn a_club_whose_contracts_all_end_keeps_room_for_newcomers() {
+    let mut w = world_on(d(2027, 5, 31));
+    let end = d(2027, 6, 30);
+    let squads: Vec<Squad> = (0..w.clubs.len())
+        .map(|c| squad(&w, ClubId::from_index(c)))
+        .collect();
+    for m in squads.iter().flat_map(|s| &s.members) {
+        w.contracts[m.contract.index()].end = end;
+    }
+    let most = w.rules.market.full_squad() - usize::from(w.rules.market.newcomers);
+    let mut sim = Simulation::new(w);
+    let nations = nations(&sim.world);
+    renew::renewals(&mut sim, &nations);
+    let kept = |s: &Squad| {
+        let signed = |m: &&Member| sim.world.contracts[m.contract.index()].end > end;
+        s.members.iter().filter(signed).count()
+    };
+    assert_eq!(squads.iter().map(kept).max(), Some(most));
+}
+
+#[test]
 fn a_release_clause_cannot_be_refused_nor_the_only_keepers_bought() {
     let mut w = world_on(d(2026, 7, 10));
     let keeper = squad(&w, A).at(Position::Goalkeeper)[0];
@@ -227,6 +277,40 @@ fn a_release_clause_cannot_be_refused_nor_the_only_keepers_bought() {
     assert!(asked.unwrap() > 1_000 && !free);
     w.add_clause(m.contract, ClauseKind::Release(1_000));
     assert_eq!(price(&w), (Some(1_000), true));
+}
+
+#[test]
+fn a_club_never_sells_the_player_it_needs_to_fill_a_match_sheet() {
+    let mut w = world_on(d(2026, 7, 10));
+    // more strikers than its formation wants
+    let strikers: Vec<Member> = (squad(&w, A).members.iter())
+        .filter(|m| m.position != Position::Goalkeeper)
+        .take(8)
+        .copied()
+        .collect();
+    for m in &strikers {
+        let at = &mut w.persons[m.person.index()].positions;
+        *at = [0; Position::COUNT];
+        at[Position::Striker as usize] = 20;
+    }
+    let now = squad(&w, A);
+    let extra = *now.at(Position::Striker).last().unwrap();
+    assert_eq!(now.status(extra.person), Some(Status::Surplus));
+    let others = (now.members.iter()).filter(|m| m.position != Position::Striker);
+    let leave = now.members.len() - MATCH_SQUAD;
+    let leaving: Vec<ContractId> = others.map(|m| m.contract).take(leave).collect();
+    let price = |w: &World| {
+        let s = squad(w, A);
+        let asked = asking(w, extra.person, &s, B, extra.contract, w.meta.today);
+        (s.members.len(), asked.0.is_some())
+    };
+    let today = w.meta.today;
+    for &c in &leaving[1..] {
+        w.contracts[c.index()].end = today;
+    }
+    assert_eq!(price(&w), (19, true));
+    w.contracts[leaving[0].index()].end = today;
+    assert_eq!(price(&w), (18, false));
 }
 
 #[test]

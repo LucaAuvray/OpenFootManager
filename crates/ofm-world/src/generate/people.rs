@@ -241,8 +241,9 @@ pub(crate) fn add_club_people(
     add_club_staff(w, rng, ctx, senior, club_level);
     let tactics = &w.rules.tactics;
     let system = &tactics.formations[w.taste_of(coach)];
+    let longest = w.rules.market.years_by_level.at(club_level.into()) as i32;
     let squads = [
-        (senior, system.squad(SENIORS.0, SENIORS.1), 5),
+        (senior, system.squad(SENIORS.0, SENIORS.1), longest),
         (u19, tactics.common_squad(UNDER_19S.0, UNDER_19S.1), 3),
     ];
     for (team, shape, max_years) in squads {
@@ -854,6 +855,23 @@ mod tests {
             );
             assert!(c.weekly_wage > 0);
         }
+    }
+
+    #[test]
+    fn a_small_club_does_not_sign_for_five_years() {
+        let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
+        let leagues = first_divisions(&w, 0);
+        // seasons covered by the longest contract of a player, first and last divisions
+        let [top, bottom] = [leagues[0], *leagues.last().unwrap()].map(|league| {
+            (w.teams_in_edition(league))
+                .flat_map(|t| w.contracts_of_team(t))
+                .map(|c| &w.contracts[c.index()])
+                .filter(|c| w.persons[c.person.index()].is_player())
+                .map(|c| (c.end.days() - c.start.days() + 180) / 365)
+                .max()
+                .unwrap()
+        });
+        assert!(top >= 3 && bottom <= 2, "{top} et {bottom}");
     }
 
     #[test]

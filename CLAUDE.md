@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 10 terminé** (système de jeu des clubs), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
+**État : jalon 11 terminé** (arrivées doublées, sauvegarde allégée), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
 
 ## Documents de référence (source de vérité)
 
@@ -111,7 +111,7 @@ data/          règles livrées, lues par `ofm nouveau` puis copiées dans la pa
                supercoupe), continental/ (confédération : liste d'accès, coefficients ; c1 à c3 : tours et
                dates), balance.toml (contrats et niveau des nations, calibrés par
                calibration_targets_hold et nation_levels_are_calibrated), market.toml et finance.toml (valeur, salaires,
-               négociation, recettes et dépenses, vérifiés par milestone3), development.toml (progression,
+               négociation, recettes et dépenses, vérifiés par milestone3 ; places laissées aux recrues, par milestone11), development.toml (progression,
                entraînement, fatigue, vérifiés par milestone4), dressing_room.toml et press.toml (vestiaire, direction,
                entraîneurs ; questions et réponses, vérifiés par milestone5), scouting.toml (recruteurs, vérifié par milestone9), news.toml (sujets, textes et arrêts du fil d'actualités), match.toml (réglages du moteur, liste des
                blessures, calibrés par ofm-match/tests/ et les deux tests précédents), tactics.toml

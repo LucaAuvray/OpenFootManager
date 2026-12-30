@@ -542,6 +542,28 @@ mod tests {
     }
 
     #[test]
+    fn a_player_who_has_stopped_leaves_the_lists_of_the_scouts() {
+        let (sim, me) = game();
+        let mut w = sim.into_world();
+        let free =
+            |p: &PersonId| w.persons[p.index()].is_player() && w.contracts_of_person(*p).is_empty();
+        let mut free = (0..w.persons.len()).map(PersonId::from_index).filter(free);
+        let (stops, plays) = (free.next().unwrap(), free.next().unwrap());
+        w.managers[me].followed = vec![stops, plays];
+        w.retire(stops);
+        let v = view(&w, Some(me), &Screen::Scouts(None));
+        let shown = |p: PersonId| {
+            let to = Some(Screen::Player(p));
+            let mut tables = v.each().into_iter().filter_map(|b| match b {
+                Block::Table(t) if t.name == "followed" => Some(t),
+                _ => None,
+            });
+            tables.any(|t| t.rows.iter().flatten().any(|c| c.open == to))
+        };
+        assert_eq!([shown(stops), shown(plays)], [false, true]);
+    }
+
+    #[test]
     fn a_match_is_led_from_the_bench() {
         let (mut sim, me) = game();
         let at = |sim: &Simulation, clock| view(sim.world(), Some(me), &Screen::Live(clock));

@@ -11,7 +11,7 @@ value_by_days = [[0, 100], [180, 300], [365, 600], [730, 850], [1_095, 1_000], [
 # Plus long contrat proposé, par âge, en années (3 au plus avant 18 ans, 5 au plus ensuite).
 years = [[24, 5], [28, 4], [30, 3], [32, 2], [34, 1]]
 # Plus long contrat selon le niveau de l'effectif : les petits clubs signent pour une ou deux saisons.
-years_by_level = [[100, 1], [120, 2], [140, 3], [155, 5]]
+years_by_level = [[100, 1], [120, 2], [150, 3], [175, 5]]
 # Plus haut salaire qu'un club propose, en part de sa masse salariale : au-delà, le reste de l'effectif partirait.
 top_wage = 200
 
@@ -19,6 +19,8 @@ top_wage = 200
 # bornes entre lesquelles un club vend et achète.
 keepers = 3
 outfield = 22
+# Places laissées aux recrues quand un club prolonge ses joueurs : il s'arrête à keepers + outfield - newcomers.
+newcomers = 9
 squad = [20, 28]
 # Réflexion d'un club : un jour sur `every` pendant une fenêtre, tant de joueurs regardés, tant de
 # négociations ouvertes ; un refus est retenu `memory` jours.

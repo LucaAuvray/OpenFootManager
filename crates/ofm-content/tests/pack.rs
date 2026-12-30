@@ -7,6 +7,7 @@ use ofm_content::{
 };
 use ofm_sim::Simulation;
 use ofm_view::view::Block;
+use ofm_world::generate::generate_with;
 use ofm_world::{GenParams, World, WorldSize};
 
 fn data() -> PathBuf {
@@ -83,8 +84,10 @@ fn a_french_spreadsheet_is_read_like_any_other() {
     let pack = Pack::parse(&files(&[("clubs.csv", clubs), ("players.csv", players)])).unwrap();
     let kelm = &pack.players[0].player;
     assert_eq!((kelm.level, kelm.also.iter().sum::<u8>()), (Some(145), 20));
-    let sim = play(&[pack]);
-    let w = sim.world();
+    // the world as it is written, before the months already played on the first day change him a little
+    let setup = assemble(&data(), &[pack]).unwrap();
+    let params = GenParams::preset(WorldSize::Demo);
+    let w = &generate_with(&params, &setup.rules, &setup.content, 7);
     assert!(club_names(w).contains(&"Marine; Port-Orvan"));
     let kelm = w
         .persons

@@ -315,6 +315,8 @@ pub struct Market {
     /// Goalkeepers wanted in a senior squad, and other players: these are spread as the formation of the club asks.
     pub keepers: u8,
     pub outfield: u8,
+    /// Places a club leaves free for newcomers when it offers new contracts for the season to come.
+    pub newcomers: u8,
     /// Senior players a club never goes under by selling, and over by buying.
     pub squad: [u8; 2],
     /// A club looks at the market one day out of this many while a window is open.
@@ -451,6 +453,11 @@ impl Market {
                     .contains(&self.full_squad()),
             "squad",
             "au moins 18 joueurs, dont un gardien, et keepers + outfield entre les deux bornes",
+        )?;
+        ensure(
+            usize::from(self.newcomers) + 11 <= self.full_squad(),
+            "newcomers",
+            "au moins onze joueurs à garder",
         )?;
         ensure(
             self.every >= 1 && self.talks >= 1 && self.candidates >= 1,

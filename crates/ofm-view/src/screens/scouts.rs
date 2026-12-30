@@ -292,6 +292,8 @@ pub(super) fn scouts(eye: &Eye, manager: usize, club: ClubId, brief: Option<Brie
 
 fn table(eye: &Eye, name: &'static str, people: impl Iterator<Item = PersonId>) -> Table {
     let w = eye.w;
+    // one who has just stopped stays on the lists until the scouts next meet
+    let people = people.filter(|p| w.persons[p.index()].is_player());
     let rows = people.map(|p| {
         let (of, seen) = (&w.persons[p.index()], eye.judge.of(p));
         let row = eye.reports().binary_search_by_key(&p, |r| r.person);

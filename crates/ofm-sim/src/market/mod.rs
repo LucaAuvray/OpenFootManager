@@ -51,7 +51,9 @@ const FORESIGHT: i32 = 5;
 /// Days before the end of a contract from which another club may sign the player for later.
 const AHEAD: i32 = 183;
 /// Timing mark of a player without a club, out of 50.
-const FREE_NOW: i32 = 15;
+const FREE_NOW: i32 = 36;
+/// Ages between which a player who costs nothing is worth the most: he is signed to play, not to be sold on.
+const READY: (i32, i32) = (22, 29);
 /// Days a club may start a season without enough players for a match: its rivals are not playing
 /// yet either.
 const REBUILDING: i32 = 31;
@@ -223,15 +225,19 @@ fn weigh(
     {
         return None;
     }
-    let growth = (seen.potential - ability) / 4;
     let age = p.birth.age_on(today);
+    let value = if price > 0 {
+        60 + (seen.potential - ability) / 4 - 3 * (age - 26).max(0)
+    } else {
+        60 - 3 * (READY.0 - age).max(age - READY.1).max(0)
+    };
     // the price already tells what a player without a club saves
     let timing = end.map_or(FREE_NOW, |end| {
         50 - (end.days() - today.days()).min(1_825) * 50 / 1_825
     });
     Some(Interest {
         need: (need.urgency / 2 + (25 + ability - middle).clamp(0, 50)) as i16,
-        value: (60 + growth - 3 * (age - 26).max(0)).clamp(0, 100) as i16,
+        value: value.clamp(0, 100) as i16,
         finances: (100 - cost.max(wage)) as i16,
         timing: timing as i16,
     })

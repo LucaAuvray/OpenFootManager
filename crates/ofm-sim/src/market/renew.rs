@@ -23,8 +23,8 @@ const SLACK: (i32, i32) = (30, 5);
 const AGES: (i32, i32) = (34, 22);
 /// Longest contract, from the day it is signed: in years, for a minor then for an adult.
 const LONGEST: [i32; 2] = [3, 5];
-/// What a club keeps for newcomers: places on its bench, and thousandths of its wages.
-const KEPT: (usize, i64) = (3, 80);
+/// What a club keeps of its wages for newcomers, in thousandths.
+const KEPT: i64 = 80;
 
 struct Renewal {
     contract: ContractId,
@@ -102,7 +102,11 @@ fn consider(
     ending.sort_unstable_by_key(|&(ability, id)| (Reverse(ability), id));
     // those already sure to be there next season
     let mut squad = Squad::new(w, club, next);
-    let (level, full) = (squad.level(), w.rules.market.full_squad());
+    let rules = &w.rules.market;
+    let (level, places) = (
+        squad.level(),
+        rules.full_squad() - usize::from(rules.newcomers),
+    );
     let last_months = season_end.days() - today.days() < 100;
     for (ability, id) in ending {
         let c = &w.contracts[id.index()];
@@ -122,11 +126,6 @@ fn consider(
             Status::Surplus => false,
         };
         let kept = kept || (age <= AGES.1 && outlook(w, person, today) >= squad.target);
-        let places = if place == Status::Key {
-            full
-        } else {
-            full - KEPT.0
-        };
         if !kept || squad.members.len() >= places {
             continue;
         }
@@ -135,7 +134,7 @@ fn consider(
         let most = (1..=longest).rfind(|&s| contract_end(w, nation, next, s) <= latest);
         let Some(most) = most else { continue };
         let seasons = (most - rng.below(2) as i32).max(1);
-        let room = share(squad.budget, 1_000 - KEPT.1) - squad.bill;
+        let room = share(squad.budget, 1_000 - KEPT) - squad.bill;
         let mut last = None;
         for round in ROUNDS {
             let wage = share(squad.wage(w, ability), round)

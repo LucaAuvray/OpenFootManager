@@ -10,7 +10,7 @@ use ofm_world::{
 use super::player::{
     Offer, answer, approachable, believed_value, clubs_since, last_age, seasons_offered, value,
 };
-use super::squad::{Member, Need, Squad, Status, academy};
+use super::squad::{MATCH_SQUAD, Member, Need, Squad, Status, academy};
 use super::{Mode, contract_end, cut, season_start, sign};
 use crate::Simulation;
 use crate::finance::month_end;
@@ -89,10 +89,13 @@ pub(crate) fn just_arrived(w: &World, contract: ContractId, on: Date) -> bool {
             .any(|&c| w.club_of(c) != w.club_of(contract))
 }
 
-/// Whether a club can do without one of its players.
+/// Whether a club can do without one of its players, and still fill a match sheet.
 fn spares(w: &World, seller: &Squad, person: PersonId, on: Date) -> bool {
     match seller.members.iter().find(|m| m.person == person) {
-        Some(m) => seller.status(person) == Some(Status::Surplus) || seller.can_spare(w, m),
+        Some(m) => {
+            let surplus = seller.status(person) == Some(Status::Surplus);
+            seller.can_spare(w, m) || (surplus && seller.members.len() > MATCH_SQUAD)
+        }
         None => academy(w, seller.club, on) > ACADEMY,
     }
 }

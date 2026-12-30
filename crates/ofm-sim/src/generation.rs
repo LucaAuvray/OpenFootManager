@@ -28,8 +28,10 @@ const HOPE: (i32, i32) = (10, 20);
 const FIRST_CONTRACT: i32 = 3;
 /// First wage of a professional from the academy, in thousandths of that of a signing.
 const FIRST_WAGE: i64 = 600;
-/// Days without a club after which a player gives up, from an age.
-const GIVES_UP: (i32, i32) = (730, 28);
+/// Days without a club after which a player gives up.
+const GIVES_UP: i32 = 730;
+/// One player out of so many who have never signed gives up each time, twice a year: no one knows since when he waits.
+const NEVER_SIGNED: u32 = 4;
 
 /// The clubs of a nation go from a season to the next, already open: wages follow the division,
 /// then each academy is renewed.
@@ -180,6 +182,12 @@ fn join_academy(
     }
 }
 
+/// Whether a player who has never signed stops waiting today.
+fn gives_up(w: &World, person: PersonId) -> bool {
+    let key = 1 << 47 | (w.meta.today.days() as u64) << 26 | u64::from(person.0);
+    Rng::substream(w.meta.seed, Stream::Generation, key).below(NEVER_SIGNED) == 0
+}
+
 /// Players without a club who are too old, or have waited too long, stop; their attributes are
 /// no longer needed, once the sheets of their last matches are gone.
 pub(crate) fn retire(sim: &mut Simulation) {
@@ -194,17 +202,14 @@ pub(crate) fn retire(sim: &mut Simulation) {
             if !p.is_player() || p.played_on >= played {
                 return false;
             }
-            let age = p.birth.age_on(today);
-            if age < GIVES_UP.1 {
-                return false;
-            }
             let end = (w.contracts_of_person(id).iter())
                 .map(|c| w.contracts[c.index()].end)
                 .max();
             match end {
                 Some(end) if end >= today => false,
-                Some(end) if today.days() - end.days() >= GIVES_UP.0 => true,
-                _ => age >= last_age(w, id),
+                Some(end) if today.days() - end.days() >= GIVES_UP => true,
+                None if gives_up(w, id) => true,
+                _ => p.birth.age_on(today) >= last_age(w, id),
             }
         })
         .collect();
@@ -265,8 +270,8 @@ mod tests {
         let mut free = (0..w.persons.len())
             .map(PersonId::from_index)
             .filter(|p| w.persons[p.index()].is_player() && w.contracts_of_person(*p).is_empty());
-        let (old, young) = (free.next().unwrap(), free.next().unwrap());
-        // two years without a club at 29, one year at 29, still under contract at 40
+        let old = free.next().unwrap();
+        // two years without a club at 21, one year at 29, still under contract at 40
         let mut ended = |club: u32, birth: Date, end: Date| {
             let team = w.contracts_of_team(w.senior_team(ClubId(club)));
             let plays =
@@ -277,17 +282,44 @@ mod tests {
             w.persons[person.index()].birth = birth;
             person
         };
-        let waited = ended(0, d(1999, 1, 1), d(2026, 6, 30));
+        let waited = ended(0, d(2007, 1, 1), d(2026, 6, 30));
         let waiting = ended(1, d(1999, 1, 1), d(2027, 7, 31));
         let playing = ended(2, d(1988, 1, 1), d(2029, 6, 30));
         w.persons[old.index()].birth = d(1987, 1, 1);
-        w.persons[young.index()].birth = d(2004, 1, 1);
         let mut sim = Simulation::new(w);
         retire(&mut sim);
         let role = |p: PersonId| sim.world.persons[p.index()].role;
         assert_eq!((role(old), role(waited)), (Role::Retired, Role::Retired));
-        for p in [young, waiting, playing] {
+        for p in [waiting, playing] {
             assert_ne!(role(p), Role::Retired);
         }
+    }
+
+    #[test]
+    fn those_who_never_signed_give_up_little_by_little() {
+        let mut w = demo();
+        let free: Vec<PersonId> = (0..w.persons.len())
+            .map(PersonId::from_index)
+            .filter(|p| w.persons[p.index()].is_player() && w.contracts_of_person(*p).is_empty())
+            .collect();
+        for p in &free {
+            w.persons[p.index()].birth = d(2004, 1, 1);
+        }
+        let mut sim = Simulation::new(w);
+        let mut left = |day| {
+            sim.world.meta.today = day;
+            retire(&mut sim);
+            let plays = |p: &&PersonId| sim.world.persons[p.index()].is_player();
+            100 * free.iter().filter(plays).count() / free.len()
+        };
+        let days = [
+            d(2027, 1, 31),
+            d(2027, 7, 31),
+            d(2028, 1, 31),
+            d(2028, 7, 31),
+        ];
+        let [first, _, _, last] = days.map(&mut left);
+        assert!((70..=80).contains(&first), "{first} %");
+        assert!((26..=37).contains(&last), "{last} %");
     }
 }

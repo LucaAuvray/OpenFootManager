@@ -512,9 +512,7 @@ libres. Un club qui ne peut pas remplir une feuille de match garde tout le monde
   d'après ce qu'il croit. Le vendeur connaît son joueur. La part des minutes jouées par les recrues n'en est pas changée.
 
 La CLI (`joueur`, `effectif`) montre la vérité : c'est l'outil de l'observateur. *Reporté :* embauche de recruteurs, frais de voyage, rapport sur le
-prochain adversaire. *À corriger :* un club fait venir quatre à cinq joueurs
-par an, contre une dizaine en réalité : ses recrues d'été jouent un dixième de ses minutes en première division, contre 16 à 30 %. Doubler les
-arrivées demande d'abord de la place dans la sauvegarde.
+prochain adversaire.
 
 ---
 
@@ -602,6 +600,14 @@ renonce à celui qui sera absent plus d'un mois et cherche un remplaçant à cel
 qu'il connaît le mieux parmi ceux de la formation, avec son niveau à ce poste ; celui qui n'en connaît aucun est en trop : il coûte moins cher et
 n'est pas prolongé. Changer d'entraîneur change donc les besoins, les statuts et les ventes. *Reporté :* choisir un entraîneur selon l'effectif.
 
+**Dans le jeu (jalon 11) : l'effectif tourne.** Un club fait venir huit à dix joueurs par an : environ six sur dix sont libres, un quart
+achetés, un dixième prêtés. Quand il prolonge, il garde les meilleurs et s'arrête à 16 : les neuf autres places sont pour les recrues (`newcomers`). Un contrat dure en
+moyenne un peu plus de deux ans en première division et un peu plus d'un an ailleurs, dès le monde de départ. Un joueur libre est
+jugé sur ce qu'il donne aujourd'hui (le mieux noté a de 22 à 29 ans), un joueur acheté aussi sur ce qu'il deviendra. Un club ne cède pas un joueur
+dont il a besoin pour remplir une feuille de match, sauf clause libératoire. **Un joueur que personne n'appelle finit par arrêter** : deux ans après son dernier contrat, quel que soit
+son âge ; s'il n'a jamais signé, un sur quatre renonce chaque semestre. *Reporté :* un joueur qui va au bout de son contrat pour choisir son club ;
+des clubs relégués qui vendent davantage quand leurs salaires les dépassent.
+
 **Dans le jeu (jalon 5).** Un club sans entraîneur est confié à un adjoint pendant trois à vingt et un jours, puis
 choisit parmi une quarantaine de candidats selon cinq notes gardées comme raison : compétence, réputation, pays,
 disponibilité, entretien. Un entraîneur renvoyé ne reprend pas de club avant quatre mois, et jamais dans l'année celui
@@ -687,6 +693,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 8 | Multijoueur asynchrone | deux managers terminent une saison |
 | 9 | Recruteurs et rapports | un étranger jamais vu est connu à deux niveaux près ; suivi une demi-saison, à un demi-niveau près |
 | 10 | Système de jeu et recrutement pour lui | sur deux saisons, une recrue d'été a sa place dans la formation du jour neuf fois sur dix ; une équipe joue sa formation principale dans 60 à 85 % de ses matchs |
+| 11 | Arrivées et sauvegarde | sur deux graines, un club fait venir 8 à 12 joueurs par an et ses recrues d'été jouent 16 à 30 % des minutes en première division ; moins de joueurs sans club que sous contrat |
 
 ---
 

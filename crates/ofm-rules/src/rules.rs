@@ -1527,6 +1527,12 @@ mod tests {
                 "formations[0].popularity",
             ),
             ("market.toml", "outfield = 22", "outfield = 40", "squad"),
+            (
+                "market.toml",
+                "newcomers = 9",
+                "newcomers = 15",
+                "newcomers",
+            ),
             ("defaults.toml", "bench = 9", "bench = 2", "squad.bench"),
             ("defaults.toml", "step = 5", "step = 0", "discipline"),
             (

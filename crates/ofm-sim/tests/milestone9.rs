@@ -20,15 +20,24 @@ fn day(y: i32, m: u8, d: u8) -> Date {
     Date::from_ymd(y, m, d).unwrap()
 }
 
-/// The best players of first teams abroad that the world does not talk about.
+/// The best players of first teams abroad that the world does not talk about, first at their position in their club:
+/// a scout sees nothing of a player left on the bench.
 fn foreigners(w: &World, club: ClubId) -> Vec<PersonId> {
     let home = w.nation_of_team(w.senior_team(club));
     let judge = Judge::new(w, Some(club));
+    let first = |p: &PersonId| {
+        let (own, team) = (&w.persons[p.index()], w.club_on(*p, w.meta.today));
+        w.squad_at(w.senior_team(team.unwrap()), w.meta.today)
+            .map(|q| &w.persons[q.index()])
+            .filter(|q| q.is_player() && q.best_position() == own.best_position())
+            .all(|q| q.ability() <= own.ability())
+    };
     let mut all: Vec<PersonId> = (0..w.clubs.len())
         .map(|c| w.senior_team(ClubId(c as u32)))
         .filter(|t| w.nation_of_team(*t) != home && w.teams[t.index()].kind == TeamKind::Senior)
         .flat_map(|t| w.squad_at(t, w.meta.today))
         .filter(|p| w.persons[p.index()].is_player() && judge.of(*p).margin >= 20)
+        .filter(first)
         .collect();
     all.sort_by_key(|p| (std::cmp::Reverse(w.persons[p.index()].ability()), *p));
     all
@@ -101,10 +110,11 @@ fn a_foreigner_is_found_out_in_half_a_season() {
     let (sim, clubs, both) = half_a_season(start, false);
     let w = sim.world();
     let judges = clubs.map(|c| Judge::new(w, Some(c)));
-    let (mut regulars, mut apart) = (0, 0);
+    let (mut regulars, mut apart, mut guesses) = (0, 0, 0);
     for &p in &both {
         // followed by nobody, he is known no better than in the summer
-        let still = Judge::new(unknown.world(), Some(clubs[0])).of(p);
+        let [still, other] = clubs.map(|c| Judge::new(unknown.world(), Some(c)).of(p));
+        guesses += usize::from(still.level != other.level);
         holds(unknown.world(), p, &still);
         let [a, b] = [&judges[0], &judges[1]].map(|j| j.of(p));
         holds(w, p, &a);
@@ -124,7 +134,9 @@ fn a_foreigner_is_found_out_in_half_a_season() {
             assert!(still.margin >= 15, "{still:?}");
         }
     }
-    assert!(regulars >= 5 && apart >= 6, "{regulars} {apart}");
+    // each club has its own opinion, and the more both know, the closer they are
+    assert!(regulars >= 5 && guesses >= 6, "{regulars} {guesses}");
+    assert!((1..=guesses).contains(&apart), "{apart} {guesses}");
     // the names of the scout sent away are for the club that sent him
     let names = |m: usize| w.managers[m].reports.len();
     // how many depends on the league he is sent to

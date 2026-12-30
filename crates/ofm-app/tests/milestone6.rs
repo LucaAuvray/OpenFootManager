@@ -207,20 +207,19 @@ fn go_on(h: &mut Harness<App>, day: Date, season: &mut Season) {
             "stuck on {} : {season:?}",
             today(h)
         );
-        let head = h.state().head().expect("a game").clone();
         if jobless(h) {
             season.waited += u32::from(!find_club(h));
         }
+        // his new club may play today: a first click shows him the line-up
+        let head = h.state().head().expect("a game").clone();
         let before = (today(h), screen(h));
         let go = if head.match_day {
             "Jouer le match"
         } else {
             "Continuer"
         };
-        if !head.match_day {
-            assert!(button(h, go), "{go}");
-            assert!(today(h) > before.0 || h.state().head().unwrap().match_day);
-        }
+        assert!(button(h, go), "{go}");
+        assert!(today(h) > before.0 || h.state().head().unwrap().match_day);
         if h.state().head().unwrap().match_day {
             if screen(h) != Screen::Tactics {
                 menu(h, "Tactique");
@@ -255,9 +254,11 @@ fn go_on(h: &mut Harness<App>, day: Date, season: &mut Season) {
             month = now;
             tour(h);
             menu(h, "Effectif");
-            let squad = page(h).links();
-            let player = squad.into_iter().find(|s| matches!(s, Screen::Player(_)));
-            h.state_mut().open(player.expect("a player"));
+            let squad = page(h).links().into_iter();
+            let mut squad = squad.filter(|s| matches!(s, Screen::Player(_)));
+            // another one each month, and for sale until an offer comes
+            h.state_mut()
+                .open(squad.nth(month as usize).expect("a player"));
             settle(h);
             season.talks += u32::from(act(h, |i| matches!(i, Intent::Talk { .. })));
             if season.offers == 0 {

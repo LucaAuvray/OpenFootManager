@@ -22,14 +22,35 @@ fn rules() -> RuleSet {
 }
 
 /// Matches of a season of the full world, and the budget of its save after ten.
-const MATCHES: u64 = 99_000;
-const SAVE_BUDGET: u64 = 50 * 1024 * 1024;
+const MATCHES: i64 = 99_000;
+const SAVE_BUDGET: i64 = 50 * 1024 * 1024;
 
-/// Bytes of a save, and matches played.
-fn weight(sim: &Simulation) -> (u64, u64) {
+/// Bytes a save takes for the persons and for all the rest, persons, and matches played.
+struct Weight {
+    persons: i64,
+    rest: i64,
+    people: i64,
+    played: i64,
+}
+
+fn weight(sim: &Simulation) -> Weight {
     let w = sim.world();
-    let played = w.fixtures.iter().filter(|f| f.score.is_some()).count();
-    (to_bytes(w).len() as u64, played as u64)
+    let bytes = to_bytes(w);
+    // the sections follow a header of 16 bytes: a tag, a length and a checksum before each
+    let (mut at, mut persons) = (16, 0);
+    while at < bytes.len() {
+        let length = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap());
+        if &bytes[at..at + 4] == b"PERS" {
+            persons = i64::from(length);
+        }
+        at += 12 + length as usize;
+    }
+    Weight {
+        persons,
+        rest: bytes.len() as i64 - persons,
+        people: w.persons.len() as i64,
+        played: w.fixtures.iter().filter(|f| f.score.is_some()).count() as i64,
+    }
 }
 
 /// The players of every first team.
@@ -290,17 +311,21 @@ fn a_player_evolves_credibly_over_ten_seasons() {
     eprintln!("âge moyen des joueurs alignés : {age:.1} ans");
     assert!((25.0..28.0).contains(&age));
 
-    // what the seasons add, match for match, to a full world: 1 per cent above ten seasons of a
-    // full world played for real, which take ten minutes
+    // what the seasons change in a full world: person for person in the table of the persons, which gets lighter as
+    // players give up, match for match in the rest. Ten seasons of a full world played for real, which take ten
+    // minutes, weigh 4 per cent more: 5 are added
     let old = weight(&sim);
-    let added = (old.0 - new.0) * MATCHES * SEASONS as u64 / (old.1 - new.1);
     drop(sim);
     let full = new_game(&GenParams::preset(WorldSize::Full), rules(), 42).unwrap();
-    let created = weight(&full).0;
+    let full = weight(&full);
+    let created = full.persons + full.rest;
+    let added = (old.persons - new.persons) * full.people / new.people
+        + (old.rest - new.rest) * MATCHES * SEASONS as i64 / (old.played - new.played);
+    let later = (created + added) * 105 / 100;
     eprintln!(
         "monde complet : {} Ko à la création, {} Ko après {SEASONS} saisons",
         created / 1024,
-        (created + added) / 1024
+        later / 1024
     );
-    assert!(created + added < SAVE_BUDGET);
+    assert!(later < SAVE_BUDGET);
 }

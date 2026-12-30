@@ -297,8 +297,11 @@ impl World {
         id
     }
 
-    /// A player or a coach stops: he keeps his name and his history, not his attributes.
+    /// A player or a coach stops: he keeps his name and his history, not his attributes. Without a history, nothing
+    /// is left but his name, his birth and his country.
     pub fn retire(&mut self, person: PersonId) {
+        let unknown = self.contracts_of_person(person).is_empty()
+            && self.player_seasons_of(person).is_empty();
         let p = &mut self.persons[person.index()];
         debug_assert!(p.is_player() || p.is_staff());
         p.role = Role::Retired;
@@ -308,6 +311,10 @@ impl World {
         // the state of a player who has none any more: a constant weighs nothing in a save
         (p.mood, p.trust) = (crate::NEUTRAL, crate::NEUTRAL);
         (p.energy, p.played_on) = (1_000, Date::default());
+        if unknown {
+            (p.height_cm, p.weight_kg, p.foot) = (0, 0, Foot::Right);
+            (p.positions, p.reputation) = ([0; ofm_rules::Position::COUNT], 0);
+        }
     }
 
     pub fn add_contract(&mut self, c: Contract) -> ContractId {
@@ -773,6 +780,32 @@ mod tests {
             fee: 0,
         });
         (person, loan)
+    }
+
+    #[test]
+    fn a_player_who_never_played_leaves_only_his_name() {
+        let mut w = demo();
+        let players = |w: &World, signed: bool| {
+            (0..w.persons.len())
+                .map(PersonId::from_index)
+                .find(|&p| {
+                    let none = w.contracts_of_person(p).is_empty();
+                    w.persons[p.index()].is_player() && none != signed
+                })
+                .unwrap()
+        };
+        let (signed, unknown) = (players(&w, true), players(&w, false));
+        let before = [signed, unknown].map(|p| w.persons[p.index()].clone());
+        w.retire(signed);
+        w.retire(unknown);
+        let body = |p: &Person| (p.height_cm, p.weight_kg, p.positions, p.reputation);
+        assert_eq!(body(&w.persons[signed.index()]), body(&before[0]));
+        let left = &w.persons[unknown.index()];
+        assert_eq!(body(left), (0, 0, [0; ofm_rules::Position::COUNT], 0));
+        assert_eq!(left.foot, Foot::Right);
+        let name = |p: &Person| (p.first_name, p.last_name, p.birth, p.nation);
+        assert_eq!(name(left), name(&before[1]));
+        assert_eq!(w.validate(), Ok(()));
     }
 
     #[test]

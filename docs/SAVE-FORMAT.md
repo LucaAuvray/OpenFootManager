@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **14**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **15**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -45,9 +45,12 @@ précèdent la compression :
 À la clôture d'une saison, ses lignes de `PSEA` sont rangées par équipe, joueur et édition, dans les places qu'elles
 occupaient ensemble : les compétitions d'un même joueur se suivent, et la table perd un huitième de son poids.
 
-Le monde complet pèse 22 Mo à la création, puis prend 2,7 Mo par saison en moyenne : 48,7 Mo après dix saisons jouées
-pour de vrai (47,2 au jalon 4), pour un budget de 50. `milestone4` le vérifie à chaque fois à partir de dix saisons du
-monde standard, ramenées au nombre de matchs du monde complet (49,4 Mo : 1 % de trop ; 49,3 au jalon 9). **La marge n'est plus que de 1,3 Mo** : toute table qui grandit avec les saisons doit être pesée avant d'être ajoutée.
+Le monde complet pèse 20 Mo à la création et 43,6 après dix saisons, jouées pour de vrai, pour un budget de 50 (48,7 au jalon 10).
+`milestone4` le vérifie à chaque fois à partir de dix saisons du monde standard : la table des personnes est ramenée au nombre de personnes du monde
+complet, le reste à son nombre de matchs, et 5 % sont ajoutés, car le vrai monde pèse 4 % de plus que ce calcul (43,9 Mo).
+Les personnes n'en font plus qu'un tiers : un joueur sans club finit par arrêter (SPEC §18) et ne garde alors que son nom, sa naissance et son pays s'il n'a
+jamais joué, soit 8 octets au lieu de 24. Le reste grandit d'environ 2,6 Mo par saison, dont la moitié pour les saisons des joueurs : toute
+table qui grandit avec les saisons doit être pesée avant d'être ajoutée.
 
 ## Sections
 
@@ -157,6 +160,8 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 15** (jalon 11) : le marché gagne `newcomers`. Un retraité sans contrat ni saison passés n'a plus ni taille, ni poids, ni pied, ni postes,
+  ni réputation.
 - **Version 14** (jalon 10) : les règles changent de forme. Chaque formation gagne `popularity`, l'entraîneur de l'ordinateur gagne `faith`, et
   `keepers` et `outfield` remplacent `depth` dans le marché. Le système d'un club se recalcule (graine, entraîneur, plan de l'humain) et n'est jamais écrit.
 - **Version 13** (jalon 9) : `Manager` gagne `reports` (triés par joueur), `followed` et `missions` ; le staff gagne un cinquième métier, donc un contrat

@@ -1,6 +1,7 @@
 //! Exit criterion of milestone 3 (SPEC §22): a whole market runs without inconsistency. Three
-//! seeds of the standard world over three seasons, one of them over six: its first clubs are
-//! banned from signing after the fourth. Signings are looked at every day, the rest every month.
+//! seeds of the standard world over three seasons, one of them over six, a few clubs banned from signing until
+//! the end of the second summer: it takes three offences to be, too rare to wait for. Signings are looked at
+//! every day, the rest every month.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,12 +11,15 @@ use ofm_core::Date;
 use ofm_rules::{Position, RuleSet};
 use ofm_sim::{Simulation, new_game, transfer_window};
 use ofm_world::{
-    ClubId, CompetitionKind, Contract, ContractId, ContractKind, GenParams, Line, NationId,
-    Penalty, PersonId, Sanction, TalkEnd, TeamKind, World, WorldSize,
+    Breach, ClauseKind, ClubId, CompetitionKind, Contract, ContractId, ContractKind, GenParams,
+    Line, NationId, Penalty, PersonId, Sanction, TalkEnd, TeamKind, World, WorldSize,
 };
 
 /// Seeds, and seasons played with each.
 const RUNS: [(u64, i32); 3] = [(1, 3), (5, 6), (3, 3)];
+/// Clubs banned from signing at the start of each run, and days they are: contracts end meanwhile.
+const BANNED: usize = 10;
+const BAN: i32 = 450;
 
 fn rules() -> RuleSet {
     let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data");
@@ -179,7 +183,8 @@ fn check_money(w: &World) {
 
 /// Enough players everywhere, no one retired among them: an eleven, a bench and a keeper, but for
 /// the first month of a season, when many have just left. One club in 16 000 starts it with 10 or 11: its
-/// under-19s fill the sheets until it has signed others.
+/// under-19s fill the sheets until it has signed others. A release clause cannot be refused either: a club that
+/// loses a player that way has a few days to find another.
 fn check_squads(w: &World) {
     let today = w.meta.today;
     for club in clubs(w) {
@@ -189,8 +194,18 @@ fn check_squads(w: &World) {
         let keeper = |p: &&PersonId| w.persons[p.index()].best_position() == Position::Goalkeeper;
         let season = w.season_at(nation_of(w, club), today).expect("a season");
         let settled = today.days() - w.seasons[season.index()].start.days() >= 31;
+        let lately = today.add_days(-i32::from(w.rules.market.every));
+        let release = |c: &&ContractId| {
+            let clauses = w.clauses_of(**c).iter();
+            (lately..today).contains(&w.contracts[c.index()].end)
+                && clauses
+                    .clone()
+                    .any(|c| matches!(c.kind, ClauseKind::Release(_)))
+        };
+        let taken = w.contracts_of_team(w.senior_team(club)).iter();
+        let taken = taken.filter(release).count();
         assert!(
-            squad.len() >= if settled { 18 } else { 8 },
+            squad.len() + taken >= if settled { 18 } else { 8 },
             "{club:?} {today} : {} joueurs",
             squad.len()
         );
@@ -228,8 +243,23 @@ fn check_careers(w: &World) {
 }
 
 fn run(seed: u64, seasons: i32) -> (Simulation, Tally) {
-    let mut sim = new_game(&GenParams::preset(WorldSize::Standard), rules(), seed).unwrap();
-    let start = sim.world().meta.today;
+    let sim = new_game(&GenParams::preset(WorldSize::Standard), rules(), seed).unwrap();
+    let mut w = sim.into_world();
+    let start = w.meta.today;
+    for club in (0..BANNED).map(ClubId::from_index) {
+        let season = w.season_at(nation_of(&w, club), start).expect("a season");
+        w.sanctions.push(Sanction {
+            club,
+            season,
+            on: start,
+            penalty: Penalty::Embargo(start.add_days(BAN)),
+            breach: Breach::Losses {
+                lost: 1,
+                allowed: 0,
+            },
+        });
+    }
+    let mut sim = Simulation::new(w);
     let mut tally = Tally::default();
     let mut open: Vec<bool> = vec![false; sim.world().nations.len()];
     while sim.world().meta.today < start.add_days(365 * seasons) {
@@ -294,14 +324,13 @@ fn a_whole_market_runs_without_inconsistency() {
             per_club(t.refused),
             t.banned
         );
-        assert!((3.0..=9.0).contains(&per_club(t.arrivals)));
+        assert!((7.0..=12.0).contains(&per_club(t.arrivals)));
         assert!((10..=45).contains(&part(t.paid)));
         assert!((5..=30).contains(&part(t.loans)));
         assert!((20..=70).contains(&part(t.free)));
         assert!(t.ahead > 0 && t.kept > 0);
-        let bans = |s: &&Sanction| matches!(s.penalty, Penalty::Embargo(_));
-        let bans = w.sanctions.iter().filter(bans).count();
-        assert!(seasons == 3 || bans > 0, "aucune interdiction à observer");
+        // their academies fill their sheets: they would have signed about a hundred players
+        assert!(t.banned <= BANNED, "{} recrues interdites", t.banned);
 
         // money, over the seasons that are closed
         let mut wages: [Vec<i64>; 2] = Default::default();
@@ -326,7 +355,7 @@ fn a_whole_market_runs_without_inconsistency() {
         }
         let [top, below] = wages.map(median);
         let cash = median(cash);
-        let judged = w.sanctions.len() as f64 / years;
+        let judged = (w.sanctions.len() - BANNED) as f64 / years;
         println!(
             "  salaires sur revenus {top} % en première division, {below} % ailleurs ; trésorerie \
              médiane {cash} % des revenus ; {judged:.3} sanction par club et par an"
