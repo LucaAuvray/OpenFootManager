@@ -5,6 +5,7 @@ mod adapter;
 mod api;
 mod assemble;
 mod blocks;
+mod draft;
 mod files;
 mod pack;
 mod plugins;
@@ -14,8 +15,11 @@ use std::fmt;
 
 pub use adapter::{Import, import};
 pub use assemble::{Setup, assemble};
+pub use draft::{Draft, Found, Sheet, find, plain};
 pub use files::{Files, archive, read, read_archive, write_dir};
-pub use pack::{ClubLine, DivisionFile, FORMAT, Manifest, NationFile, Pack, PlayerLine};
+pub use pack::{
+    ClubLine, DivisionFile, FORMAT, Manifest, NationFile, Pack, PlayerLine, attributes,
+};
 pub use plugins::{API_VERSION, Plugins, Told};
 
 /// Something to put right in a content, and where.

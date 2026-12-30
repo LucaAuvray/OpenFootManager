@@ -11,15 +11,21 @@ use ofm_view::view::{Act, Do, Screen, View};
 
 use crate::desk::{self, Answer, Desk, Head, Order, Said};
 use crate::draw::{self, Hand};
-use crate::start::Start;
+use crate::start::{Start, Wish};
 use crate::theme;
+use crate::workshop::Workshop;
 
 /// Screens remembered to go back to.
 const HISTORY: usize = 100;
+/// The folder of the contents, beside the games.
+pub const CONTENTS: &str = "contenus";
 
 pub struct App {
     desk: Desk,
     start: Start,
+    /// Open instead of the first screen.
+    workshop: Option<Workshop>,
+    data: PathBuf,
     head: Option<Head>,
     view: Option<Box<View>>,
     hand: Hand,
@@ -36,13 +42,17 @@ pub struct App {
 }
 
 impl App {
-    /// `data` holds the rules, `saves` the games.
+    /// `data` holds the rules, `saves` the games and, in `contenus`, what was installed.
     pub fn new(ctx: &Context, data: PathBuf, saves: PathBuf) -> App {
         theme::apply(ctx);
         let wake = ctx.clone();
         App {
-            desk: Desk::open(data, move || wake.request_repaint()),
+            desk: Desk::open(data.clone(), saves.join(CONTENTS), move || {
+                wake.request_repaint();
+            }),
             start: Start::new(saves),
+            workshop: None,
+            data,
             head: None,
             view: None,
             hand: Hand::default(),
@@ -231,7 +241,13 @@ impl App {
     fn side(&mut self, ui: &mut Ui, head: &Head) {
         let now = self.seen.get(self.at).cloned();
         ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
-            for (name, screen) in &head.menu {
+            let own = head.menu.iter().map(|(name, screen)| (*name, screen));
+            let scripts = head.scripts.iter().map(|(name, s)| (name.as_str(), s));
+            for (i, (name, screen)) in own.chain(scripts).enumerate() {
+                if i == head.menu.len() {
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Greffons").color(theme::MUTED).small());
+                }
                 let here = now.as_ref() == Some(screen);
                 let color = if here { Color32::WHITE } else { theme::TEXT };
                 let fill = if here {
@@ -239,7 +255,7 @@ impl App {
                 } else {
                     Color32::TRANSPARENT
                 };
-                let button = Button::new(RichText::new(*name).color(color)).fill(fill);
+                let button = Button::new(RichText::new(name).color(color)).fill(fill);
                 let button = button.stroke(Stroke::NONE).min_size(vec2(0.0, 28.0));
                 if ui.add(button).clicked() {
                     self.said.clear();
@@ -364,9 +380,23 @@ impl eframe::App for App {
                                 ui.spinner();
                                 ui.label("Le monde se prépare…");
                             });
-                        } else if let Some(order) = self.start.show(ui) {
-                            self.said.clear();
-                            self.order(order);
+                        } else if let Some(workshop) = &mut self.workshop {
+                            if workshop.show(ui) {
+                                self.workshop = None;
+                                self.start.refresh();
+                            }
+                        } else {
+                            match self.start.show(ui) {
+                                Some(Wish::Play(order)) => {
+                                    self.said.clear();
+                                    self.order(order);
+                                }
+                                Some(Wish::Make(folder)) => {
+                                    self.said.clear();
+                                    self.workshop = Some(Workshop::new(folder, self.data.clone()));
+                                }
+                                None => {}
+                            }
                         }
                         if !self.said.is_empty() {
                             self.told(ui);
@@ -382,6 +412,11 @@ impl eframe::App for App {
                      enregistrement : relancez le jeu pour la reprendre.",
                 );
             });
+        }
+        let closing = ui.input(|i| i.viewport().close_requested());
+        if closing && self.workshop.as_mut().is_some_and(|w| !w.may_close()) {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         self.confirm(&ui.ctx().clone());
         for what in std::mem::take(&mut self.hand.done) {

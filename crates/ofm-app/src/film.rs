@@ -103,7 +103,7 @@ impl Projector {
             for (i, (_, name)) in SPEEDS.iter().enumerate() {
                 ui.selectable_value(&mut self.speed, i, *name);
             }
-            ui.checkbox(&mut self.brief, "Temps forts seulement");
+            theme::check(ui, &mut self.brief, "Temps forts seulement");
             if !live {
                 let slider = Slider::new(&mut clock, 0.0..=end).show_value(false);
                 ui.add(slider).on_hover_text("Moment du match");

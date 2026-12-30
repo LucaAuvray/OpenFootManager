@@ -1,24 +1,28 @@
 //! The thread that owns the simulation. The window sends it orders and gets back what to show: it
 //! never holds the world.
 
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 
+use ofm_content::{Pack, Plugins, assemble, find};
 use ofm_core::Date;
-use ofm_rules::{Call, RuleSet};
-use ofm_sim::{Intent, Refusal, Simulation, new_game, next_fixture, stops};
+use ofm_rules::Call;
+use ofm_sim::{Intent, Refusal, Simulation, next_fixture, stops};
 use ofm_view::life::{own_club, reaction_lines};
 use ofm_view::market::club_name;
 use ofm_view::news::{news_text, news_tone};
 use ofm_view::view::{Screen, Tone, View};
-use ofm_view::{day_cell, menu, openings, team_name, view};
+use ofm_view::{day_cell, menu, openings, team_name};
 use ofm_world::{ClubId, FixtureId, GenParams, WorldSize, load, save};
 
 /// Days that go by at once without a club.
 const IDLE: i32 = 7;
 /// News told at once when the days stop: the others are in the feed.
 const TOLD: usize = 3;
+/// Mistakes of a content told at once.
+const MISTAKES: usize = 8;
 
 /// What the window asks for. Each order gets one last answer, `Answer::done`.
 pub enum Order {
@@ -26,6 +30,8 @@ pub enum Order {
         size: WorldSize,
         seed: u64,
         file: PathBuf,
+        /// In the order they are laid over the game.
+        contents: Vec<Pack>,
     },
     Load(PathBuf),
     Look(Screen),
@@ -46,6 +52,8 @@ pub struct Head {
     pub club: String,
     pub colors: Option<[[u8; 3]; 2]>,
     pub menu: Vec<(&'static str, Screen)>,
+    /// The screens of the contents.
+    pub scripts: Vec<(String, Screen)>,
     /// His next match, and whether it is today.
     pub next: String,
     pub match_day: bool,
@@ -76,8 +84,8 @@ pub struct Desk {
 }
 
 impl Desk {
-    /// `wake` is called each time an answer is ready.
-    pub fn open(data: PathBuf, wake: impl Fn() + Send + 'static) -> Desk {
+    /// `wake` is called each time an answer is ready. The scripts are those of the folder `contents`.
+    pub fn open(data: PathBuf, contents: PathBuf, wake: impl Fn() + Send + 'static) -> Desk {
         let (orders, inbox) = channel();
         let (outbox, answers) = channel();
         let thread = thread::Builder::new()
@@ -85,6 +93,7 @@ impl Desk {
             .spawn(move || {
                 let mut clerk = Clerk {
                     data,
+                    contents,
                     inbox,
                     outbox,
                     wake: Box::new(wake),
@@ -131,10 +140,12 @@ struct Game {
     watched: u16,
     /// Changed since it was written.
     dirty: bool,
+    plugins: Plugins,
 }
 
 struct Clerk {
     data: PathBuf,
+    contents: PathBuf,
     inbox: Receiver<Order>,
     outbox: Sender<Answer>,
     wake: Box<dyn Fn() + Send>,
@@ -168,10 +179,10 @@ impl Clerk {
         }
     }
 
-    fn reply(&self, said: Vec<Said>, done: bool) {
+    fn reply(&mut self, said: Vec<Said>, done: bool) {
         let answer = Answer {
             head: self.game.as_ref().map(Game::head),
-            view: self.game.as_ref().map(|g| Box::new(g.look())),
+            view: self.game.as_mut().map(|g| Box::new(g.look())),
             said,
             done,
             closed: self.game.is_none(),
@@ -181,6 +192,7 @@ impl Clerk {
     }
 
     fn carry_out(&mut self, order: Order) -> Vec<Said> {
+        let contents = self.contents.clone();
         let open = |sim: Simulation, file: PathBuf| {
             let manager = (!sim.world().managers.is_empty()).then_some(0);
             let club = manager.and_then(|m| own_club(sim.world(), m));
@@ -192,21 +204,29 @@ impl Clerk {
                 announced: None,
                 watched: 0,
                 dirty: false,
+                plugins: installed(&contents),
             }
         };
         match order {
-            Order::New { size, seed, file } => {
-                let made = RuleSet::load_dir(&self.data)
-                    .map_err(|e| format!("règles de {} : {e}", self.data.display()))
-                    .and_then(|rules| {
-                        new_game(&GenParams::preset(size), rules, seed).map_err(|e| e.to_string())
-                    });
-                match made {
+            Order::New {
+                size,
+                seed,
+                file,
+                contents,
+            } => {
+                let setup = match assemble(&self.data, &contents) {
+                    Ok(setup) => setup,
+                    Err(problems) => {
+                        let told = problems.iter().take(MISTAKES);
+                        return told.map(|p| bad(p.to_string())).collect();
+                    }
+                };
+                match setup.new_game(&GenParams::preset(size), seed) {
                     Ok(sim) => {
                         self.game = Some(open(sim, file));
                         self.save()
                     }
-                    Err(e) => vec![bad(e)],
+                    Err(e) => vec![bad(e.to_string())],
                 }
             }
             Order::Load(file) => match load(&file) {
@@ -292,8 +312,11 @@ impl Game {
         self.manager.and_then(|m| own_club(self.sim.world(), m))
     }
 
-    fn look(&self) -> View {
-        view(self.sim.world(), self.manager, &self.screen)
+    fn look(&mut self) -> View {
+        let (sim, manager) = (&mut self.sim, self.manager);
+        let mut view = self.plugins.view(sim, manager, &self.screen);
+        self.plugins.comment(sim, manager, &mut view);
+        view
     }
 
     /// His next match, and its day.
@@ -319,6 +342,7 @@ impl Game {
             club: club.map_or("Sans club".into(), |c| club_name(w, c).to_owned()),
             colors: club.map(|c| w.clubs[c.index()].colors),
             menu: menu(w, self.manager),
+            scripts: self.plugins.menu(),
             next: next.map_or(String::new(), |(f, day)| {
                 format!("{}, {}", self.fixture_text(f), day_cell(day).text)
             }),
@@ -427,6 +451,7 @@ impl Game {
         let known = self.openings();
         self.sim.advance_day();
         self.dirty = true;
+        let comments = self.plugins.stops(&mut self.sim, self.manager);
         let w = self.sim.world();
         if let Some(club) = had.filter(|_| self.club().is_none()) {
             self.screen = Screen::News(None);
@@ -443,6 +468,11 @@ impl Game {
                 text: news_text(w, n),
             })
             .collect();
+        let comments = comments.into_iter().take(TOLD).map(|c| Said {
+            good: c.tone != Tone::Bad,
+            text: c.text,
+        });
+        said.extend(comments);
         if let Some((f, _)) = played {
             let score = w.fixtures[f.index()].score.as_ref();
             let score = score.map_or(String::new(), ofm_view::score_text);
@@ -461,6 +491,17 @@ impl Game {
         }
         said
     }
+}
+
+/// The scripts of the contents of a folder; of two with the same name, the first.
+fn installed(folder: &Path) -> Plugins {
+    let mut packs: Vec<Pack> = find(folder)
+        .into_iter()
+        .filter_map(|f| f.pack.ok())
+        .collect();
+    let mut known = BTreeSet::new();
+    packs.retain(|p| known.insert(p.manifest.id.clone()));
+    Plugins::load(&packs)
 }
 
 fn capital(text: String) -> String {
@@ -499,7 +540,8 @@ pub fn data() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use ofm_rules::Story;
+    use ofm_rules::{RuleSet, Story};
+    use ofm_sim::new_game;
 
     use super::*;
 
@@ -517,6 +559,7 @@ mod tests {
             announced: None,
             watched: 0,
             dirty: false,
+            plugins: Plugins::load(&[]),
         };
         let club = ClubId(3);
         let taken = game.obey(Order::Take(club, "Ada Lune".into()));
@@ -549,6 +592,44 @@ mod tests {
         );
     }
 
+    /// A script may stop the days on news that would let them go by.
+    #[test]
+    fn days_stop_for_a_script_that_asks_for_it() {
+        let data = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data"));
+        let script = "fn on_event(e) { #{ text: `Vu : ${e.kind}`, stop: true, tone: \"bad\" } }";
+        let manifest = "format = 1\nid = \"vu\"\nname = \"Vu\"\nversion = \"1\"\napi = 1\n";
+        let files = [("pack.toml", manifest), ("scripts/vu.rhai", script)];
+        let files = files.map(|(path, text)| (path.to_owned(), text.to_owned()));
+        let pack = Pack::parse(&files.into()).unwrap();
+        let sim = assemble(&data, &[]).unwrap();
+        let sim = sim
+            .new_game(&GenParams::preset(WorldSize::Demo), 7)
+            .unwrap();
+        let mut game = Game {
+            sim,
+            file: PathBuf::new(),
+            manager: None,
+            screen: Screen::Clubs(None),
+            announced: None,
+            watched: 0,
+            dirty: false,
+            plugins: Plugins::load(&[pack]),
+        };
+        let club = ClubId(3);
+        assert!(game.obey(Order::Take(club, "Ada Lune".into()))[0].good);
+        let mut alone = 0;
+        for _ in 0..60 {
+            let said = game.day();
+            let by_script = said.iter().filter(|s| s.text.starts_with("Vu : ")).count();
+            assert!(by_script <= TOLD, "{said:?}");
+            if by_script > 0 && stops(game.sim.world(), club).is_empty() {
+                assert!(!said.last().unwrap().good);
+                alone += 1;
+            }
+        }
+        assert!(alone > 0, "the days would have gone by");
+    }
+
     /// Without a club, the days stop when one that would have him loses its coach.
     #[test]
     fn a_coach_without_a_club_hears_of_the_clubs_that_look_for_one() {
@@ -563,6 +644,7 @@ mod tests {
             announced: None,
             watched: 0,
             dirty: false,
+            plugins: Plugins::load(&[]),
         };
         let first = ClubId(3);
         assert!(game.obey(Order::Take(first, "Ada Lune".into()))[0].good);

@@ -1,13 +1,26 @@
 //! The first screen: take up a game again, or begin one.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{ComboBox, Grid, RichText, TextEdit, Ui};
+use ofm_content::{Found, find};
 use ofm_world::WorldSize;
 
 use crate::desk::Order;
+use crate::shell::CONTENTS;
 use crate::theme;
+
+/// Mistakes of a content shown under it.
+const MISTAKES: usize = 3;
+
+/// What is asked for on the first screen.
+pub enum Wish {
+    Play(Order),
+    /// The workshop, on this folder of contents.
+    Make(PathBuf),
+}
 
 const SIZES: [(WorldSize, &str, &str); 3] = [
     (
@@ -30,6 +43,9 @@ pub struct Start {
     pub name: String,
     size: usize,
     seed: String,
+    contents: Vec<Found>,
+    /// The ids of those the new game is made with.
+    chosen: BTreeSet<String>,
 }
 
 impl Start {
@@ -40,6 +56,8 @@ impl Start {
             name: String::new(),
             size: 1,
             seed: String::new(),
+            contents: Vec::new(),
+            chosen: BTreeSet::new(),
         };
         start.refresh();
         start
@@ -70,10 +88,13 @@ impl Start {
             .into_iter()
             .map(|(_, p)| (p.clone(), name(&p)))
             .collect();
+        self.contents = find(&self.folder.join(CONTENTS));
+        let ids = || (self.contents.iter()).filter_map(|c| c.pack.as_ref().ok());
+        (self.chosen).retain(|id| ids().any(|p| p.manifest.id == *id));
     }
 
-    pub fn show(&mut self, ui: &mut Ui) -> Option<Order> {
-        let mut order = None;
+    pub fn show(&mut self, ui: &mut Ui) -> Option<Wish> {
+        let mut wish = None;
         ui.add_space(24.0);
         ui.label(RichText::new("OpenFootManager").size(34.0).strong());
         ui.label(RichText::new("Jeu de gestion de football libre").color(theme::MUTED));
@@ -82,7 +103,7 @@ impl Start {
             ui.label(RichText::new("Reprendre").size(18.0).strong());
             for (path, name) in &self.games {
                 if ui.button(name).clicked() {
-                    order = Some(Order::Load(path.clone()));
+                    wish = Some(Wish::Play(Order::Load(path.clone())));
                 }
             }
             ui.add_space(18.0);
@@ -119,6 +140,10 @@ impl Start {
                 ui.end_row();
             });
         ui.add_space(8.0);
+        if self.contents(ui) {
+            wish = Some(Wish::Make(self.folder.join(CONTENTS)));
+        }
+        ui.add_space(8.0);
         let seed = match self.seed.trim() {
             "" => Ok(SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -139,13 +164,59 @@ impl Start {
         if button.clicked()
             && let Ok(seed) = ready
         {
-            order = Some(Order::New {
+            let contents = self.contents.iter().filter_map(|c| c.pack.as_ref().ok());
+            let chosen = contents.filter(|p| self.chosen.contains(&p.manifest.id));
+            wish = Some(Wish::Play(Order::New {
                 size: SIZES[self.size].0,
                 seed,
                 file: free_file(&self.folder, &self.name),
-            });
+                contents: chosen.cloned().collect(),
+            }));
         }
-        order
+        wish
+    }
+
+    /// What was installed, to be ticked; true when the workshop is asked for.
+    fn contents(&mut self, ui: &mut Ui) -> bool {
+        ui.label(RichText::new("Contenus").strong());
+        let mut again = false;
+        for found in &self.contents {
+            match &found.pack {
+                Ok(pack) => {
+                    let m = &pack.manifest;
+                    let mut on = self.chosen.contains(&m.id);
+                    let text = format!("{} {}", m.name, m.version);
+                    let ticked = theme::check(ui, &mut on, &text).on_hover_text(&m.description);
+                    if ticked.changed() && on {
+                        self.chosen.insert(m.id.clone());
+                    } else if ticked.changed() {
+                        self.chosen.remove(&m.id);
+                    }
+                }
+                Err(problems) => {
+                    let name = found.path.file_name().unwrap_or_default();
+                    let count = problems.len();
+                    let text = format!("{} : {count} erreur(s)", name.to_string_lossy());
+                    ui.label(RichText::new(text).color(theme::BAD));
+                    for p in problems.iter().take(MISTAKES) {
+                        ui.label(RichText::new(p.to_string()).color(theme::MUTED));
+                    }
+                }
+            }
+        }
+        if self.contents.is_empty() {
+            let folder = self.folder.join(CONTENTS);
+            let text = format!("Aucun : ils se posent dans {}", folder.display());
+            ui.label(RichText::new(text).color(theme::MUTED));
+        }
+        let make = ui.horizontal(|ui| {
+            again = ui.button("Actualiser").clicked();
+            ui.button("Ouvrir l'atelier").clicked()
+        });
+        if again {
+            self.refresh();
+        }
+        make.inner
     }
 }
 

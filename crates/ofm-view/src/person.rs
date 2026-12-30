@@ -17,7 +17,7 @@ use crate::{find_labelled, name_of, season_label, team_name};
 /// Points of a progress in a unit of an attribute.
 const POINT: i64 = 1_000_000;
 
-pub(crate) fn attr_text(attr: Attr) -> &'static str {
+pub fn attr_text(attr: Attr) -> &'static str {
     match attr {
         Attr::FirstTouch => "contrôle",
         Attr::Passing => "passe",

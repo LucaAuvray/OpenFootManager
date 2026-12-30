@@ -93,7 +93,7 @@ pub struct Pack {
     pub scripts: Vec<(String, String)>,
 }
 
-const MANIFEST: &str = "pack.toml";
+pub(crate) const MANIFEST: &str = "pack.toml";
 pub(crate) const CLUBS: &str = "clubs.csv";
 pub(crate) const PLAYERS: &str = "players.csv";
 pub(crate) const CLUB_COLUMNS: [&str; 10] = [
@@ -108,7 +108,7 @@ pub(crate) const CLUB_COLUMNS: [&str; 10] = [
     "color1",
     "color2",
 ];
-const PLAYER_COLUMNS: [&str; 14] = [
+pub(crate) const PLAYER_COLUMNS: [&str; 14] = [
     "nation",
     "club",
     "first_name",
@@ -289,11 +289,16 @@ fn read_clubs(text: &str, problems: &mut Vec<Problem>) -> Vec<ClubLine> {
 
 /// The columns of `players.csv`: who he is, then an attribute each.
 pub(crate) fn player_columns() -> Vec<String> {
-    let attrs = Attr::ALL.map(|a| name_of(&a));
+    let attrs = attributes().into_iter().map(|(name, _)| name);
     (PLAYER_COLUMNS.into_iter())
         .map(str::to_owned)
         .chain(attrs)
         .collect()
+}
+
+/// The attributes, by column.
+pub fn attributes() -> Vec<(String, Attr)> {
+    Attr::ALL.map(|a| (name_of(&a), a)).into()
 }
 
 fn read_players(text: &str, problems: &mut Vec<Problem>) -> Vec<PlayerLine> {

@@ -24,11 +24,13 @@ captures = ["dep:egui_kittest"]
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
 egui_extras = { version = "0.38.1", default-features = false }
 egui_kittest = { version = "0.38.1", features = ["eframe", "snapshot", "wgpu"], optional = true }
+ofm-content.workspace = true
 ofm-core.workspace = true
 ofm-rules.workspace = true
 ofm-sim.workspace = true
 ofm-view.workspace = true
 ofm-world.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 egui_kittest = { version = "0.38.1", features = ["eframe"] }

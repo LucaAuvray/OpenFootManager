@@ -3,8 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use eframe::egui::accesskit::Role;
 use eframe::egui::vec2;
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use ofm_app::App;
 use ofm_app::desk::Order;
 use ofm_sim::Intent;
@@ -19,6 +21,12 @@ fn settle(h: &mut Harness<App>) {
     (0..4).for_each(|_| h.step());
 }
 
+fn click(h: &mut Harness<App>, label: &str) {
+    h.get_by_role_and_label(Role::Button, label).click();
+    (0..4).for_each(|_| h.step());
+    settle(h);
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let folder: PathBuf = args.next().expect("a folder").into();
@@ -28,6 +36,10 @@ fn main() {
     std::fs::create_dir_all(&folder).expect("the folder can be made");
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
     let saves = folder.join("saves");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/orvanie");
+    let example = ofm_content::read(&example).expect("the example");
+    let home = saves.join("contenus/orvanie");
+    let _ = ofm_content::write_dir(&home, &ofm_content::Files::new(), &example); // there already
     let mut h = Harness::builder()
         .with_size(vec2(1360.0, 860.0))
         .wgpu()
@@ -40,11 +52,25 @@ fn main() {
     };
     h.step();
     shoot(&mut h, "accueil");
+    click(&mut h, "Ouvrir l'atelier");
+    shoot(&mut h, "atelier");
+    click(&mut h, "Modifier Orvanie");
+    for (i, tab) in ["Contenu", "Pays", "Clubs", "Joueurs", "Règles", "Greffons"]
+        .into_iter()
+        .enumerate()
+    {
+        click(&mut h, tab);
+        shoot(&mut h, &format!("atelier-{}", i + 1));
+    }
+    click(&mut h, "Vérifier");
+    click(&mut h, "Fermer le contenu");
+    click(&mut h, "Quitter l'atelier");
     let file = saves.join("capture.ofm");
     h.state_mut().order(Order::New {
         size: WorldSize::Demo,
         seed: 7,
         file,
+        contents: Vec::new(),
     });
     settle(&mut h);
     shoot(&mut h, "clubs");

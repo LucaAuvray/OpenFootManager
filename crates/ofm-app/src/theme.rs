@@ -1,6 +1,8 @@
 //! Colours and spacing.
 
-use eframe::egui::{Color32, Context, CornerRadius, FontId, Stroke, TextStyle, Theme, vec2};
+use eframe::egui::{
+    Color32, Context, CornerRadius, FontId, Response, Stroke, TextStyle, Theme, Ui, vec2,
+};
 use ofm_view::view::Tone;
 
 pub const BACK: Color32 = Color32::from_rgb(0x15, 0x18, 0x1d);
@@ -25,6 +27,15 @@ pub fn tone(tone: Tone) -> Color32 {
         Tone::Muted => MUTED,
         Tone::Accent => ACCENT,
     }
+}
+
+/// A box to tick, with an edge that shows on the background.
+pub fn check(ui: &mut Ui, on: &mut bool, text: &str) -> Response {
+    let ticked = ui.scope(|ui| {
+        ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, MUTED);
+        ui.checkbox(on, text)
+    });
+    ticked.inner
 }
 
 pub fn apply(ctx: &Context) {

@@ -8,5 +8,6 @@ mod pitch;
 mod shell;
 mod start;
 mod theme;
+mod workshop;
 
 pub use shell::{App, run};

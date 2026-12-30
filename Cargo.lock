@@ -2305,11 +2305,13 @@ dependencies = [
  "eframe",
  "egui_extras",
  "egui_kittest",
+ "ofm-content",
  "ofm-core",
  "ofm-rules",
  "ofm-sim",
  "ofm-view",
  "ofm-world",
+ "toml",
 ]
 
 [[package]]
