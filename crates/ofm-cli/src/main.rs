@@ -46,7 +46,8 @@ const USAGE: &str = "usage :
   ofm contenu verifier <dossier ou .ofmpack>... [--donnees <dossier>]
   ofm contenu empaqueter <dossier> <fichier.ofmpack>
   ofm contenu deballer <fichier.ofmpack> <dossier>
-  ofm contenu importer <adaptateur.toml> --source <dossier> --vers <dossier> [--donnees <dossier>]";
+  ofm contenu importer <adaptateur.toml> --source <dossier> --vers <dossier> [--donnees <dossier>]
+  ofm greffon <fichier> --contenu <dossier ou .ofmpack>... [--ecran <id>] [--argument <texte>]";
 
 /// How far `simuler` goes.
 #[derive(Debug, PartialEq, Eq)]
@@ -244,6 +245,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
             })
         }
         "contenu" => content::parse(rest).map(Command::Content),
+        "greffon" => content::parse_show(rest).map(Command::Content),
         "simuler" => {
             let (path, options) = file_and_options("simuler", rest)?;
             let span = match options[..] {

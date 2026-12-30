@@ -227,7 +227,7 @@ pub fn score_text(s: &Score) -> String {
 }
 
 /// The team's matches during its nation's current season, by date, the continental ones included.
-pub(crate) fn season_fixtures(w: &World, team: TeamId) -> Vec<FixtureId> {
+pub fn season_fixtures(w: &World, team: TeamId) -> Vec<FixtureId> {
     let Some(season) = current_season(w, w.nation_of_team(team)) else {
         return Vec::new();
     };

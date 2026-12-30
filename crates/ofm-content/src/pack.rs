@@ -5,9 +5,9 @@ use ofm_world::content::{ClubContent, PlayerContent};
 use ofm_world::{Attr, Foot, Position, TeamKind};
 use serde::{Deserialize, Serialize};
 
-use crate::Problem;
 use crate::files::{Files, is_plain};
 use crate::table::{self, NAME, Row, code, color, date, is_name, name_of, named};
+use crate::{Problem, plugins};
 
 /// Of the texts of a content. A content of another format is refused.
 pub const FORMAT: u16 = 1;
@@ -172,6 +172,8 @@ impl Pack {
         }
         if !files.contains_key(MANIFEST) {
             problems.insert(0, Problem::new(MANIFEST, "fichier absent"));
+        } else if problems.is_empty() {
+            problems = plugins::check(&pack);
         }
         if problems.is_empty() {
             Ok(pack)
@@ -392,7 +394,7 @@ fn write_clubs(clubs: &[ClubLine]) -> String {
     table::write(&CLUB_COLUMNS, clubs.iter().map(row))
 }
 
-fn iso(day: Date) -> String {
+pub(crate) fn iso(day: Date) -> String {
     let (y, m, d) = day.ymd();
     format!("{y:04}-{m:02}-{d:02}")
 }

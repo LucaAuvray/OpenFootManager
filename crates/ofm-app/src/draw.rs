@@ -1,5 +1,6 @@
 //! Draws any screen: one function per kind of block.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
@@ -24,7 +25,7 @@ const NARROW: f32 = 380.0;
 #[derive(Default)]
 pub struct Hand {
     /// Column each table is sorted by, and whether from the highest.
-    sorts: BTreeMap<&'static str, (usize, bool)>,
+    sorts: BTreeMap<Cow<'static, str>, (usize, bool)>,
     /// Numbers typed in the forms of this screen.
     forms: BTreeMap<String, Vec<i64>>,
     /// Text of the search being typed.
@@ -263,7 +264,7 @@ fn sorted(t: &Table, sort: Option<(usize, bool)>) -> Vec<usize> {
 /// Room for the widest text of a column. Only its longest texts are measured: the others are
 /// narrower, or nearly so.
 fn width(ui: &Ui, t: &Table, column: usize) -> f32 {
-    let title = t.columns[column].title;
+    let title = &t.columns[column].title;
     let longest = t.rows.iter().map(|r| r[column].text.chars().count()).max();
     let longest = longest.unwrap_or(0);
     let font = egui::TextStyle::Body.resolve(ui.style());
@@ -292,12 +293,12 @@ fn table(ui: &mut Ui, t: &Table, hand: &mut Hand) {
         ui.label(RichText::new("Rien à afficher").color(theme::MUTED));
         return;
     }
-    let mut sort = hand.sorts.get(t.name).copied();
+    let mut sort = hand.sorts.get(&t.name).copied();
     let order = sorted(t, sort);
     let widths: Vec<f32> = (0..t.columns.len()).map(|i| width(ui, t, i)).collect();
-    ScrollArea::horizontal().id_salt(t.name).show(ui, |ui| {
+    ScrollArea::horizontal().id_salt(&t.name).show(ui, |ui| {
         let mut builder = TableBuilder::new(ui)
-            .id_salt(t.name)
+            .id_salt(&t.name)
             .striped(true)
             .vscroll(false)
             .cell_layout(Layout::left_to_right(Align::Center));
@@ -326,7 +327,7 @@ fn table(ui: &mut Ui, t: &Table, hand: &mut Hand) {
                         });
                     }
                     if !c.hint.is_empty() {
-                        response.on_hover_text(c.hint);
+                        response.on_hover_text(c.hint.as_ref());
                     }
                 });
             }
@@ -348,7 +349,7 @@ fn table(ui: &mut Ui, t: &Table, hand: &mut Hand) {
         });
     });
     if let Some(sort) = sort {
-        hand.sorts.insert(t.name, sort);
+        hand.sorts.insert(t.name.clone(), sort);
     }
 }
 
@@ -423,7 +424,7 @@ mod tests {
             }]
         };
         let t = Table {
-            name: "t",
+            name: "t".into(),
             columns: vec![Column::number("n")],
             rows: vec![
                 row(Some(9), "9"),

@@ -69,7 +69,7 @@ pub(super) fn news(eye: &Eye, group: Option<Group>) -> Page {
     let next = all.partition_point(|f| w.fixtures[f.index()].score.is_some());
     let around = &all[next.saturating_sub(AROUND)..all.len().min(next + AROUND)];
     let matches = Table {
-        name: "near",
+        name: "near".into(),
         columns: fixture_columns(),
         rows: around
             .iter()

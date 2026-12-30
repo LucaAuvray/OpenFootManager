@@ -187,7 +187,7 @@ pub(super) fn clubs(eye: &Eye, nation: Option<NationId>) -> Page {
     }
     rows.sort_by_key(|r| (r[0].key, std::cmp::Reverse(r[2].key)));
     let table = Table {
-        name: "clubs",
+        name: "clubs".into(),
         columns: vec![
             Column::text("Division"),
             Column::text("Club"),
@@ -231,7 +231,7 @@ pub(super) fn finances(eye: &Eye, club: ClubId) -> Page {
     ]);
     let marked = vec![rows.len() - 1];
     let season = Table {
-        name: "season",
+        name: "season".into(),
         columns: vec![Column::text("Ligne"), Column::number("Montant")],
         rows,
         marked,
@@ -287,7 +287,7 @@ pub(super) fn finances(eye: &Eye, club: ClubId) -> Page {
         ]
     });
     let old = Table {
-        name: "past",
+        name: "past".into(),
         columns: vec![
             Column::text("Saison"),
             Column::number("Revenus"),
@@ -365,7 +365,7 @@ pub(super) fn staff(eye: &Eye, club: ClubId) -> Page {
     }
     rows.sort_by_key(|r| r[0].key);
     let table = Table {
-        name: "staff",
+        name: "staff".into(),
         columns: vec![
             Column::text("Métier"),
             Column::text("Nom"),

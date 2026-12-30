@@ -126,7 +126,7 @@ pub(super) fn market(eye: &Eye, manager: usize, club: ClubId) -> Page {
         ]
     });
     let talks = Table {
-        name: "talks",
+        name: "talks".into(),
         columns: vec![
             Column::text("Le"),
             Column::text("Joueur"),
@@ -164,7 +164,7 @@ pub(super) fn move_table(eye: &Eye, club: ClubId) -> Table {
         .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r[0].key));
     Table {
-        name: "moves",
+        name: "moves".into(),
         columns: vec![
             Column::text("Le"),
             Column::text(""),
@@ -266,7 +266,7 @@ pub(super) fn search(eye: &Eye, s: &Search) -> Page {
         ]
     });
     let table = Table {
-        name: "search",
+        name: "search".into(),
         columns: vec![
             Column::text("Poste"),
             Column::text("Joueur"),

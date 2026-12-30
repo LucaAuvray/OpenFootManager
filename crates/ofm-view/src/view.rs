@@ -1,5 +1,7 @@
 //! A screen described as data: whoever draws it knows neither the world nor the rules.
 
+use std::borrow::Cow;
+
 use ofm_core::Date;
 use ofm_rules::{Group, Position};
 use ofm_sim::{Intent, Proposal, Reply};
@@ -31,6 +33,13 @@ pub enum Screen {
     Board,
     /// The clubs of a nation, to take one.
     Clubs(Option<NationId>),
+    /// Of a script, drawn by who runs it.
+    Plugin {
+        pack: String,
+        id: String,
+        /// What the script asked to be given back.
+        arg: String,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -200,30 +209,30 @@ pub struct Bar {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Column {
-    pub title: &'static str,
-    pub hint: &'static str,
+    pub title: Cow<'static, str>,
+    pub hint: Cow<'static, str>,
     /// Aligned to the right, the highest first.
     pub number: bool,
 }
 
 impl Column {
-    pub fn text(title: &'static str) -> Column {
+    pub fn text(title: impl Into<Cow<'static, str>>) -> Column {
         Column {
-            title,
-            hint: "",
+            title: title.into(),
+            hint: "".into(),
             number: false,
         }
     }
 
-    pub fn number(title: &'static str) -> Column {
+    pub fn number(title: impl Into<Cow<'static, str>>) -> Column {
         Column {
             number: true,
             ..Column::text(title)
         }
     }
 
-    pub fn hint(mut self, hint: &'static str) -> Column {
-        self.hint = hint;
+    pub fn hint(mut self, hint: impl Into<Cow<'static, str>>) -> Column {
+        self.hint = hint.into();
         self
     }
 }
@@ -232,7 +241,7 @@ impl Column {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     /// Names it on the screen, to remember how it was sorted.
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     pub columns: Vec<Column>,
     pub rows: Vec<Vec<Cell>>,
     /// Rows that stand out: his club, the players on the list.

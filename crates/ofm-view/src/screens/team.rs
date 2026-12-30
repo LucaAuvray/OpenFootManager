@@ -98,7 +98,7 @@ fn table(eye: &Eye, team: TeamId, name: &'static str) -> Table {
         ]
     });
     Table {
-        name,
+        name: name.into(),
         columns: vec![
             Column::text("Poste"),
             Column::text("Joueur"),
@@ -553,7 +553,7 @@ pub(super) fn training(eye: &Eye, manager: usize, club: ClubId) -> Page {
         ]
     });
     let calendar = Table {
-        name: "weeks",
+        name: "weeks".into(),
         columns: vec![
             Column::text("Semaine du"),
             Column::text("Calendrier"),
@@ -578,7 +578,7 @@ pub(super) fn training(eye: &Eye, manager: usize, club: ClubId) -> Page {
         ]
     });
     let alone = Table {
-        name: "focus",
+        name: "focus".into(),
         columns: vec![
             Column::text("Poste"),
             Column::text("Joueur"),
@@ -668,7 +668,7 @@ pub(super) fn room(eye: &Eye, club: ClubId) -> Page {
         ]
     });
     let table = Table {
-        name: "room",
+        name: "room".into(),
         columns: vec![
             Column::text("Joueur"),
             Column::number("Influence")

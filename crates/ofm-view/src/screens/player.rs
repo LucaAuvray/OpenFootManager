@@ -467,7 +467,7 @@ fn career(eye: &Eye, person: PersonId) -> Block {
         },
     );
     Block::Table(Table {
-        name: "career",
+        name: "career".into(),
         columns: vec![
             Column::text("Saison"),
             Column::text("Club"),

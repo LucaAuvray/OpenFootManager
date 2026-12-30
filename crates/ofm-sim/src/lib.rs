@@ -21,6 +21,7 @@ mod training;
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{mem, thread};
 
@@ -286,6 +287,15 @@ impl Simulation {
 
     pub fn world(&self) -> &World {
         &self.world
+    }
+
+    /// Lends the world to code that keeps what it is given, such as a script engine. Nothing can change meanwhile; a reader
+    /// that keeps it past the call only costs a copy.
+    pub fn lend<R>(&mut self, read: impl FnOnce(&Rc<World>) -> R) -> R {
+        let world = Rc::new(mem::take(&mut self.world));
+        let out = read(&world);
+        self.world = Rc::unwrap_or_clone(world);
+        out
     }
 
     pub fn into_world(self) -> World {

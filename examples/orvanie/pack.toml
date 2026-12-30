@@ -3,5 +3,6 @@ id = "orvanie"
 name = "Orvanie"
 version = "1.0"
 authors = ["OpenFootManager"]
-description = "Un pays inventé : deux divisions de douze clubs, trois tours de championnat, quelques joueurs. À copier pour commencer le vôtre."
+description = "Un pays inventé : deux divisions de douze clubs, trois tours de championnat, quelques joueurs, un écran de plus. À copier pour commencer le vôtre."
 license = "GPL-3.0-or-later"
+api = 1  # la version des fonctions que les greffons appellent

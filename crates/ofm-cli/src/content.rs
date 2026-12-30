@@ -3,7 +3,14 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use ofm_content::{Files, Pack, Problem, Setup, archive, assemble, import, read, write_dir};
+use ofm_content::{
+    Files, Pack, Plugins, Problem, Setup, archive, assemble, import, read, write_dir,
+};
+
+use ofm_sim::Simulation;
+use ofm_view::view;
+use ofm_view::view::{Block, Screen};
+use ofm_world::load;
 
 use crate::file_and_options;
 
@@ -16,6 +23,13 @@ pub enum Order {
     Check(Vec<PathBuf>, PathBuf),
     Pack(PathBuf, PathBuf),
     Unpack(PathBuf, PathBuf),
+    /// What the scripts of contents show of a game: their list, or a screen.
+    Show {
+        game: PathBuf,
+        contents: Vec<PathBuf>,
+        screen: Option<String>,
+        arg: String,
+    },
     Import {
         adapter: PathBuf,
         source: PathBuf,
@@ -72,6 +86,29 @@ pub fn parse(rest: &[String]) -> Result<Order, String> {
         }
         other => Err(format!("contenu : « {other} » inconnu")),
     }
+}
+
+/// The words after `greffon`.
+pub fn parse_show(rest: &[String]) -> Result<Order, String> {
+    let (game, options) = file_and_options("greffon", rest)?;
+    let (mut contents, mut screen, mut arg) = (Vec::new(), None, String::new());
+    for (option, value) in options {
+        match option {
+            "--contenu" => contents.push(value.into()),
+            "--ecran" => screen = Some(value.to_owned()),
+            "--argument" => arg = value.to_owned(),
+            _ => return Err(format!("greffon : option inconnue : {option}")),
+        }
+    }
+    if contents.is_empty() {
+        return Err("greffon : --contenu <dossier ou .ofmpack> attendu".into());
+    }
+    Ok(Order::Show {
+        game,
+        contents,
+        screen,
+        arg,
+    })
 }
 
 /// The error of a command, one problem a line.
@@ -131,6 +168,43 @@ pub fn run(order: &Order) -> Result<(), Box<dyn Error>> {
             write_dir(to, &Files::new(), &files).map_err(|p| told(vec![p]))?;
             println!("{} : {} textes", to.display(), files.len());
         }
+        Order::Show {
+            game,
+            contents,
+            screen,
+            arg,
+        } => {
+            let world = load(game).map_err(|e| format!("{} : {e}", game.display()))?;
+            let mut plugins = Plugins::load(&open(contents)?);
+            let mut sim = Simulation::new(world);
+            let manager = (!sim.world().managers.is_empty()).then_some(0);
+            let menu = plugins.menu();
+            let Some(asked) = screen else {
+                for (title, screen) in &menu {
+                    if let Screen::Plugin { pack, id, .. } = screen {
+                        println!("--ecran {id} : {title} ({pack})");
+                    }
+                }
+                let mut feed = view(sim.world(), manager, &Screen::News(None));
+                plugins.comment(&mut sim, manager, &mut feed);
+                println!("\nActualités, commentaires des greffons compris");
+                print!("{}", plain(&feed.blocks));
+                return Ok(());
+            };
+            let found = menu.into_iter().find_map(|(_, screen)| match screen {
+                Screen::Plugin { pack, id, .. } if id == *asked => Some(Screen::Plugin {
+                    pack,
+                    id,
+                    arg: arg.clone(),
+                }),
+                _ => None,
+            });
+            let found =
+                found.ok_or_else(|| format!("aucun écran « {asked} » dans ces contenus"))?;
+            let shown = plugins.view(&mut sim, manager, &found);
+            println!("{} — {}", shown.title, shown.note);
+            print!("{}", plain(&shown.blocks));
+        }
         Order::Import {
             adapter,
             source,
@@ -152,6 +226,41 @@ pub fn run(order: &Order) -> Result<(), Box<dyn Error>> {
         }
     }
     Ok(())
+}
+
+/// The blocks a script can make, as text.
+fn plain(blocks: &[Block]) -> String {
+    let mut out = String::new();
+    for block in blocks {
+        match block {
+            Block::Heading(text) => out += &format!("\n{text}\n"),
+            Block::Lines(cells) => cells.iter().for_each(|c| out += &format!("  {}\n", c.text)),
+            Block::Bars(bars) => bars
+                .iter()
+                .for_each(|b| out += &format!("  {} : {} sur {}\n", b.label, b.text, b.max)),
+            Block::Table(t) => {
+                let titles = t.columns.iter().map(|c| c.title.as_ref()).collect();
+                let rows = (t.rows.iter()).map(|r| r.iter().map(|c| c.text.as_str()).collect());
+                let all: Vec<Vec<&str>> = std::iter::once(titles).chain(rows).collect();
+                let wide = |i: usize| all.iter().map(|r| r[i].chars().count()).max().unwrap_or(0);
+                let widths: Vec<usize> = (0..t.columns.len()).map(wide).collect();
+                for row in &all {
+                    for ((text, width), column) in row.iter().zip(&widths).zip(&t.columns) {
+                        out += &if column.number {
+                            format!("  {text:>width$}")
+                        } else {
+                            format!("  {text:<width$}")
+                        };
+                    }
+                    out.truncate(out.trim_end().len());
+                    out.push('\n');
+                }
+            }
+            Block::Columns(sides) => sides.iter().for_each(|side| out += &plain(side)),
+            _ => {}
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -199,6 +308,26 @@ mod tests {
             "jeter a",
         ] {
             assert!(parse(&args(line)).is_err(), "{line}");
+        }
+    }
+
+    #[test]
+    fn parses_what_a_script_shows() {
+        let show = Order::Show {
+            game: "m.ofm".into(),
+            contents: vec!["a".into()],
+            screen: Some("s".into()),
+            arg: "3".into(),
+        };
+        let line = "m.ofm --contenu a --ecran s --argument 3";
+        assert_eq!(parse_show(&args(line)), Ok(show));
+        for line in [
+            "",
+            "m.ofm",
+            "m.ofm --ecran s",
+            "m.ofm --contenu a --taille 3",
+        ] {
+            assert!(parse_show(&args(line)).is_err(), "{line}");
         }
     }
 

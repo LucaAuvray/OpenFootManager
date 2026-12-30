@@ -78,7 +78,7 @@ pub(super) fn fixtures(eye: &Eye, club: ClubId) -> Page {
     let played = next.unwrap_or(rows.len());
     let note = format!("{played} matchs joués, {} à venir", rows.len() - played);
     let table = Table {
-        name: "fixtures",
+        name: "fixtures".into(),
         columns: fixture_columns(),
         rows,
         marked: next.into_iter().collect(),
@@ -107,7 +107,7 @@ pub(super) fn figures_table(report: &Report) -> Block {
         ]
     });
     Block::Table(Table {
-        name: "figures",
+        name: "figures".into(),
         columns: vec![
             Column::text("Domicile"),
             Column::text(""),
@@ -163,7 +163,7 @@ pub(super) fn one_match(eye: &Eye, id: FixtureId) -> Page {
         ]
     });
     let causes = Table {
-        name: "causes",
+        name: "causes".into(),
         columns: vec![
             Column::number("Buts").hint("En plus pour l'équipe à domicile, en moins pour l'autre"),
             Column::text("Cause"),
@@ -200,7 +200,7 @@ pub(super) fn one_match(eye: &Eye, id: FixtureId) -> Page {
                 ]
             });
         let table = Table {
-            name: ["home", "away"][side],
+            name: ["home", "away"][side].into(),
             columns: vec![
                 Column::text("Poste"),
                 Column::text("Joueur"),
@@ -297,7 +297,7 @@ pub(super) fn edition(eye: &Eye, id: EditionId) -> Page {
                 ]
             });
             let table = Table {
-                name: "table",
+                name: "table".into(),
                 rows: rows.collect(),
                 columns: vec![
                     Column::number("#"),
@@ -327,7 +327,7 @@ pub(super) fn edition(eye: &Eye, id: EditionId) -> Page {
     let next = all.partition_point(|f| w.fixtures[f.index()].score.is_some());
     let around = &all[next.saturating_sub(20)..all.len().min(next + 20)];
     let table = Table {
-        name: "around",
+        name: "around".into(),
         columns: fixture_columns(),
         rows: around.iter().map(|f| fixture_row(eye, *f, None)).collect(),
         marked: Vec::new(),
@@ -335,32 +335,34 @@ pub(super) fn edition(eye: &Eye, id: EditionId) -> Page {
     let matches = vec![heading("Matchs"), Block::Table(table)];
 
     let mut best = Vec::new();
-    let mut top =
-        |title: &str, name, rows: Vec<&PlayerSeason>, text: &dyn Fn(&PlayerSeason) -> Cell| {
-            if rows.is_empty() {
-                return;
-            }
-            let rows = rows.into_iter().map(|s| {
-                vec![
-                    text(s),
-                    eye.who(s.person),
-                    team_cell(eye, s.team),
-                    Cell::count(s.matches),
-                ]
-            });
-            let table = Table {
-                name,
-                columns: vec![
-                    Column::number(""),
-                    Column::text("Joueur"),
-                    Column::text("Club"),
-                    Column::number("Matchs"),
-                ],
-                rows: rows.collect(),
-                marked: Vec::new(),
-            };
-            best.push(vec![heading(title), Block::Table(table)]);
+    let mut top = |title: &str,
+                   name: &'static str,
+                   rows: Vec<&PlayerSeason>,
+                   text: &dyn Fn(&PlayerSeason) -> Cell| {
+        if rows.is_empty() {
+            return;
+        }
+        let rows = rows.into_iter().map(|s| {
+            vec![
+                text(s),
+                eye.who(s.person),
+                team_cell(eye, s.team),
+                Cell::count(s.matches),
+            ]
+        });
+        let table = Table {
+            name: name.into(),
+            columns: vec![
+                Column::number(""),
+                Column::text("Joueur"),
+                Column::text("Club"),
+                Column::number("Matchs"),
+            ],
+            rows: rows.collect(),
+            marked: Vec::new(),
         };
+        best.push(vec![heading(title), Block::Table(table)]);
+    };
     top(
         "Buteurs",
         "scorers",

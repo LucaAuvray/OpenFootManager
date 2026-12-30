@@ -162,6 +162,10 @@ pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
         (Screen::Club(club), ..) => club::club(&eye, *club),
         (Screen::Staff(club), ..) => club::staff(&eye, *club),
         (Screen::Clubs(nation), ..) => club::clubs(&eye, *nation),
+        (Screen::Plugin { pack, id, .. }, ..) => {
+            let say = format!("Le greffon {pack}/{id} n'est pas installé.");
+            Page::new("Greffon", "", vec![lines([say])])
+        }
         (Screen::Live(clock), Some(_), Some(m)) => live::live(&eye, m, *clock),
         (Screen::Tactics, Some(club), Some(m)) => team::tactics(&eye, m, club),
         (Screen::Training, Some(club), Some(m)) => team::training(&eye, m, club),

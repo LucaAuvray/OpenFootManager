@@ -2,9 +2,12 @@
 //! nothing of them.
 
 mod adapter;
+mod api;
 mod assemble;
+mod blocks;
 mod files;
 mod pack;
+mod plugins;
 mod table;
 
 use std::fmt;
@@ -13,6 +16,7 @@ pub use adapter::{Import, import};
 pub use assemble::{Setup, assemble};
 pub use files::{Files, archive, read, read_archive, write_dir};
 pub use pack::{ClubLine, DivisionFile, FORMAT, Manifest, NationFile, Pack, PlayerLine};
+pub use plugins::{API_VERSION, Plugins, Told};
 
 /// Something to put right in a content, and where.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
