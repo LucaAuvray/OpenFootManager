@@ -75,5 +75,6 @@ pub use stage_plan::{
     plan_competition,
 };
 pub use tactics::{
-    Call, Decision, ELEVEN, Formation, MAX_SQUAD, Orders, PlayingRole, Slot, Tactics, Tendencies,
+    Call, Decision, ELEVEN, Formation, MAX_SQUAD, Orders, PlayingRole, Shape, Slot, Tactics,
+    Tendencies,
 };

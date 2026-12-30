@@ -316,6 +316,27 @@ mod tests {
         (sim, me)
     }
 
+    #[test]
+    fn the_formation_a_club_is_built_for_is_told() {
+        let (sim, me) = game();
+        let mut w = sim.into_world();
+        let club = ClubId(3);
+        let name = |w: &World| {
+            let system = w.system_of(club, w.meta.today);
+            w.rules.tactics.formations[system].name.clone()
+        };
+        let told = crate::life::coach_text(&w, club);
+        assert!(told.ends_with(&format!("système {}", name(&w))), "{told}");
+        // the one he asks for from now on
+        let other = (w.system_of(club, w.meta.today) as u8 + 1) % 6;
+        w.managers[me].plan = Some(ofm_world::Plan {
+            formation: other,
+            ..Default::default()
+        });
+        let now = crate::life::coach_text(&w, club);
+        assert!(now != told && now.ends_with(&name(&w)), "{now}");
+    }
+
     /// Two humans, one of them after a player of the other.
     #[test]
     fn an_offer_between_humans_shows_on_both_sides() {

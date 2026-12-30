@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 9 terminé** (recruteurs et rapports), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
+**État : jalon 10 terminé** (système de jeu des clubs), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
 
 ## Documents de référence (source de vérité)
 
@@ -78,7 +78,7 @@ crates/
                supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
                montées, descentes et saison suivante planifiée ; `continental/` : ouverture, tours
                préliminaires, phase de ligue, phase finale, coefficients ; `rest.rs` : repos de
-               3 jours, matchs décalés ou reportés ; `selection.rs` : onze et consignes de l'IA ;
+               3 jours, matchs décalés ou reportés ; `selection.rs` : onze et consignes de l'IA, fidèle au système de son club (`World::system_of`) ;
                `matchday.rs` : matchs joués en lots parallèles, forme, blessures, cartons,
                suspensions, statistiques, rejeu d'un match ; `finance.rs` : billetterie, paie, bilan de
                saison ; `control.rs` : contrôle financier ; `market/` : besoins, recherche, réponses
@@ -115,7 +115,7 @@ data/          règles livrées, lues par `ofm nouveau` puis copiées dans la pa
                entraînement, fatigue, vérifiés par milestone4), dressing_room.toml et press.toml (vestiaire, direction,
                entraîneurs ; questions et réponses, vérifiés par milestone5), scouting.toml (recruteurs, vérifié par milestone9), news.toml (sujets, textes et arrêts du fil d'actualités), match.toml (réglages du moteur, liste des
                blessures, calibrés par ofm-match/tests/ et les deux tests précédents), tactics.toml
-               (formations et rôles)
+               (formations, leur fréquence et rôles, vérifiés par milestone10)
 ```
 
 Flux unique : l'interface (ou la CLI, ou un client multijoueur) envoie une **intention** →

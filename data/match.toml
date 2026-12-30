@@ -392,8 +392,10 @@ missing = 1.2
 share = 0.33
 
 # L'entraîneur géré par l'ordinateur : ce que la fatigue retire à un joueur à ses yeux, l'écart de
-# niveau qui vaut un cran de consigne, et ce que vaut le terrain.
+# niveau qui vaut un cran de consigne, ce que vaut le terrain, et de quelle part une autre formation doit
+# rendre le onze meilleur pour qu'il quitte la sienne.
 [coach]
 rest = 0.6
 gap_step = 1.5
 ground = 0.5
+faith = 0.01

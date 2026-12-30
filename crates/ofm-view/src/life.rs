@@ -338,14 +338,17 @@ pub fn climate_text(climate: Climate) -> &'static str {
     }
 }
 
+/// Who coaches a club, since when, and the formation its squad is built for.
 pub fn coach_text(w: &World, club: ClubId) -> String {
-    match w.head_coach(club, w.meta.today) {
+    let who = match w.head_coach(club, w.meta.today) {
         Some((person, contract)) => {
             let start = short(w.contracts[contract.index()].start);
             format!("{}, en poste depuis le {start}", person_name(w, person))
         }
         None => "aucun, un adjoint assure l'intérim".into(),
-    }
+    };
+    let system = &w.rules.tactics.formations[w.system_of(club, w.meta.today)];
+    format!("{who}, système {}", system.name)
 }
 
 /// The dressing room, the most listened to first.

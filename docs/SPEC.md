@@ -419,6 +419,12 @@ collectives (hauteur, pressing, largeur, rythme, construction) et des consignes 
 (marquage, liberté, tirs de loin). Les consignes doivent produire des effets mesurables et
 explicables, pas des placebo. Aucune ne doit gagner un match à elle seule : chacune a son prix.
 
+**Dans le jeu (jalon 10) : le système d'un club.** Chaque entraîneur a une formation à lui, tirée une fois pour toutes selon la
+fréquence des formations (`popularity` dans `tactics.toml`). Le système d'un club est celle qu'un humain a choisie, sinon celle de son dernier
+entraîneur géré par l'ordinateur : un humain qui n'a rien choisi garde celui pour lequel son effectif a été bâti. L'entraîneur joue
+son système quatre fois sur cinq, et en change quand les joueurs du jour rendent une autre formation nettement meilleure (`coach.faith`).
+Mesures, sources et choix : `docs/superpowers/specs/2026-12-30-jalon-10-systeme-de-jeu-design.md`.
+
 Conception, cibles de calibrage et choix du jalon 2 :
 `docs/superpowers/specs/2026-12-28-jalon-2-moteur-de-match-design.md`.
 
@@ -506,7 +512,9 @@ libres. Un club qui ne peut pas remplir une feuille de match garde tout le monde
   d'après ce qu'il croit. Le vendeur connaît son joueur. La part des minutes jouées par les recrues n'en est pas changée.
 
 La CLI (`joueur`, `effectif`) montre la vérité : c'est l'outil de l'observateur. *Reporté :* embauche de recruteurs, frais de voyage, rapport sur le
-prochain adversaire. *À corriger :* les recrues d'été jouent environ 30 % des minutes, contre 54 à 57 % en réalité ; les clubs achètent sans regarder leur formation.
+prochain adversaire. *À corriger :* un club fait venir quatre à cinq joueurs
+par an, contre une dizaine en réalité : ses recrues d'été jouent un dixième de ses minutes en première division, contre 16 à 30 %. Doubler les
+arrivées demande d'abord de la place dans la sauvegarde.
 
 ---
 
@@ -589,6 +597,10 @@ candidats et conclut au plus une affaire ; les réflexions se font en parallèle
 affaires s'appliquent une par une dans un ordre fixe. Le choix porte son score en quatre parts : besoin,
 valeur, finances, calendrier. Depuis le jalon 4, un club ne revend pas avant six mois un joueur venu d'ailleurs,
 renonce à celui qui sera absent plus d'un mois et cherche un remplaçant à celui qui l'est pour plus de deux.
+
+**Dans le jeu (jalon 10).** Un club veut 25 joueurs, dont 3 gardiens, répartis selon les places de son système (§11.6). Chaque joueur y compte au poste
+qu'il connaît le mieux parmi ceux de la formation, avec son niveau à ce poste ; celui qui n'en connaît aucun est en trop : il coûte moins cher et
+n'est pas prolongé. Changer d'entraîneur change donc les besoins, les statuts et les ventes. *Reporté :* choisir un entraîneur selon l'effectif.
 
 **Dans le jeu (jalon 5).** Un club sans entraîneur est confié à un adjoint pendant trois à vingt et un jours, puis
 choisit parmi une quarantaine de candidats selon cinq notes gardées comme raison : compétence, réputation, pays,
@@ -674,6 +686,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 7 | Éditeur, modding, import | un contenu communautaire se charge |
 | 8 | Multijoueur asynchrone | deux managers terminent une saison |
 | 9 | Recruteurs et rapports | un étranger jamais vu est connu à deux niveaux près ; suivi une demi-saison, à un demi-niveau près |
+| 10 | Système de jeu et recrutement pour lui | sur deux saisons, une recrue d'été a sa place dans la formation du jour neuf fois sur dix ; une équipe joue sa formation principale dans 60 à 85 % de ses matchs |
 
 ---
 

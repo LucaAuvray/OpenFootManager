@@ -38,7 +38,7 @@ fn player(w: &World, club: ClubId, status: Status) -> Member {
     let wanted = |m: &&Member| {
         w.contracts[m.contract.index()].end > season_end
             && m.position != Position::Goalkeeper
-            && squad.status(w, m.person) == Some(status)
+            && squad.status(m.person) == Some(status)
     };
     *(squad.members.iter()).find(wanted).expect("such a player")
 }
@@ -429,7 +429,8 @@ fn a_banned_club_still_fields_a_team_of_players_without_a_club() {
     let known = sim.world.contracts.len();
     sim.advance_until(d(2027, 3, 1));
     let w = &sim.world;
-    assert!(w.contracts[known..].iter().all(|c| c.team != team));
+    let player = |c: &&Contract| c.team == team && w.persons[c.person.index()].is_player();
+    assert_eq!(w.contracts[known..].iter().filter(player).count(), 0);
 }
 
 #[test]
@@ -1232,6 +1233,83 @@ fn a_club_whose_coach_recruits_buys_and_sells_nothing_on_its_own() {
     );
     let limit = profile(w, NationId(0)).registration().squad;
     assert!(trimmed.len() == before.len() || trimmed.len() >= usize::from(limit));
+    assert_eq!(w.validate(), Ok(()));
+}
+
+/// The club plays this formation from now on.
+fn plays(w: &mut World, club: ClubId, name: &str) {
+    let formations = &w.rules.tactics.formations;
+    let formation = formations.iter().position(|f| f.name == name).unwrap() as u8;
+    let me = (w.manager_of(club)).unwrap_or_else(|| human(w, club));
+    w.managers[me].plan = Some(ofm_world::Plan {
+        formation,
+        ..ofm_world::Plan::default()
+    });
+}
+
+fn natural(w: &World, club: ClubId, at: Position) -> Vec<PersonId> {
+    let all = squad(w, club).members.into_iter().map(|m| m.person);
+    all.filter(|p| w.persons[p.index()].best_position() == at)
+        .collect()
+}
+
+#[test]
+fn a_club_looks_for_the_players_its_formation_asks_for() {
+    let mut w = world_on(d(2026, 7, 10));
+    let needs = |w: &World| {
+        let all = squad(w, A).needs(w).into_iter();
+        all.map(|n| n.position).collect::<Vec<_>>()
+    };
+    for (name, wanted, useless) in [
+        ("4-4-2", Position::WideMid, Position::Winger),
+        ("4-3-3", Position::Winger, Position::WideMid),
+    ] {
+        plays(&mut w, A, name);
+        let mut open = w.clone();
+        for at in [wanted, useless] {
+            for p in natural(&open, A, at) {
+                open.persons[p.index()].fit_from = d(2027, 7, 1);
+            }
+        }
+        let needs = needs(&open);
+        assert!(needs.contains(&wanted), "{name} : {needs:?}");
+        assert!(!needs.contains(&useless), "{name} : {needs:?}");
+    }
+}
+
+#[test]
+fn a_player_counts_where_the_formation_has_a_place_for_him() {
+    let mut w = world_on(d(2026, 7, 10));
+    plays(&mut w, A, "4-4-2");
+    let striker = natural(&w, A, Position::Striker)[0];
+    // the best of all, wherever he plays
+    let p = &mut w.persons[striker.index()];
+    p.attrs = [20; Attr::COUNT];
+    p.positions = [0; Position::COUNT];
+    p.positions[Position::Winger as usize] = 20;
+    let level = p.ability();
+    let status = |w: &World| squad(w, A).status(striker);
+    let place = |w: &World| squad(w, A).place(w, striker, level);
+    let member = |w: &World| {
+        let all = squad(w, A).members;
+        *all.iter().find(|m| m.person == striker).unwrap()
+    };
+    // no winger in this formation, and he knows nothing else
+    assert_eq!(
+        (status(&w), place(&w)),
+        (Some(Status::Surplus), Status::Surplus)
+    );
+    // he can help on the side of the midfield, less well than on the wing
+    w.persons[striker.index()].positions[Position::WideMid as usize] = 10;
+    let m = member(&w);
+    assert_eq!((m.position, m.ability), (Position::WideMid, level));
+    let loss = w.rules.matches.duel.unfamiliar_loss / 2.0;
+    assert_eq!(m.here, (level as f32 * (1.0 - loss)) as i32);
+    assert_eq!((status(&w), place(&w)), (Some(Status::Key), Status::Key));
+    // another coach, and he is at home
+    plays(&mut w, A, "4-3-3");
+    let m = member(&w);
+    assert_eq!((m.position, m.here), (Position::Winger, level));
     assert_eq!(w.validate(), Ok(()));
 }
 

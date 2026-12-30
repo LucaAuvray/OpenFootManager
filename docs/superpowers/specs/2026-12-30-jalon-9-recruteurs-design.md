@@ -64,6 +64,7 @@ voit son vrai niveau : les déceptions viennent de là, sans règle ajoutée.
 
 - **Critère tenu** (`milestone9`, monde standard) : un étranger jamais vu est connu à ±1,9 ou ±2,0 niveaux ; suivi de mi-août à mi-janvier, à ±0,2 à ±0,4
   dès six matchs vus. Celui qui ne joue pas reste un inconnu.
+- **Corrigé au jalon 10** : la comparaison ci-dessous mêle toutes les recrues du jeu aux seules recrues à plus de 10 M£ de l'étude ; à périmètre égal, 46 % contre 45 à 54 %.
 - **Marché** (monde standard, cinq graines, part des minutes jouées par les recrues d'été, avant puis après) : même pays 28 et 27 %, étranger 31 et
   31 %, dixième le plus cher 44 et 42 %. Les erreurs n'y changent presque rien. L'écart avec le réel (54 à 57 %) existait déjà : les clubs achètent au
   poste sans regarder leur formation. Réserver les achats payants aux titulaires et aux moins de 23 ans a été essayé (33, 37 et 42 %, un cinquième de transferts en

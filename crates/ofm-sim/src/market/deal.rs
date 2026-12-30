@@ -91,9 +91,8 @@ pub(crate) fn just_arrived(w: &World, contract: ContractId, on: Date) -> bool {
 
 /// Whether a club can do without one of its players.
 fn spares(w: &World, seller: &Squad, person: PersonId, on: Date) -> bool {
-    match seller.status(w, person) {
-        Some(Status::Surplus) => true,
-        Some(_) => seller.can_spare(w, w.persons[person.index()].best_position()),
+    match seller.members.iter().find(|m| m.person == person) {
+        Some(m) => seller.status(person) == Some(Status::Surplus) || seller.can_spare(w, m),
         None => academy(w, seller.club, on) > ACADEMY,
     }
 }
@@ -117,7 +116,7 @@ pub(crate) fn asking(
     on: Date,
 ) -> (Option<i64>, bool) {
     let rules = &w.rules.market.seller;
-    let status = seller.status(w, person);
+    let status = seller.status(person);
     // a human decides alone whether he can do without him
     let human = w.recruiter(seller.club);
     let listed = human.and_then(|m| w.managers[m].listed.iter().find(|l| l.person == person));
@@ -190,7 +189,7 @@ pub(crate) fn offered(w: &World, club: ClubId, on: Date) -> Vec<(NationId, Perso
     };
     let seniors = (squad.members.iter())
         .filter(|m| !m.borrowed && (too_dear(m) || lasting(m.contract)))
-        .filter(|m| match squad.status(w, m.person) {
+        .filter(|m| match squad.status(m.person) {
             _ if too_dear(m) || lets_go(w, m.person) => true,
             Some(Status::Surplus) => true,
             Some(Status::Rotation) => can_be_lent(w, m.contract, on),
@@ -229,7 +228,7 @@ pub(crate) fn negotiate(
     let budget = w.account(squad.club).transfer_budget;
     let from = w.owner_contract(person, start.min(today.add_days(1)));
     let seller = from.map(|c| Squad::new(w, w.club_of(c), today));
-    let status = |s: &Squad| s.status(w, person).unwrap_or(Status::Rotation);
+    let status = |s: &Squad| s.status(person).unwrap_or(Status::Rotation);
     let present = seller.as_ref().map(|s| (s.club, status(s)));
 
     let (mut fee, mut kind, mut released) = (0, ContractKind::Permanent, false);
@@ -272,7 +271,7 @@ pub(crate) fn negotiate(
         }
     }
 
-    let place = squad.place(w, need.position, seen.level, person);
+    let place = squad.place(w, person, seen.level);
     let own = squad.wage(w, seen.level);
     let room = squad.room(w);
     let mut deal = Deal {
@@ -467,7 +466,7 @@ pub(crate) fn conclude(sim: &mut Simulation, d: &Deal) {
     if let Some(from) = bought {
         let owner = sim.world.club_of(from);
         let seller = Squad::new(&sim.world, owner, today);
-        let key = seller.status(&sim.world, d.person) == Some(Status::Key);
+        let key = seller.status(d.person) == Some(Status::Key);
         if key && d.kind == ContractKind::Permanent {
             let by = sim.world.rules.life.fans.sale;
             let fans = &mut sim.world.seats[owner.index()].fans;
@@ -655,12 +654,7 @@ pub(crate) fn end_of_loan(sim: &mut Simulation, loan: ContractId) {
     let squad = Squad::new(w, club, start);
     let seasons = seasons_offered(w, person, start).min(squad.longest(w));
     let ability = w.persons[person.index()].ability();
-    let place = squad.place(
-        w,
-        w.persons[person.index()].best_position(),
-        ability,
-        person,
-    );
+    let place = squad.place(w, person, ability);
     let wage = i64::from(w.contracts[from.index()].weekly_wage);
     let offer = Offer {
         club,

@@ -392,6 +392,8 @@ settings! {
         gap_step: 0.1..=20.0,
         /// Levels he counts for playing at home.
         ground: 0.0..=5.0,
+        /// What his own formation is worth to him, as a share of the eleven: he leaves it for one better by more.
+        faith: 0.0..=0.5,
     }
     /// Points of a player's rating out of ten.
     RatingRules {

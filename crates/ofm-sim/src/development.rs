@@ -787,7 +787,9 @@ mod tests {
         let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules(), 5).unwrap();
         let review = next_review(d(2026, 9, 10));
         sim.advance_until(review);
-        let old = sim.world.squad_at(TeamId(0), review).next().unwrap();
+        let player = |p: &PersonId| sim.world.persons[p.index()].is_player();
+        let old = (sim.world.squad_at(TeamId(0), review)).find(player);
+        let old = old.unwrap();
         let p = &mut sim.world.persons[old.index()];
         (p.energy, p.load, p.played_on) = (500, 300, review.add_days(-61));
         (p.fit_from, p.ailment) = (review.add_days(-61), 3);

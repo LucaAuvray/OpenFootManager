@@ -746,6 +746,11 @@ mod tests {
     #[test]
     fn a_player_followed_is_learnt_match_after_match() {
         let mut sim = coached(1_000); // one scout
+        // nobody is hurt: he plays every match of his club
+        let rules = &mut sim.world.rules;
+        let hurt = &mut rules.matches.injury;
+        (hurt.challenge, hurt.foul, hurt.strain) = (0.0, 0.0, 0.0);
+        rules.development.medical.training = 0;
         let w = sim.world();
         let (_, there) = far_league(w);
         let best = |p: &&PersonId| {

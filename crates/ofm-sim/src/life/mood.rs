@@ -105,7 +105,7 @@ impl Group {
         let mut mates: Vec<Mate> = (squad.members.iter())
             .map(|m| {
                 let p = &w.persons[m.person.index()];
-                let status = squad.status(w, m.person).expect("one of its players");
+                let status = squad.status(m.person).expect("one of its players");
                 let since = on.days() - w.contracts[m.contract.index()].start.days();
                 let months = since.max(0) / MONTH;
                 let weight = i32::from(p.attr(Attr::Leadership)) * i32::from(rules.leadership) / 10
@@ -292,7 +292,8 @@ mod tests {
         let g = Group::new(w, CLUB, w.meta.today);
         let of = |i: &usize| {
             let m = g.mind(w, *i);
-            g.mates[*i].status == Status::Key && !m.patient
+            // neither a boy nor a veteran, who expect less
+            g.mates[*i].status == Status::Key && !m.patient && m.expected > 60
         };
         (0..g.mates.len()).find(of).expect("a key player")
     }

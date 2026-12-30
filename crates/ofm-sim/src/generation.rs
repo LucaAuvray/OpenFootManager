@@ -5,7 +5,7 @@ use std::cmp::Reverse;
 
 use ofm_core::{Rng, Stream};
 use ofm_rules::Position;
-use ofm_world::generate::{Newcomer, U19_SHAPE, add_newcomer};
+use ofm_world::generate::{Newcomer, UNDER_19S, add_newcomer};
 use ofm_world::{
     ClubId, Contract, ContractId, ContractKind, EditionId, NationId, PersonId, SeasonId, TeamKind,
     World, share,
@@ -94,7 +94,7 @@ fn leave_academy(sim: &mut Simulation, club: ClubId, nation: NationId) {
     }
     youths.sort_unstable();
     let longer = contract_end(w, nation, start, 2);
-    let (depth, full) = (rules.depth, rules.full_squad());
+    let full = rules.full_squad();
     for id in younger {
         cut(sim, id, longer);
     }
@@ -104,8 +104,7 @@ fn leave_academy(sim: &mut Simulation, club: ClubId, nation: NationId) {
         let signed = w.next_contract(person, today).is_some();
         let p = &w.persons[person.index()];
         let squad = ClubSquad::new(w, club, start);
-        let position = p.best_position();
-        let missing = squad.at(position).len() < usize::from(depth[position as usize]);
+        let missing = squad.lacks(w, person);
         let hope = outlook(w, person, today) - squad.target;
         let short = squad.members.len() < MATCH_SQUAD;
         let wage = share(squad.wage(w, p.ability()), FIRST_WAGE).max(LEAST_WAGE);
@@ -152,9 +151,9 @@ fn join_academy(
     let end = contract_end(w, nation, start, FIRST_CONTRACT);
     let key = 1 << 40 | u64::from(club.0) << 16 | start.ymd().0 as u64;
     let mut rng = Rng::substream(w.meta.seed, Stream::Generation, key);
+    let shape = w.rules.tactics.common_squad(UNDER_19S.0, UNDER_19S.1);
     for position in Position::ALL {
-        let wanted = U19_SHAPE[position as usize];
-        for _ in have[position as usize]..wanted {
+        for _ in have[position as usize]..shape[position as usize] {
             let w = &mut sim.world;
             let new = Newcomer {
                 nation,
@@ -243,9 +242,8 @@ mod tests {
                 have[w.persons[p.index()].best_position() as usize] += 1;
                 assert!((15..LEAVES_ACADEMY).contains(&age(p)), "{c:?} {}", age(p));
             }
-            for position in Position::ALL {
-                assert!(have[position as usize] >= U19_SHAPE[position as usize]);
-            }
+            let shape = w.rules.tactics.common_squad(UNDER_19S.0, UNDER_19S.1);
+            assert!(have.iter().zip(shape).all(|(have, least)| *have >= least));
             let seniors: Vec<PersonId> = w.squad_at(w.senior_team(c), today).collect();
             assert!(
                 (seniors.iter()).all(|p| w.persons[p.index()].role != Role::Retired),
@@ -270,7 +268,10 @@ mod tests {
         let (old, young) = (free.next().unwrap(), free.next().unwrap());
         // two years without a club at 29, one year at 29, still under contract at 40
         let mut ended = |club: u32, birth: Date, end: Date| {
-            let id = w.contracts_of_team(w.senior_team(ClubId(club)))[4];
+            let team = w.contracts_of_team(w.senior_team(ClubId(club)));
+            let plays =
+                |id: &&ContractId| w.persons[w.contracts[id.index()].person.index()].is_player();
+            let id = *team.iter().find(plays).unwrap();
             let person = w.contracts[id.index()].person;
             w.contracts[id.index()].end = end;
             w.persons[person.index()].birth = birth;

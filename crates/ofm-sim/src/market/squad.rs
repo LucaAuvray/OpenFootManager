@@ -1,9 +1,10 @@
-//! A club looking at its own squad: who counts, what is missing, what it can pay.
+//! A club looking at its own squad: who counts in the formation it plays, what is missing, what it can pay.
 
 use std::cmp::Reverse;
 
 use ofm_core::Date;
-use ofm_rules::{Market, Position};
+use ofm_match::familiarity_factor;
+use ofm_rules::{Position, Shape};
 use ofm_world::{ClubId, ContractId, ContractKind, NationId, PersonId, TeamKind, World, share};
 
 /// What a player is to his club.
@@ -18,9 +19,11 @@ pub enum Status {
 pub(crate) struct Member {
     pub person: PersonId,
     pub contract: ContractId,
+    /// Where he plays in the formation of the club; his own position when it has no place for him.
     pub position: Position,
-    /// Tenths of a level.
+    /// Tenths of a level, at his own position then at this one.
     pub ability: i32,
+    pub here: i32,
     /// Borrowed from another club.
     pub borrowed: bool,
     /// Takes a place among the players registered, and among the foreigners.
@@ -40,7 +43,7 @@ fn away(w: &World, person: PersonId, on: Date) -> bool {
 impl Member {
     /// By position, the best first.
     fn order(&self) -> (usize, Reverse<i32>, PersonId) {
-        (self.position as usize, Reverse(self.ability), self.person)
+        (self.position as usize, Reverse(self.here), self.person)
     }
 }
 
@@ -60,6 +63,9 @@ pub(crate) struct Squad {
     pub target: i32,
     /// Wages of the club over those of the market, in thousandths.
     pub scale: i64,
+    /// Players its formation starts in each position, and those it wants there.
+    starters: Shape,
+    depth: Shape,
 }
 
 /// A place to fill.
@@ -72,12 +78,19 @@ pub(crate) struct Need {
     pub range: (i32, i32),
 }
 
-/// Players of a position who start.
-fn starters(rules: &Market, position: Position) -> usize {
-    match position {
-        Position::Goalkeeper => 1,
-        _ => usize::from(rules.depth[position as usize]).div_ceil(2),
-    }
+/// Where a player of this level plays in a formation that starts `starters`, and his level there: of the positions
+/// it has, the one he knows best. One who knows none of them keeps his own.
+fn seat(w: &World, starters: &Shape, person: PersonId, level: i32) -> (Position, i32) {
+    let p = &w.persons[person.index()];
+    let own = p.best_position();
+    let known = (Position::ALL.into_iter())
+        .filter(|&at| starters[at as usize] > 0 && p.positions[at as usize] > 0)
+        .max_by_key(|&at| (p.positions[at as usize], at == own, Reverse(at as usize)));
+    let Some(at) = known else {
+        return (own, level);
+    };
+    let kept = familiarity_factor(p.positions[at as usize], &w.rules.matches);
+    (at, (level as f32 * kept) as i32)
 }
 
 /// Whether a player takes one of the places of a club: old enough, and foreign or not.
@@ -94,6 +107,8 @@ impl Squad {
         let rules = &w.rules.market;
         let senior = w.senior_team(club);
         let nation = w.nation_of_team(senior);
+        let system = &w.rules.tactics.formations[w.system_of(club, on)];
+        let (starters, depth) = (system.places(), system.squad(rules.keepers, rules.outfield));
         let mut members = Vec::with_capacity(32);
         let (mut players, mut others) = (0, 0);
         for &team in w.teams_of_club(club) {
@@ -114,11 +129,13 @@ impl Squad {
                 players += cost;
                 if lent.is_none() {
                     let (registered, foreign) = registration(w, c.person, nation, on);
+                    let (position, here) = seat(w, &starters, c.person, p.ability());
                     members.push(Member {
                         person: c.person,
                         contract: id,
-                        position: p.best_position(),
+                        position,
                         ability: p.ability(),
+                        here,
                         borrowed,
                         registered,
                         foreign,
@@ -143,6 +160,8 @@ impl Squad {
             budget,
             target: target as i32,
             scale: ((budget - others) * 1_000 / (paid + missing).max(1)).clamp(600, 1_500),
+            starters,
+            depth,
         }
     }
 
@@ -152,18 +171,28 @@ impl Squad {
         &rest[..rest.partition_point(|m| m.position == position)]
     }
 
-    /// Status of a player of this ability among the others of his position.
-    pub fn place(&self, w: &World, position: Position, ability: i32, person: PersonId) -> Status {
-        let others = self.at(position).iter().filter(|m| m.person != person);
-        let better = others.filter(|m| m.ability >= ability).count();
-        let rules = &w.rules.market;
-        if better < starters(rules, position) {
+    /// What a player is with so many better than him in a position.
+    fn standing(&self, position: Position, better: usize) -> Status {
+        if better < self.starters[position as usize].into() {
             Status::Key
-        } else if better < usize::from(rules.depth[position as usize]) {
+        } else if better < self.depth[position as usize].into() {
             Status::Rotation
         } else {
             Status::Surplus
         }
+    }
+
+    /// Status of a player of this level among the others who play where he would.
+    pub fn place(&self, w: &World, person: PersonId, level: i32) -> Status {
+        let (position, here) = seat(w, &self.starters, person, level);
+        let others = self.at(position).iter().filter(|m| m.person != person);
+        self.standing(position, others.filter(|m| m.here >= here).count())
+    }
+
+    /// Whether the club has fewer players than it wants where this one would play.
+    pub fn lacks(&self, w: &World, person: PersonId) -> bool {
+        let (position, _) = seat(w, &self.starters, person, 0);
+        self.at(position).len() < self.depth[position as usize].into()
     }
 
     /// Seasons it offers at most.
@@ -175,11 +204,13 @@ impl Squad {
     pub fn add(&mut self, w: &World, person: PersonId, contract: ContractId, wage: i64, on: Date) {
         let p = &w.persons[person.index()];
         let (registered, foreign) = registration(w, person, self.nation, on);
+        let (position, here) = seat(w, &self.starters, person, p.ability());
         let m = Member {
             person,
             contract,
-            position: p.best_position(),
+            position,
             ability: p.ability(),
+            here,
             borrowed: false,
             registered,
             foreign,
@@ -191,25 +222,18 @@ impl Squad {
     }
 
     /// Status of one of its players; `None` if he is not in the senior squad.
-    pub fn status(&self, w: &World, person: PersonId) -> Option<Status> {
+    pub fn status(&self, person: PersonId) -> Option<Status> {
         let m = self.members.iter().find(|m| m.person == person)?;
         // equals keep the order of the list
         let before = (self.at(m.position).iter()).position(|o| o.person == person)?;
-        let rules = &w.rules.market;
-        Some(if before < starters(rules, m.position) {
-            Status::Key
-        } else if before < usize::from(rules.depth[m.position as usize]) {
-            Status::Rotation
-        } else {
-            Status::Surplus
-        })
+        Some(self.standing(m.position, before))
     }
 
     /// Whether the club can do without one of its players until it finds another.
-    pub fn can_spare(&self, w: &World, position: Position) -> bool {
-        let rules = &w.rules.market;
-        let least = starters(rules, position) + usize::from(position == Position::Goalkeeper);
-        self.members.len() > usize::from(rules.squad[0]) && self.at(position).len() > least
+    pub fn can_spare(&self, w: &World, member: &Member) -> bool {
+        let at = member.position;
+        let least = self.starters[at as usize] + u8::from(at == Position::Goalkeeper);
+        self.members.len() > w.rules.market.squad[0].into() && self.at(at).len() > least.into()
     }
 
     /// Mean ability, in tenths.
@@ -265,12 +289,11 @@ impl Squad {
         let full = self.members.len() >= rules.full_squad();
         let step = if full { 8 } else { 4 };
         let mut needs: Vec<Need> = (Position::ALL.into_iter())
+            .filter(|at| self.starters[*at as usize] > 0)
             .filter_map(|position| {
                 let have: Vec<&Member> = self.at(position).iter().filter(|m| !m.away).collect();
-                let (first, depth) = (
-                    starters(rules, position),
-                    usize::from(rules.depth[position as usize]),
-                );
+                let first = usize::from(self.starters[position as usize]);
+                let depth = usize::from(self.depth[position as usize]);
                 if have.len() < if full { first } else { depth } {
                     let level = if have.len() < first {
                         self.target
@@ -285,7 +308,7 @@ impl Squad {
                     });
                 }
                 // every place is taken: a better starter, if the budget pays for one
-                let weakest = have[first - 1].ability;
+                let weakest = have[first - 1].here;
                 let gap = self.target + 8 - weakest;
                 (gap >= step).then_some(Need {
                     position,

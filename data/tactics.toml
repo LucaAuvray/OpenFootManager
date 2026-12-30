@@ -1,7 +1,8 @@
 # Rôles et formations. Une tendance va de -2 (beaucoup moins) à 2 (beaucoup plus) : forward (monter),
 # freedom (quitter son poste), long_shots (tirer de loin), marking (serrer son adversaire).
 # Une formation place onze joueurs, le gardien d'abord : depth de 0 (dernière ligne) à 100 (pointe),
-# side de 0 (touche gauche) à 100 (touche droite).
+# side de 0 (touche gauche) à 100 (touche droite). popularity : combien d'entraîneurs en font leur système, sur le total
+# des formations ; 0 pour une formation que seul un humain choisit.
 
 roles = [
   { key = "keeper", name = "Gardien" },
@@ -21,6 +22,7 @@ roles = [
 
 [[formations]]
 name = "4-4-2"
+popularity = 18
 slots = [
   { position = "goalkeeper", role = "keeper", depth = 0, side = 50 },
   { position = "full_back", role = "full_back", depth = 6, side = 12 },
@@ -37,6 +39,7 @@ slots = [
 
 [[formations]]
 name = "4-3-3"
+popularity = 15
 slots = [
   { position = "goalkeeper", role = "keeper", depth = 0, side = 50 },
   { position = "full_back", role = "full_back", depth = 6, side = 12 },
@@ -53,6 +56,7 @@ slots = [
 
 [[formations]]
 name = "4-2-3-1"
+popularity = 45
 slots = [
   { position = "goalkeeper", role = "keeper", depth = 0, side = 50 },
   { position = "full_back", role = "full_back", depth = 6, side = 12 },
@@ -60,7 +64,7 @@ slots = [
   { position = "centre_back", role = "libero", depth = 0, side = 62 },
   { position = "full_back", role = "wing_back", depth = 6, side = 88 },
   { position = "defensive_mid", role = "anchor", depth = 30, side = 38 },
-  { position = "defensive_mid", role = "box_to_box", depth = 34, side = 62 },
+  { position = "central_mid", role = "box_to_box", depth = 36, side = 62 },
   { position = "winger", role = "winger", depth = 74, side = 12 },
   { position = "attacking_mid", role = "playmaker", depth = 70, side = 50 },
   { position = "winger", role = "winger", depth = 74, side = 88 },
@@ -69,6 +73,7 @@ slots = [
 
 [[formations]]
 name = "4-1-4-1"
+popularity = 7
 slots = [
   { position = "goalkeeper", role = "keeper", depth = 0, side = 50 },
   { position = "full_back", role = "full_back", depth = 6, side = 12 },
@@ -85,6 +90,7 @@ slots = [
 
 [[formations]]
 name = "3-5-2"
+popularity = 8
 slots = [
   { position = "goalkeeper", role = "keeper", depth = 0, side = 50 },
   { position = "centre_back", role = "stopper", depth = 0, side = 26 },
@@ -101,6 +107,7 @@ slots = [
 
 [[formations]]
 name = "5-3-2"
+popularity = 7
 slots = [
   { position = "goalkeeper", role = "keeper", depth = 0, side = 50 },
   { position = "full_back", role = "wing_back", depth = 12, side = 8 },

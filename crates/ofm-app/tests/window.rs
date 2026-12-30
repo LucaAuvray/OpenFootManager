@@ -122,9 +122,10 @@ fn a_match_is_led_from_the_window() {
         .click();
     settle(&mut h);
     let on = {
-        let names = h.get_all_by_label_contains("(BU, ");
+        // the one who would do best there comes first
+        let names = h.get_all_by_label_contains(" %)");
         let mut names = names.filter_map(|n| n.accesskit_node().label());
-        names.next_back().expect("a striker on the bench")
+        names.next().expect("someone on the bench")
     };
     press(&mut h, &on);
     assert_eq!(screen(&h), Screen::Live(stopped));

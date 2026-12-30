@@ -1,7 +1,7 @@
 //! What the people of a club think of each other: the seat of its coach, what players remember,
 //! what they were promised, the coaches who left, and the managers played by humans.
 
-use ofm_core::Date;
+use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{Context, ELEVEN, Family, Life, MAX_SQUAD, Orders, Position, RuleSet, Weeks};
 use serde::{Deserialize, Serialize};
 
@@ -430,6 +430,32 @@ impl World {
         })
     }
 
+    /// The formation a coach believes in, a row of those of the rules: drawn once among them, by how common they are.
+    // shortcut: he never changes his mind, until something in the game may convince him
+    pub fn taste_of(&self, coach: PersonId) -> usize {
+        let tactics = &self.rules.tactics;
+        let mut rng = Rng::substream(self.meta.seed, Stream::Taste, coach.0.into());
+        tactics.taste(rng.below(tactics.popularity()))
+    }
+
+    /// The formation the squad of a club is built for: that of the human who coaches it, once he has chosen one,
+    /// else that of its last coach run by the computer.
+    pub fn system_of(&self, club: ClubId, on: Date) -> usize {
+        let plan = (self.manager_of(club)).and_then(|m| self.managers[m].plan.as_ref());
+        if let Some(plan) = plan {
+            return plan.formation.into();
+        }
+        let contracts = self.contracts_of_team(self.senior_team(club));
+        let mut coaches = contracts.iter().rev().filter_map(|id| {
+            let c = &self.contracts[id.index()];
+            let coach = self.persons[c.person.index()].role == Role::Staff(Job::HeadCoach);
+            (coach && c.start <= on).then_some(c.person)
+        });
+        let human = |coach: &PersonId| self.managers.iter().any(|m| m.person == *coach);
+        let last = (coaches.clone().find(|c| !human(c))).or_else(|| coaches.next());
+        last.map_or(0, |coach| self.taste_of(coach))
+    }
+
     /// The human who coaches a club today.
     pub fn manager_of(&self, club: ClubId) -> Option<usize> {
         if self.managers.is_empty() {
@@ -711,6 +737,72 @@ mod tests {
             .filter(free)
             .count();
         assert!(looking > 0, "aucun entraîneur libre");
+    }
+
+    #[test]
+    fn a_coach_keeps_his_taste_and_the_common_ones_are_common() {
+        let w = demo();
+        let coaches = 20_000;
+        let mut count = vec![0; w.rules.tactics.formations.len()];
+        for p in (0..coaches).map(PersonId) {
+            assert_eq!(w.taste_of(p), w.taste_of(p));
+            count[w.taste_of(p)] += 1;
+        }
+        let all = w.rules.tactics.popularity();
+        for (n, f) in count.into_iter().zip(&w.rules.tactics.formations) {
+            let wanted = coaches * u32::from(f.popularity) / all;
+            assert!(
+                n * 10 > wanted * 9 && n * 10 < wanted * 11,
+                "{} : {n}",
+                f.name
+            );
+        }
+    }
+
+    #[test]
+    fn a_club_plays_as_its_coach_or_as_the_human_who_takes_over_asks() {
+        let mut w = demo();
+        let (club, today) = (ClubId(3), w.meta.today);
+        let (coach, contract) = w.head_coach(club, today).unwrap();
+        let system = w.system_of(club, today);
+        assert_eq!(system, w.taste_of(coach));
+
+        // no coach: his successor is not there yet
+        w.contracts[contract.index()].end = today.add_days(-1);
+        assert!(w.head_coach(club, today).is_none());
+        assert_eq!(w.system_of(club, today), system);
+
+        // a human who asks for nothing keeps what the squad was built for
+        let human = (0..w.persons.len())
+            .map(PersonId::from_index)
+            .find(|p| {
+                w.persons[p.index()].role == Role::Staff(Job::HeadCoach)
+                    && w.contracts_of_person(*p).is_empty()
+                    && w.taste_of(*p) != system
+            })
+            .unwrap();
+        let old = w.contracts[contract.index()].clone();
+        w.add_contract(Contract {
+            person: human,
+            start: today,
+            end: today.add_days(300),
+            ..old
+        });
+        assert_eq!(
+            w.system_of(club, today),
+            w.taste_of(human),
+            "not a human yet"
+        );
+        w.managers.push(Manager::new(human));
+        assert_eq!(w.system_of(club, today), system);
+        let formation = (system as u8 + 1) % w.rules.tactics.formations.len() as u8;
+        w.managers[0].plan = Some(Plan {
+            formation,
+            orders: Orders::default(),
+            roles: [0; ELEVEN],
+            players: [None; MAX_SQUAD],
+        });
+        assert_eq!(w.system_of(club, today), usize::from(formation));
     }
 
     #[test]

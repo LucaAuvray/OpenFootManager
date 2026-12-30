@@ -102,6 +102,6 @@ pub fn aptitude(
 }
 
 /// Share of his skills a player keeps in a position he knows this well.
-pub(crate) fn familiarity_factor(familiarity: u8, rules: &MatchRules) -> f32 {
+pub fn familiarity_factor(familiarity: u8, rules: &MatchRules) -> f32 {
     1.0 - rules.duel.unfamiliar_loss * (1.0 - f32::from(familiarity.min(20)) / 20.0)
 }

@@ -122,8 +122,8 @@ pub(crate) fn plan_of(world: &World, club: ClubId) -> Option<&Plan> {
     world.managers[world.manager_of(club)?].plan.as_ref()
 }
 
-/// The squad of `team` for `fixture`, its best eleven in the formation that suits it best, and
-/// `bench` substitutes. Injured and suspended players stay out; a club short of players, or of a
+/// The squad of `team` for `fixture`, its best eleven in the formation of the club, or in another that suits it much
+/// better, and `bench` substitutes. Injured and suspended players stay out; a club short of players, or of a
 /// goalkeeper, calls up its under-19s. A human has the players he wants, in the places he gives them,
 /// and his assistant sees to the others.
 pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -> Pick {
@@ -179,13 +179,18 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
     let place = |p: PersonId| squad.iter().position(|c| c.person == p);
     let asked = |i: usize| plan.and_then(|plan| place(plan.players[i]?));
     let fixed: [Option<usize>; ELEVEN] = std::array::from_fn(asked);
+    let (system, faith) = (world.system_of(club, on), world.rules.matches.coach.faith);
+    let liked = |formation: usize, worth: f32| match formation == system {
+        true => worth * (1.0 + faith),
+        false => worth,
+    };
     let mut chosen: Option<(usize, Vec<usize>, f32)> = None;
     for (i, formation) in world.rules.tactics.formations.iter().enumerate() {
         if plan.is_some_and(|p| usize::from(p.formation) != i) {
             continue;
         }
         let (eleven, worth) = eleven(formation, &squad, &fixed);
-        if chosen.as_ref().is_none_or(|(_, _, best)| worth > *best) {
+        if (chosen.as_ref()).is_none_or(|(f, _, best)| liked(i, worth) > liked(*f, *best)) {
             chosen = Some((i, eleven, worth));
         }
     }
@@ -550,6 +555,56 @@ mod tests {
         let (coach, _) = w.head_coach(club, w.meta.today).unwrap();
         w.managers.push(ofm_world::Manager::new(coach));
         (w, f, home, plan)
+    }
+
+    #[test]
+    fn a_coach_keeps_to_his_formation_unless_another_is_much_better() {
+        let (mut w, _, _) = match_ahead();
+        for p in &mut w.persons {
+            p.fit_from = w.meta.today;
+        }
+        let ahead: Vec<(FixtureId, TeamId)> = (0..w.fixtures.len())
+            .map(FixtureId::from_index)
+            .filter(|f| w.fixtures[f.index()].score.is_none())
+            .map(|f| (f, w.fixtures[f.index()].home))
+            .take(30)
+            .collect();
+        let faithful = |w: &World| {
+            let kept = |(f, home): &&(FixtureId, TeamId)| {
+                let club = w.teams[home.index()].club;
+                let system = w.system_of(club, w.fixtures[f.index()].date);
+                usize::from(pick(w, *home, *f, 9).sheet.formation) == system
+            };
+            ahead.iter().filter(kept).count()
+        };
+        assert!(faithful(&w) >= 27, "the squads are built for it");
+        // every coach now believes in a formation few of these squads are built for
+        for (i, f) in w.rules.tactics.formations.iter_mut().enumerate() {
+            f.popularity = u16::from(i == 0);
+        }
+        let mut with = |faith| {
+            w.rules.matches.coach.faith = faith;
+            faithful(&w)
+        };
+        let kept = [0.0, 0.05, 0.5].map(&mut with);
+        assert!(kept[0] < kept[1] && kept[1] < 30, "{kept:?}");
+        assert_eq!(kept[2], 30);
+        // no one left for the wings: he plays without
+        w.rules.matches.coach = rules().matches.coach;
+        let formations = w.rules.tactics.formations.clone();
+        let wings = |f: u8| formations[usize::from(f)].places()[Position::Winger as usize] > 0;
+        let (f, home) = *(ahead.iter())
+            .find(|(f, home)| wings(pick(&w, *home, *f, 9).sheet.formation))
+            .unwrap();
+        for t in w.teams_of_club(w.teams[home.index()].club).to_vec() {
+            for p in w.squad_at(t, w.meta.today).collect::<Vec<_>>() {
+                let person = &mut w.persons[p.index()];
+                if person.positions[Position::Winger as usize] > 0 {
+                    person.fit_from = w.fixtures[f.index()].date.add_days(1);
+                }
+            }
+        }
+        assert!(!wings(pick(&w, home, f, 9).sheet.formation));
     }
 
     #[test]

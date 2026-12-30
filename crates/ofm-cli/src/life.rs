@@ -507,7 +507,8 @@ mod tests {
 
         // his scouts: someone abroad is followed, a competition searched
         let far = sim.world().senior_team(ClubId(9));
-        let far = sim.world().squad_at(far, sim.world().meta.today).next();
+        let plays = |p: &PersonId| sim.world().persons[p.index()].is_player();
+        let far = (sim.world().squad_at(far, sim.world().meta.today)).find(plays);
         let who = person_name(sim.world(), far.unwrap());
         let club_of_his = club_name(sim.world(), ClubId(9)).to_owned();
         let nation = sim

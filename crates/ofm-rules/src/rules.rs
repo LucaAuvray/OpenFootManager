@@ -1520,6 +1520,13 @@ mod tests {
                 "tendencies = { forward = -128, marking = 1 }",
                 "roles[1].tendencies.forward",
             ),
+            (
+                "tactics.toml",
+                "popularity = 18",
+                "popularity = 1800",
+                "formations[0].popularity",
+            ),
+            ("market.toml", "outfield = 22", "outfield = 40", "squad"),
             ("defaults.toml", "bench = 9", "bench = 2", "squad.bench"),
             ("defaults.toml", "step = 5", "step = 0", "discipline"),
             (

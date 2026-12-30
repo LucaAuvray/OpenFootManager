@@ -4,8 +4,8 @@
 use ofm_core::Date;
 use serde::{Deserialize, Serialize};
 
+use crate::DateRule;
 use crate::rules::{RulesError, ensure};
-use crate::{DateRule, Position};
 
 /// A line through points `[x, y]`, flat before the first one and after the last one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -312,8 +312,9 @@ pub struct Market {
     pub years_by_level: Curve,
     /// Most a club offers one player, in thousandths of its wage budget.
     pub top_wage: u16,
-    /// Players wanted per position in a senior squad.
-    pub depth: [u8; Position::COUNT],
+    /// Goalkeepers wanted in a senior squad, and other players: these are spread as the formation of the club asks.
+    pub keepers: u8,
+    pub outfield: u8,
     /// Senior players a club never goes under by selling, and over by buying.
     pub squad: [u8; 2],
     /// A club looks at the market one day out of this many while a window is open.
@@ -402,7 +403,7 @@ pub struct AnswerRules {
 impl Market {
     /// Players of a full senior squad.
     pub fn full_squad(&self) -> usize {
-        self.depth.iter().map(|&d| usize::from(d)).sum()
+        usize::from(self.keepers) + usize::from(self.outfield)
     }
 
     pub(crate) fn check(&self) -> Result<(), RulesError> {
@@ -443,13 +444,13 @@ impl Market {
                 "un contrat dure de 1 à 5 ans",
             )?;
         }
-        let wanted: u32 = self.depth.iter().map(|&d| u32::from(d)).sum();
         ensure(
-            self.depth.iter().all(|&d| d >= 1)
-                && u32::from(self.squad[0]) >= 18
-                && (u32::from(self.squad[0])..=u32::from(self.squad[1])).contains(&wanted),
+            self.keepers >= 1
+                && self.squad[0] >= 18
+                && (usize::from(self.squad[0])..=usize::from(self.squad[1]))
+                    .contains(&self.full_squad()),
             "squad",
-            "au moins 18 joueurs, un par poste, et depth entre les deux bornes",
+            "au moins 18 joueurs, dont un gardien, et keepers + outfield entre les deux bornes",
         )?;
         ensure(
             self.every >= 1 && self.talks >= 1 && self.candidates >= 1,

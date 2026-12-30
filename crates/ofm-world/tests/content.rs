@@ -7,7 +7,7 @@ use ofm_rules::RuleSet;
 use ofm_world::content::{
     ClubContent, Content, DivisionContent, NationContent, PackRef, PlayerContent,
 };
-use ofm_world::generate::{PERSONS_PER_CLUB, SENIOR_SHAPE, generate_with};
+use ofm_world::generate::{PERSONS_PER_CLUB, SENIORS, generate_with};
 use ofm_world::{
     Attr, ClubId, CompetitionKind, Foot, GenParams, NationId, Position, TeamKind, World, WorldSize,
     from_bytes, generate, to_bytes,
@@ -198,7 +198,9 @@ fn given_players_take_the_place_of_invented_ones() {
     };
     let marine = find(&w, "Marine de Port-Orvan");
     let senior = squad(marine, TeamKind::Senior);
-    for (position, count) in Position::ALL.into_iter().zip(SENIOR_SHAPE) {
+    let system = &w.rules.tactics.formations[w.system_of(marine, params.start)];
+    let shape = system.squad(SENIORS.0, SENIORS.1);
+    for (position, count) in Position::ALL.into_iter().zip(shape) {
         let have = senior.iter().filter(|p| p.best_position() == position);
         assert_eq!(have.count(), usize::from(count), "{position:?}");
     }

@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **13**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **14**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -157,6 +157,8 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 14** (jalon 10) : les règles changent de forme. Chaque formation gagne `popularity`, l'entraîneur de l'ordinateur gagne `faith`, et
+  `keepers` et `outfield` remplacent `depth` dans le marché. Le système d'un club se recalcule (graine, entraîneur, plan de l'humain) et n'est jamais écrit.
 - **Version 13** (jalon 9) : `Manager` gagne `reports` (triés par joueur), `followed` et `missions` ; le staff gagne un cinquième métier, donc un contrat
   de plus par club. Les règles gagnent `scouting` et les sujets d'actualité `report` et `scout_back`. Ce qu'un club de l'ordinateur croit d'un joueur se
   recalcule et n'est jamais écrit.

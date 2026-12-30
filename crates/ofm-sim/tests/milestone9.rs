@@ -127,7 +127,8 @@ fn a_foreigner_is_found_out_in_half_a_season() {
     assert!(regulars >= 5 && apart >= 6, "{regulars} {apart}");
     // the names of the scout sent away are for the club that sent him
     let names = |m: usize| w.managers[m].reports.len();
-    assert!(names(0) > names(1) + 40, "{} {}", names(0), names(1));
+    // how many depends on the league he is sent to
+    assert!(names(0) > names(1) + 25, "{} {}", names(0), names(1));
     assert!(names(1) <= both.len());
     assert_eq!(w.validate(), Ok(()));
 

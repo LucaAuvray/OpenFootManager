@@ -502,7 +502,7 @@ fn trim(sim: &mut Simulation, club: ClubId) {
         };
         let weakest = (squad.members.iter())
             .filter(|m| among(m) && !m.borrowed)
-            .min_by_key(|m| (squad.status(&sim.world, m.person), m.ability, m.person));
+            .min_by_key(|m| (squad.status(m.person), m.ability, m.person));
         let Some(m) = weakest else { return };
         release_player(sim, m.contract);
     }

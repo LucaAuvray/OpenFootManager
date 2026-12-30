@@ -138,7 +138,7 @@ fn way(
 fn lends(w: &World, seller: &Squad, person: PersonId, contract: ContractId, on: Date) -> bool {
     let season_end = contract_end(w, seller.nation, on, 1);
     w.contracts[contract.index()].end > season_end
-        && match seller.status(w, person) {
+        && match seller.status(person) {
             Some(Status::Surplus) => true,
             Some(Status::Rotation) | None => can_be_lent(w, contract, on),
             Some(Status::Key) => false,
@@ -193,7 +193,6 @@ pub fn quote(w: &World, club: ClubId, person: PersonId) -> Result<Quote, Barrier
             .map(|a| if told { a } else { guess(w, person, &seen, a) });
         loan = human || lends(w, &seller, person, id, today);
     }
-    let p = &w.persons[person.index()];
     Ok(Quote {
         way,
         start,
@@ -204,15 +203,14 @@ pub fn quote(w: &World, club: ClubId, person: PersonId) -> Result<Quote, Barrier
         wage: seen.amount(expected_wage(w, person, today, false)),
         room: squad.room(w),
         seasons: seasons as u8,
-        place: squad.place(w, p.best_position(), seen.level, person),
+        place: squad.place(w, person, seen.level),
     })
 }
 
 /// The place a player would have in a club, if he is as weak, then as good, as it thinks he may be.
 pub fn places(w: &World, club: ClubId, person: PersonId, levels: (i32, i32)) -> (Status, Status) {
     let squad = Squad::new(w, club, w.meta.today.add_days(1));
-    let at = w.persons[person.index()].best_position();
-    let place = |level| squad.place(w, at, level, person);
+    let place = |level| squad.place(w, person, level);
     (place(levels.0), place(levels.1))
 }
 
@@ -288,8 +286,7 @@ pub(crate) fn propose(
         return fails(sim, club, person, TalkEnd::FailedMedical);
     }
     let seller = from.map(|c| Squad::new(w, w.club_of(c), today));
-    let present =
-        (seller.as_ref()).map(|s| (s.club, s.status(w, person).unwrap_or(Status::Rotation)));
+    let present = (seller.as_ref()).map(|s| (s.club, s.status(person).unwrap_or(Status::Rotation)));
     let squad = Squad::new(w, club, start);
     let seen = Judge::new(w, Some(club)).of(person).level;
     let mut deal = Deal {
@@ -336,7 +333,7 @@ pub(crate) fn propose(
     let terms = Offer {
         club,
         wage: (!loan).then_some(wage),
-        place: squad.place(w, p.best_position(), seen, person),
+        place: squad.place(w, person, seen),
     };
     deal.marks = answer(w, person, present, terms, 0, today);
     if deal.marks.total() < 0 {
@@ -414,7 +411,7 @@ pub(crate) fn extend(
         return Err(Refusal::Barred(Barrier::Wages));
     }
     let p = &w.persons[person.index()];
-    let place = squad.place(w, p.best_position(), p.ability(), person);
+    let place = squad.place(w, person, p.ability());
     let offer = Offer {
         club,
         wage: Some(wage),

@@ -132,7 +132,8 @@ gardent ceux du jeu.
 squad = { substitutions = 7 }
 ```
 
-Les clés sont décrites dans les fichiers de [`data/`](../data). Les règles fondues passent les mêmes contrôles que celles du jeu.
+Les clés sont décrites dans les fichiers de [`data/`](../data). Une formation sans `popularity` peut être choisie par un humain,
+mais aucun entraîneur de l'ordinateur n'en fait la sienne. Les règles fondues passent les mêmes contrôles que celles du jeu.
 
 ## Plusieurs contenus
 

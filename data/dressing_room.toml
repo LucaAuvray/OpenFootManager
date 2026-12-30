@@ -83,7 +83,7 @@ made = 9
 kept = 10
 broken = -24
 # Entraîneur géré par l'ordinateur : avantage donné au joueur à qui il a promis du temps de jeu, en millièmes.
-kept_by = 90
+kept_by = 120
 
 # Mise à l'écart et retour : le joueur, puis ses amis et, s'il est cadre, tout le groupe.
 [words.aside]

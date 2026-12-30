@@ -12,23 +12,17 @@ use crate::model::*;
 use crate::names::Names;
 use crate::world::World;
 
-/// Players per position, in the order of `Position::ALL`.
-pub const SENIOR_SHAPE: [u8; Position::COUNT] = [3, 4, 4, 2, 3, 2, 2, 2, 3];
-pub const U19_SHAPE: [u8; Position::COUNT] = [2, 3, 3, 1, 2, 2, 1, 2, 2];
+/// Goalkeepers and other players of a new squad: the seniors in the positions of the formation of the club, the
+/// under-19s in those all clubs need.
+pub const SENIORS: (u8, u8) = (3, 22);
+pub const UNDER_19S: (u8, u8) = (2, 16);
 pub const STAFF_PER_CLUB: u32 = Job::ALL.len() as u32;
 pub const PERSONS_PER_CLUB: u32 = 48;
 
-const fn total(shape: &[u8; Position::COUNT]) -> u32 {
-    let (mut i, mut sum) = (0, 0);
-    while i < shape.len() {
-        sum += shape[i] as u32;
-        i += 1;
-    }
-    sum
-}
-
-const _: () =
-    assert!(total(&SENIOR_SHAPE) + total(&U19_SHAPE) + STAFF_PER_CLUB == PERSONS_PER_CLUB);
+const _: () = {
+    let players = SENIORS.0 + SENIORS.1 + UNDER_19S.0 + UNDER_19S.1;
+    assert!(players as u32 + STAFF_PER_CLUB == PERSONS_PER_CLUB);
+};
 
 const FIRST_NAMES_PER_NATION: usize = 150;
 const LAST_NAMES_PER_NATION: usize = 600;
@@ -103,6 +97,21 @@ const PLAYER_SPREAD_TENTHS: i32 = 15;
 const STAFF_SPREAD: i32 = 4;
 /// How far from the reputation of the club that of its staff may be.
 const COACH_FAME: i32 = 1_000;
+/// Positions a player may know beside his own: those next to it on the pitch.
+const NEIGHBOURS: [&[Position]; Position::COUNT] = {
+    use Position::*;
+    [
+        &[],
+        &[FullBack, DefensiveMid],
+        &[CentreBack, WideMid],
+        &[CentreBack, CentralMid],
+        &[DefensiveMid, AttackingMid],
+        &[FullBack, Winger],
+        &[CentralMid, Winger, Striker],
+        &[WideMid, AttackingMid, Striker],
+        &[AttackingMid, Winger],
+    ]
+};
 /// Points of reputation in a level of a coach without a club.
 const FAME_PER_LEVEL: i32 = 480;
 /// Ages of a professional squad, and out of how many players each one is found.
@@ -227,7 +236,15 @@ pub(crate) fn add_club_people(
     let senior = TeamId::from_index(2 * ctx.club.index());
     let u19 = TeamId::from_index(2 * ctx.club.index() + 1);
     let club_level = club_level_tenths(ctx);
-    let squads = [(senior, SENIOR_SHAPE, 5), (u19, U19_SHAPE, 3)];
+    // the head coach comes first: the squad is his
+    let coach = PersonId::from_index(w.persons.len());
+    add_club_staff(w, rng, ctx, senior, club_level);
+    let tactics = &w.rules.tactics;
+    let system = &tactics.formations[w.taste_of(coach)];
+    let squads = [
+        (senior, system.squad(SENIORS.0, SENIORS.1), 5),
+        (u19, tactics.common_squad(UNDER_19S.0, UNDER_19S.1), 3),
+    ];
     for (team, shape, max_years) in squads {
         let kind = w.teams[team.index()].kind;
         for player in given.iter().filter(|p| p.team == kind) {
@@ -255,6 +272,15 @@ pub(crate) fn add_club_people(
             }
         }
     }
+}
+
+fn add_club_staff(
+    w: &mut World,
+    rng: &mut Rng,
+    ctx: &ClubContext,
+    senior: TeamId,
+    club_level: i32,
+) {
     for job in Job::ALL {
         let nation = club_nationality(rng, ctx);
         let names = ctx.pools[nation.index()].draw(rng);
@@ -386,6 +412,11 @@ pub(crate) fn add_free_people(
     let groups = groups
         .into_iter()
         .chain([(Role::Player, count - others, (0, 0))]);
+    // players without a club play where clubs need some, more or less
+    let wanted = w.rules.tactics.common_squad(8, 92);
+    let positions: Vec<Position> = (Position::ALL.into_iter().zip(wanted))
+        .flat_map(|(at, n)| std::iter::repeat_n(at, n.into()))
+        .collect();
     let mut rng = Rng::from_seed(0);
     let mut i = 0;
     for (role, n, ages) in groups {
@@ -402,7 +433,7 @@ pub(crate) fn add_free_people(
             let mut p = person(&mut rng, names, nation, role, age, start);
             if role == Role::Player {
                 let level = rng.range(25, 125);
-                let position = *rng.pick(&Position::ALL);
+                let position = *rng.pick(&positions);
                 fill_player(&mut p, &mut rng, position, level, age);
             } else if p.is_staff() {
                 let skill = rng.range(4, 17);
@@ -533,10 +564,8 @@ fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, level: i32, ag
     p.positions[position as usize] = 20;
     if !keeper {
         for _ in 0..rng.below(3) {
-            let other = *rng.pick(&Position::ALL[1..]);
-            if other != position {
-                p.positions[other as usize] = rng.range(5, 15) as u8;
-            }
+            let other = *rng.pick(NEIGHBOURS[position as usize]);
+            p.positions[other as usize] = rng.range(5, 15) as u8;
         }
     }
     p.foot = match rng.below(100) {
@@ -654,13 +683,50 @@ mod tests {
                     shape[p.best_position() as usize] += 1;
                 }
             }
+            let tactics = &w.rules.tactics;
             let expected = if team.kind == TeamKind::Senior {
-                SENIOR_SHAPE
+                tactics.formations[w.system_of(team.club, start)].squad(3, 22)
             } else {
-                U19_SHAPE
+                tactics.common_squad(2, 16)
             };
             assert_eq!(shape, expected, "équipe {i}");
         }
+        let systems = (0..w.clubs.len()).map(|c| w.system_of(ClubId::from_index(c), start));
+        let systems: std::collections::BTreeSet<usize> = systems.collect();
+        assert!(systems.len() > 2, "{systems:?}");
+    }
+
+    #[test]
+    fn a_second_position_is_next_to_the_first() {
+        use Position::*;
+        let w = generate(&small(), &test_rules(), 7);
+        let mut versatile = 0;
+        for p in w.persons.iter().filter(|p| p.role == Role::Player) {
+            let known = |at: Position| p.positions[at as usize] > 0;
+            let first = p.best_position();
+            versatile += u32::from(Position::ALL.into_iter().any(|at| at != first && known(at)));
+            let far = match first {
+                Goalkeeper => &Position::ALL[1..],
+                CentreBack => &[
+                    Goalkeeper,
+                    CentralMid,
+                    WideMid,
+                    AttackingMid,
+                    Winger,
+                    Striker,
+                ][..],
+                CentralMid => &[Goalkeeper, CentreBack, FullBack, Winger, Striker][..],
+                Striker => &[Goalkeeper, CentreBack, FullBack, DefensiveMid, CentralMid][..],
+                _ => &[Goalkeeper][..],
+            };
+            assert!(
+                !far.iter().any(|&at| known(at)),
+                "{first:?} : {:?}",
+                p.positions
+            );
+        }
+        let players = w.persons.iter().filter(|p| p.role == Role::Player).count() as u32;
+        assert!((40..80).contains(&(versatile * 100 / players)));
     }
 
     #[test]

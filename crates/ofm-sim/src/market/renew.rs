@@ -114,7 +114,7 @@ fn consider(
             continue;
         }
         let p = &w.persons[person.index()];
-        let place = squad.place(w, p.best_position(), ability, person);
+        let place = squad.place(w, person, ability);
         let age = p.birth.age_on(next);
         let kept = match place {
             Status::Key => ability >= squad.target - SLACK.0,
