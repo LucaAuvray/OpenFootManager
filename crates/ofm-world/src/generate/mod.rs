@@ -10,11 +10,12 @@ pub use people::{
     Newcomer, PERSONS_PER_CLUB, SENIOR_SHAPE, STAFF_PER_CLUB, U19_SHAPE, add_newcomer, add_staff,
 };
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{RuleSet, pyramid_sizes};
 
+use crate::content::{ClubContent, Content, NationContent};
 use crate::ids::*;
 use crate::life::Seat;
 use crate::model::*;
@@ -75,8 +76,25 @@ fn stream(seed: u64, kind: u64, index: usize) -> Rng {
     Rng::substream(seed, Stream::WorldGen, (kind << 32) | index as u64)
 }
 
+/// A nation under way: its cities are those from `first_city` on, for the clubs without one of theirs.
+struct NationPlan<'a> {
+    nation: NationId,
+    style: u8,
+    first_city: usize,
+    city_count: usize,
+    sizes: Vec<u32>,
+    first_year: i32,
+    given: Option<&'a NationContent>,
+}
+
 /// `rules` must be valid (`RuleSet::validate`); the world keeps a copy.
 pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
+    generate_with(params, rules, &Content::default(), seed)
+}
+
+/// The same with the nations of a content first, in place of as many invented ones. They are all there, even when
+/// `params` asks for fewer nations. The content must be sound: `World::validate` refuses the rest.
+pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, seed: u64) -> World {
     assert!(params.nations > 0, "generate : il faut au moins une nation");
     assert!(
         params.clubs >= params.nations,
@@ -97,32 +115,48 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
             today: params.start,
         },
         rules: rules.clone(),
+        packs: content.packs.clone(),
         ..World::default()
     };
     // Consecutive nations take consecutive profiles and calendars, from random offsets: every
     // profile and calendar is used once there are enough nations.
     let mut rng = stream(seed, KIND_RULES, 0);
-    let offset_profile = rng.below(rules.profiles.len() as u32) as usize;
-    let offset_calendar = rng.below(rules.calendars.len() as u32) as usize;
+    let profiles = rules.profiles.len() - content.own_profiles;
+    let calendars = rules.calendars.len() - content.own_calendars;
+    let offset_profile = rng.below(profiles as u32) as usize;
+    let offset_calendar = rng.below(calendars as u32) as usize;
 
-    let strengths = nation_strengths(seed, params.nations);
+    let mut sizes: Vec<u32> = clubs_per_nation(params.clubs, params.nations);
+    sizes.resize(sizes.len().max(content.nations.len()), 0);
+    let claims: Vec<Option<u8>> = content.nations.iter().map(|n| n.strength).collect();
+    let strengths = nation_strengths(seed, sizes.len() as u32, &claims);
 
     // Nations first, with their cities, competitions and name pools: foreign players need every pool.
-    let mut nation_names = HashSet::new();
-    let mut codes = HashSet::new();
+    let mut nation_names: HashSet<String> =
+        content.nations.iter().map(|n| n.name.clone()).collect();
+    let mut codes: HashSet<[u8; 3]> = content.nations.iter().map(|n| n.code).collect();
     let mut plans = Vec::new();
     let mut pools = Vec::new();
-    for (n, &club_count) in clubs_per_nation(params.clubs, params.nations)
-        .iter()
-        .enumerate()
-    {
+    for (n, &club_count) in sizes.iter().enumerate() {
+        let given = content.nations.get(n);
         let mut rng = stream(seed, KIND_NATION, n);
         let nation = NationId::from_index(n);
         let style = (n % usize::from(naming::STYLE_COUNT)) as u8;
-        let name = naming::unique(&mut rng, &mut nation_names, |r| naming::make_name(r, style));
-        let code = nation_code(&mut rng, &name, &mut codes);
-        let profile = (n + offset_profile) % rules.profiles.len();
-        let calendar = (n + offset_calendar) % rules.calendars.len();
+        let (name, code, profile, calendar) = match given {
+            Some(g) => (
+                g.name.clone(),
+                g.code,
+                usize::from(g.profile),
+                usize::from(g.calendar),
+            ),
+            None => {
+                let make = |r: &mut Rng| naming::make_name(r, style);
+                let name = naming::unique(&mut rng, &mut nation_names, make);
+                let code = nation_code(&mut rng, &name, &mut codes);
+                let profile = (n + offset_profile) % profiles;
+                (name, code, profile, (n + offset_calendar) % calendars)
+            }
+        };
         w.nations.push(Nation {
             name: w.names.intern(&name),
             code,
@@ -132,48 +166,93 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
             strength: strengths[n],
         });
 
+        let sizes = match given {
+            Some(g) => g.divisions.iter().map(|d| d.clubs).collect(),
+            None => pyramid_sizes(club_count, &rules.profiles[profile].pyramid),
+        };
+        let mut city_names = HashSet::new();
+        let mut homeless = sizes.iter().sum::<u32>();
+        for club in given.into_iter().flat_map(given_clubs) {
+            if let Some(city) = &club.city {
+                homeless -= 1;
+                city_names.insert(city.clone());
+            }
+        }
         let first_city = w.cities.len();
-        let city_count = add_cities(&mut w, &mut rng, nation, style, club_count);
-        let sizes = pyramid_sizes(club_count, &rules.profiles[profile].pyramid);
-        add_competitions(&mut w, nation, &name, profile, sizes.len());
-        pools.push(people::NamePool::new(&mut rng, style, &mut w.names));
+        let city_count = add_cities(&mut w, &mut rng, nation, style, homeless, &mut city_names);
+        add_competitions(&mut w, nation, &name, profile, sizes.len(), given);
+        let invented = people::NamePool::new(&mut rng, style, &mut w.names);
+        pools.push(match given {
+            Some(g) => invented.or_given(g, &mut w.names),
+            None => invented,
+        });
         // The first season is the one that contains the start date.
         let season_start = &rules.calendars[calendar].season_start;
         let year = params.start.ymd().0;
         let first_year = year - i32::from(season_start.resolve(year) > params.start);
-        plans.push((nation, style, first_city, city_count, sizes, first_year));
+        plans.push(NationPlan {
+            nation,
+            style,
+            first_city,
+            city_count,
+            sizes,
+            first_year,
+            given,
+        });
     }
 
     let mut club_index = 0;
     let mut divisions = Vec::new();
-    for (nation, style, first_city, city_count, sizes, first_year) in &plans {
+    for plan in &plans {
+        let NationPlan { nation, sizes, .. } = plan;
         let model = &rules.calendars[usize::from(w.nations[nation.index()].calendar)];
         let strength = w.nations[nation.index()].strength;
         let level = &rules.balance.nation_level;
-        let mut club_names = HashSet::new();
+        let mut club_names: HashSet<String> = (plan.given.into_iter())
+            .flat_map(given_clubs)
+            .map(|c| c.name.clone())
+            .collect();
+        let mut given_cities = HashMap::new();
         let mut local = 0;
         let mut tiers = Vec::new();
         for (t, &size) in sizes.iter().enumerate() {
             // The whole division first: a club's squad depends on its reputation rank in it.
             let mut clubs = Vec::new();
-            for _ in 0..size {
-                // Each city gets one club first, the biggest clubs in the biggest cities;
-                // the surplus goes to the biggest cities again (derbies).
-                let city = if local < *city_count {
-                    local
-                } else {
-                    (local - city_count) % city_count
-                };
+            let division = plan.given.map(|g| &g.divisions[t].given);
+            for i in 0..size as usize {
+                let given = division.and_then(|d| d.get(i));
                 let mut rng = stream(seed, KIND_CLUB, club_index);
+                let city = match given.and_then(|g| Some((g, g.city.as_ref()?))) {
+                    Some((club, city)) => *given_cities.entry(city).or_insert_with(|| {
+                        let population = rng.range(20, 900) as u32 * 1_000;
+                        w.cities.push(City {
+                            name: w.names.intern(city),
+                            nation: *nation,
+                            population: club.population.unwrap_or(population),
+                        });
+                        CityId::from_index(w.cities.len() - 1)
+                    }),
+                    None => {
+                        // Each city gets one club first, the biggest clubs in the biggest cities;
+                        // the surplus goes to the biggest cities again (derbies).
+                        let city = if local < plan.city_count {
+                            local
+                        } else {
+                            (local - plan.city_count) % plan.city_count
+                        };
+                        local += 1;
+                        CityId::from_index(plan.first_city + city)
+                    }
+                };
                 let new = NewClub {
-                    city: CityId::from_index(first_city + city),
+                    city,
                     tier: t,
                     tiers: sizes.len(),
-                    style: *style,
+                    style: plan.style,
                     reputation_offset: level.reputation(strength),
+                    given,
                 };
                 clubs.push((add_club(&mut w, &mut rng, &new, &mut club_names), rng));
-                local += 1;
                 club_index += 1;
             }
             let reputation = |c: &ClubId| w.clubs[c.index()].reputation;
@@ -184,7 +263,8 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
                 })
                 .collect();
             let mut teams = Vec::new();
-            for ((club, mut rng), rank) in clubs.into_iter().zip(ranks) {
+            for (i, ((club, mut rng), rank)) in clubs.into_iter().zip(ranks).enumerate() {
+                let given = division.and_then(|d| d.get(i));
                 teams.push(TeamId::from_index(2 * club.index()));
                 let ctx = people::ClubContext {
                     club,
@@ -194,13 +274,14 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
                     rank,
                     clubs: size as usize,
                     start: params.start,
-                    season_start: model.season_start.resolve(*first_year),
+                    season_start: model.season_start.resolve(plan.first_year),
                     season_end: model.season_end,
-                    first_year: *first_year,
+                    first_year: plan.first_year,
                     pools: &pools,
                     nation_level: level.tenths(strength),
                 };
-                people::add_club_people(&mut w, &mut rng, &ctx);
+                let given = given.map_or(&[][..], |g| &g.players);
+                people::add_club_people(&mut w, &mut rng, &ctx, given, content.nations.len());
             }
             tiers.push(teams);
         }
@@ -212,10 +293,11 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
     w.seats = vec![Seat::default(); w.clubs.len()];
     w.rebuild_indexes();
 
-    for ((nation, .., first_year), tiers) in plans.iter().zip(&divisions) {
+    for (plan, tiers) in plans.iter().zip(&divisions) {
+        let (nation, first_year) = (&plan.nation, plan.first_year);
         let previous =
             seasons::invent_previous_season(&mut w, seed, *nation, first_year - 1, tiers);
-        let first = w.open_season(*nation, *first_year, tiers, Some(previous));
+        let first = w.open_season(*nation, first_year, tiers, Some(previous));
         w.open_accounts(first);
         w.meta.today = w.meta.today.min(w.seasons[first.index()].start);
     }
@@ -225,8 +307,14 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
     w
 }
 
-/// A strength rank for each nation: the ranks 1 to `nations` in random order.
-fn nation_strengths(seed: u64, nations: u32) -> Vec<u8> {
+/// The clubs a content gives, the top division first.
+fn given_clubs(nation: &NationContent) -> impl Iterator<Item = &ClubContent> {
+    nation.divisions.iter().flat_map(|d| &d.given)
+}
+
+/// A strength rank for each nation: the ranks 1 to `nations` in random order, but for the first nations, which have
+/// the one they claim, or else the next free one.
+fn nation_strengths(seed: u64, nations: u32, claims: &[Option<u8>]) -> Vec<u8> {
     let mut rng = stream(seed, KIND_STRENGTH, 0);
     let mut ranks: Vec<u8> = (1..=nations)
         .map(|rank| u8::try_from(rank).unwrap_or(u8::MAX))
@@ -234,11 +322,32 @@ fn nation_strengths(seed: u64, nations: u32) -> Vec<u8> {
     for i in (1..ranks.len()).rev() {
         ranks.swap(i, rng.below(i as u32 + 1) as usize);
     }
+    let mut claiming: Vec<(u8, usize)> = (claims.iter().enumerate())
+        .filter_map(|(nation, claim)| Some(((*claim)?, nation)))
+        .collect();
+    claiming.sort_unstable();
+    // Each takes the place of the nation that has its rank, unless that one claimed it first.
+    for (i, &(claim, nation)) in claiming.iter().enumerate() {
+        let settled = |n: usize| claiming[..i].iter().any(|c| c.1 == n);
+        let holder = (0..ranks.len()).filter(|n| !settled(*n));
+        let distance = |n: &usize| (ranks[*n] < claim, ranks[*n].abs_diff(claim));
+        let holder = holder
+            .min_by_key(distance)
+            .expect("he is not settled himself");
+        ranks.swap(holder, nation);
+    }
     ranks
 }
 
 /// The competitions of a nation, in the order `World::open_season` opens them.
-fn add_competitions(w: &mut World, nation: NationId, name: &str, profile: usize, tiers: usize) {
+fn add_competitions(
+    w: &mut World,
+    nation: NationId,
+    name: &str,
+    profile: usize,
+    tiers: usize,
+    given: Option<&NationContent>,
+) {
     // A play-off sits between its upper division and the next one, when that boundary has one.
     let playoffs: Vec<usize> = (1..tiers)
         .filter(|&upper| !w.rules.boundary(profile, upper - 1).playoff.is_empty())
@@ -252,10 +361,15 @@ fn add_competitions(w: &mut World, nation: NationId, name: &str, profile: usize,
         });
     };
     for t in 1..=tiers {
-        add(format!("{name} Division {t}"), CompetitionKind::League, t);
+        let label = given.map(|g| g.divisions[t - 1].name.clone());
+        let label = label.unwrap_or_else(|| format!("{name} Division {t}"));
+        add(label, CompetitionKind::League, t);
     }
-    add(format!("{name} Cup"), CompetitionKind::Cup, 0);
-    add(format!("{name} Super Cup"), CompetitionKind::Supercup, 0);
+    let cup = given.and_then(|g| g.cup.clone());
+    let supercup = given.and_then(|g| g.supercup.clone());
+    let or = |label: Option<String>, what| label.unwrap_or_else(|| format!("{name} {what}"));
+    add(or(cup, "Cup"), CompetitionKind::Cup, 0);
+    add(or(supercup, "Super Cup"), CompetitionKind::Supercup, 0);
     for upper in playoffs {
         add(
             format!("{name} Play-off {upper}"),
@@ -284,17 +398,23 @@ fn nation_code(rng: &mut Rng, name: &str, taken: &mut HashSet<[u8; 3]>) -> [u8; 
     code
 }
 
-/// About two cities for three clubs, sorted from the biggest. Returns how many were added.
-fn add_cities(w: &mut World, rng: &mut Rng, nation: NationId, style: u8, clubs: u32) -> usize {
+/// About two cities for three clubs, sorted from the biggest, with names not `taken`. Returns how many were added.
+fn add_cities(
+    w: &mut World,
+    rng: &mut Rng,
+    nation: NationId,
+    style: u8,
+    clubs: u32,
+    taken: &mut HashSet<String>,
+) -> usize {
     let count = (2 * clubs).div_ceil(3) as usize;
     let top = rng.range(300_000, 2_500_000);
     let mut populations: Vec<u32> = (0..count as i32)
         .map(|k| (top / (k + 1) * rng.range(80, 120) / 100).max(2_000) as u32)
         .collect();
     populations.sort_unstable_by(|a, b| b.cmp(a));
-    let mut taken = HashSet::new();
     for population in populations {
-        let name = naming::unique(rng, &mut taken, |r| naming::make_name(r, style));
+        let name = naming::unique(rng, taken, |r| naming::make_name(r, style));
         w.cities.push(City {
             name: w.names.intern(&name),
             nation,
@@ -304,7 +424,7 @@ fn add_cities(w: &mut World, rng: &mut Rng, nation: NationId, style: u8, clubs: 
     count
 }
 
-struct NewClub {
+struct NewClub<'a> {
     city: CityId,
     /// 0 for the first tier.
     tier: usize,
@@ -312,19 +432,24 @@ struct NewClub {
     style: u8,
     /// From the nation's strength, 0 at most.
     reputation_offset: i32,
+    given: Option<&'a ClubContent>,
 }
 
 /// Adds a club, its stadium, its senior team and its under-19 team.
 fn add_club(w: &mut World, rng: &mut Rng, new: &NewClub, taken: &mut HashSet<String>) -> ClubId {
     let city_name = w.names.get(w.cities[new.city.index()].name).to_owned();
-    let name = naming::unique(rng, taken, |r| {
-        let word = r.pick(CLUB_WORDS);
-        if r.below(2) == 0 {
-            format!("{city_name} {word}")
-        } else {
-            format!("{word} {city_name}")
-        }
-    });
+    let given = new.given;
+    let name = match given {
+        Some(g) => g.name.clone(),
+        None => naming::unique(rng, taken, |r| {
+            let word = r.pick(CLUB_WORDS);
+            if r.below(2) == 0 {
+                format!("{city_name} {word}")
+            } else {
+                format!("{word} {city_name}")
+            }
+        }),
+    };
     // Reputation falls by tier; the jitter stays under half a step so tier averages never cross,
     // and under 1 000 so the first tier stays within the 10 000 maximum.
     let step = 8_000 / new.tiers as i32;
@@ -332,15 +457,21 @@ fn add_club(w: &mut World, rng: &mut Rng, new: &NewClub, taken: &mut HashSet<Str
     let reputation = 9_000 - new.tier as i32 * step + rng.range(-jitter, jitter);
     // The lowest clubs of a very weak nation may all reach the floor.
     let reputation = (reputation + new.reputation_offset).max(1) as u16;
+    let reputation = given.and_then(|g| g.reputation).unwrap_or(reputation);
 
     let stadium = StadiumId::from_index(w.stadiums.len());
     let stadium_name = format!("{} Park", naming::make_word(rng, new.style, 2));
+    let stadium_name = (given.and_then(|g| g.stadium.as_ref())).unwrap_or(&stadium_name);
+    let capacity = 1_500 + u32::from(reputation) * rng.range(2, 6) as u32;
     w.stadiums.push(Stadium {
-        name: w.names.intern(&stadium_name),
+        name: w.names.intern(stadium_name),
         city: new.city,
-        capacity: 1_500 + u32::from(reputation) * rng.range(2, 6) as u32,
+        capacity: given.and_then(|g| g.capacity).unwrap_or(capacity),
     });
-    let colors = [0; 2].map(|_| [0; 3].map(|_| rng.below(256) as u8));
+    let mut colors = [0; 2].map(|_| [0; 3].map(|_| rng.below(256) as u8));
+    for (color, own) in colors.iter_mut().zip(given.map_or([None; 2], |g| g.colors)) {
+        *color = own.unwrap_or(*color);
+    }
     let club = ClubId::from_index(w.clubs.len());
     w.clubs.push(Club {
         name: w.names.intern(&name),

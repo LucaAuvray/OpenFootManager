@@ -4,7 +4,7 @@
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{
     LastResort, RuleSet, SeasonDates, SupercupFormat, SupercupTiming, assign_days, check_nation,
-    continental_weeks, cup_shape, plan_league, pyramid_sizes, round_robin, season_dates,
+    continental_weeks, cup_shape, plan_league, round_robin, season_dates,
 };
 use ofm_world::{
     CompetitionKind, EditionId, Fixture, FixtureId, NationId, Outcome, Reason, SeasonId, TeamId,
@@ -195,7 +195,7 @@ fn continental_fixtures(w: &World, nation: NationId) -> Vec<FixtureId> {
 /// first 1 January and on which of its two years are leap years: 21 combinations, all met within
 /// 28 consecutive years with no skipped leap year (from 2026: 2026-2053). Division sizes never
 /// change, so every later season, after 2100 too, plans like one of these.
-pub(crate) const FEASIBILITY_SEASONS: u32 = 28;
+pub const FEASIBILITY_SEASONS: u32 = 28;
 
 /// Refuses a nation of `clubs` clubs whose rules cannot hold `seasons` seasons from
 /// `first_year`: division zones, cup and play-off dates (the decider and the play-off legs after
@@ -205,15 +205,14 @@ pub fn check_feasibility(
     rules: &RuleSet,
     profile: usize,
     calendar: usize,
-    clubs: u32,
+    sizes: &[u32],
     first_year: i32,
     seasons: u32,
 ) -> Result<(), String> {
     let p = &rules.profiles[profile];
     let model = &rules.calendars[calendar];
-    let sizes = pyramid_sizes(clubs, &p.pyramid);
-    check_nation(&sizes, rules, profile)?;
-    let cup_rounds = usize::from(cup_shape(&sizes, &p.cup.entry_rounds).rounds);
+    check_nation(sizes, rules, profile)?;
+    let cup_rounds = usize::from(cup_shape(sizes, &p.cup.entry_rounds).rounds);
     let playoffs = playoff_legs(rules, profile, sizes.len());
     for year in first_year..first_year + seasons as i32 {
         let dates = season_dates(model, year);
@@ -291,7 +290,7 @@ pub fn check_feasibility(
             ));
         }
         for (tier, &teams) in sizes.iter().enumerate().filter(|&(_, &n)| n >= 2) {
-            let days = reserved(rules, profile, &dates, &sizes, tier);
+            let days = reserved(rules, profile, &dates, sizes, tier);
             let rounds = league_rounds(teams as usize, p.legs());
             let weeks = national_continental_weeks(rules, dates.start, dates.end);
             if let Err(e) = plan_league(model, &rules.defaults, year, rounds, &days, &weeks) {
@@ -336,10 +335,23 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use ofm_core::Weekday;
-    use ofm_rules::{DateRule, Interval, blocked_ranges};
+    use ofm_rules::{DateRule, Interval, blocked_ranges, pyramid_sizes};
     use ofm_world::{GenParams, NationId, WorldSize, generate};
 
     use super::*;
+
+    /// Of a nation of so many clubs, spread as its profile says.
+    fn feasible(
+        rules: &RuleSet,
+        profile: usize,
+        calendar: usize,
+        clubs: u32,
+        first_year: i32,
+        seasons: u32,
+    ) -> Result<(), String> {
+        let sizes = pyramid_sizes(clubs, &rules.profiles[profile].pyramid);
+        check_feasibility(rules, profile, calendar, &sizes, first_year, seasons)
+    }
     use crate::test_support::{edition_of_kind, rules};
     use crate::{NewGameError, new_game};
 
@@ -503,7 +515,7 @@ mod tests {
             for c in 0..r.calendars.len() {
                 for clubs in [24, 62, 63, 150] {
                     assert_eq!(
-                        check_feasibility(&r, p, c, clubs, 2026, FEASIBILITY_SEASONS),
+                        feasible(&r, p, c, clubs, 2026, FEASIBILITY_SEASONS),
                         Ok(()),
                         "{} / {} / {clubs}",
                         r.profiles[p].name,
@@ -540,7 +552,7 @@ mod tests {
             let last = c.cup_dates.len() - 1;
             c.cup_dates[last - 1] = c.cup_dates[last]; // the semi-final on the day of the final
         }
-        let e = check_feasibility(&close, 0, 0, 24, 2026, 1).unwrap_err();
+        let e = feasible(&close, 0, 0, 24, 2026, 1).unwrap_err();
         assert!(e.contains("il en faut au moins 8"), "{e}");
     }
 
@@ -559,19 +571,19 @@ mod tests {
         };
         let mut decider = r.clone();
         decider.calendars[cal].decider_date = early;
-        let e = check_feasibility(&decider, profile("broad"), cal, 63, 2026, 1).unwrap_err();
+        let e = feasible(&decider, profile("broad"), cal, 63, 2026, 1).unwrap_err();
         assert!(
             e.contains("saison 2026-27 : le match d'appui le 2027-04-20"),
             "{e}"
         );
         // without a decider as last resort, its date does not matter
         assert_eq!(
-            check_feasibility(&decider, profile("compact"), cal, 63, 2026, 1),
+            feasible(&decider, profile("compact"), cal, 63, 2026, 1),
             Ok(())
         );
         let mut playoff = r.clone();
         playoff.calendars[cal].playoff_dates[0] = early;
-        let e = check_feasibility(&playoff, profile("compact"), cal, 63, 2026, 1).unwrap_err();
+        let e = feasible(&playoff, profile("compact"), cal, 63, 2026, 1).unwrap_err();
         assert!(
             e.contains("saison 2026-27 : la manche de barrage 1 le 2027-04-20"),
             "{e}"
@@ -592,7 +604,7 @@ mod tests {
             ..DateRule::default()
         };
         // One division of 15 clubs: no play-off nor decider orders the league end.
-        let check = |r: &RuleSet| check_feasibility(r, compact, cal, 15, 2026, 1).unwrap_err();
+        let check = |r: &RuleSet| feasible(r, compact, cal, 15, 2026, 1).unwrap_err();
         let mut late = r.clone();
         late.calendars[cal].league_end = rule(1, 7, 10);
         let e = check(&late);
@@ -626,10 +638,7 @@ mod tests {
         // An elite of 3: the cup finalists can come from division 2, so four clubs can qualify.
         r.profiles[quartet].pyramid.top = 3;
         assert_eq!(pyramid_sizes(20, &r.profiles[quartet].pyramid), [3, 17]);
-        assert_eq!(
-            check_feasibility(&r, quartet, calendar, 20, 2026, 1),
-            Ok(())
-        );
+        assert_eq!(feasible(&r, quartet, calendar, 20, 2026, 1), Ok(()));
         // The final of four, three days after the midseason semi-finals (Wed 2027-01-06).
         r.calendars[calendar].breaks.push(Interval {
             start: DateRule {
@@ -641,7 +650,7 @@ mod tests {
             },
             days: 1,
         });
-        let e = check_feasibility(&r, quartet, calendar, 20, 2026, 1).unwrap_err();
+        let e = feasible(&r, quartet, calendar, 20, 2026, 1).unwrap_err();
         assert!(e.contains("2027-01-09 dans une période bloquée"), "{e}");
     }
 }

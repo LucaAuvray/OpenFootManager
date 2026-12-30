@@ -26,10 +26,9 @@ use std::{mem, thread};
 
 use ofm_core::{Agenda, Date};
 use ofm_rules::{RuleSet, RulesError, Stage, check_continental};
-use ofm_world::generate::clubs_per_nation;
-use ofm_world::{
-    ClubId, ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId, World, generate,
-};
+use ofm_world::content::Content;
+use ofm_world::generate::generate_with;
+use ofm_world::{ClubId, ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId, World};
 
 pub use continental::{
     SeasonPoints, club_coefficient, exempt_rounds, league_phase_ranking, nation_coefficient,
@@ -48,7 +47,7 @@ pub use market::{
 pub use matchday::{Live, Moment, Replay, live, replay};
 pub use medical::{Character, character, expected_return, injury_risk, load_at};
 pub use news::{News, Why, news, stops};
-pub use plan::{check_feasibility, national_continental_weeks};
+pub use plan::{FEASIBILITY_SEASONS, check_feasibility, national_continental_weeks};
 pub use selection::{LineUp, Missing, energy_at, line_up, next_fixture, team_strength};
 pub use training::{next_week, week_plan};
 
@@ -88,16 +87,26 @@ impl std::error::Error for NewGameError {}
 /// seasons (`plan::FEASIBILITY_SEASONS`: every season to come), plans the first seasons and
 /// plays up to `params.start`: nations on the calendar year start the game mid-season.
 pub fn new_game(params: &GenParams, rules: RuleSet, seed: u64) -> Result<Simulation, NewGameError> {
+    new_game_with(params, rules, &Content::default(), seed)
+}
+
+/// The same with a community content.
+pub fn new_game_with(
+    params: &GenParams,
+    rules: RuleSet,
+    content: &Content,
+    seed: u64,
+) -> Result<Simulation, NewGameError> {
     rules.validate().map_err(NewGameError::Rules)?;
-    check_confederation(params, &rules).map_err(|problem| {
+    let nations = params.nations.max(content.nations.len() as u32);
+    check_confederation(nations, params.start, &rules).map_err(|problem| {
         NewGameError::Rules(RulesError {
             file: "continental/confederation.toml".to_owned(),
             key: String::new(),
             problem,
         })
     })?;
-    let world = generate(params, &rules, seed);
-    let clubs = clubs_per_nation(params.clubs, params.nations);
+    let world = generate_with(params, &rules, content, seed);
     let first_seasons: Vec<SeasonId> = (0..world.seasons.len())
         .map(SeasonId::from_index)
         .filter(|s| !world.seasons[s.index()].closed)
@@ -107,11 +116,14 @@ pub fn new_game(params: &GenParams, rules: RuleSet, seed: u64) -> Result<Simulat
         let nation_id = world.season_nation(s);
         let nation = &world.nations[nation_id.index()];
         let (profile, calendar) = (usize::from(nation.profile), usize::from(nation.calendar));
+        let sizes: Vec<u32> = (plan::leagues(&world, s).into_iter())
+            .map(|e| world.entries_of(e).len() as u32)
+            .collect();
         check_feasibility(
             &rules,
             profile,
             calendar,
-            clubs[nation_id.index()],
+            &sizes,
             season.start.ymd().0,
             plan::FEASIBILITY_SEASONS,
         )
@@ -132,17 +144,17 @@ pub fn new_game(params: &GenParams, rules: RuleSet, seed: u64) -> Result<Simulat
 
 /// Refuses a world with more nations than the access list has ranks, and continental dates that
 /// do not hold over `plan::FEASIBILITY_SEASONS`.
-fn check_confederation(params: &GenParams, rules: &RuleSet) -> Result<(), String> {
+fn check_confederation(nations: u32, start: Date, rules: &RuleSet) -> Result<(), String> {
     let Some(conf) = &rules.continental else {
         return Ok(());
     };
-    if params.nations > u32::from(conf.ranks) {
+    if nations > u32::from(conf.ranks) {
         return Err(format!(
             "la confédération décrit {0} rangs : au plus {0} nations",
             conf.ranks
         ));
     }
-    let first = params.start.ymd().0;
+    let first = start.ymd().0;
     check_continental(conf, &rules.defaults, first, plan::FEASIBILITY_SEASONS)
 }
 

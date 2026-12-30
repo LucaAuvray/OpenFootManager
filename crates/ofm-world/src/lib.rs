@@ -1,5 +1,6 @@
 mod columns;
 mod competition;
+pub mod content;
 mod continental;
 mod economy;
 pub mod generate;

@@ -5,6 +5,7 @@ use ofm_core::{Date, GroupIndex};
 use ofm_rules::{Decision, RuleSet};
 use serde::{Deserialize, Serialize};
 
+use crate::content::PackRef;
 use crate::continental::*;
 use crate::economy::{Account, Clause, Payment, Sanction, Talk};
 use crate::ids::*;
@@ -72,6 +73,8 @@ pub struct World {
     /// The coaches who left over the last year, by day.
     pub departures: Vec<Departure>,
     pub managers: Vec<Manager>,
+    /// The community contents it was made with, in the order they were laid.
+    pub packs: Vec<PackRef>,
     pub(crate) index: Indexes,
 }
 

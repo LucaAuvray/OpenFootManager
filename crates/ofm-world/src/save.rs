@@ -16,10 +16,10 @@ use crate::names::Names;
 use crate::world::{IntegrityError, World};
 
 pub const MAGIC: [u8; 8] = *b"OFMSAVE\0";
-pub const FORMAT_VERSION: u32 = 10;
+pub const FORMAT_VERSION: u32 = 11;
 /// Largest uncompressed section accepted on load: a forged size never triggers a huge allocation.
 pub const MAX_SECTION_BYTES: usize = 1 << 30;
-/// Largest uncompressed `RULE` or `CEDT` section: they hold `Vec` and `String` inside their rows,
+/// Largest uncompressed `RULE`, `CEDT` or `PACK` section: they hold `Vec` and `String` inside their rows,
 /// whose memory cost is not bounded by the table budget, so their size is capped instead.
 const MAX_NESTED_BYTES: usize = 1 << 20;
 /// Largest world accepted on load, counted as table rows times their in-memory size before
@@ -34,11 +34,11 @@ const COMPRESSION: i32 = 3;
 
 const HEADER_BYTES: usize = 16;
 const SECTION_HEADER_BYTES: usize = 12;
-const TAGS: [[u8; 4]; 35] = [
+const TAGS: [[u8; 4]; 36] = [
     *b"META", *b"NAME", *b"NATN", *b"CITY", *b"STAD", *b"CLUB", *b"TEAM", *b"COMP", *b"PERS",
     *b"CONT", *b"RULE", *b"SEAS", *b"EDIT", *b"ENTR", *b"FIXT", *b"OUTC", *b"QUAL", *b"CEDT",
     *b"NCOE", *b"CCOE", *b"SHEE", *b"PSEA", *b"BANS", *b"CLAU", *b"PAYM", *b"ACCT", *b"SANC",
-    *b"TALK", *b"CHNG", *b"SEAT", *b"EPIS", *b"PROM", *b"DEPA", *b"MNGR", *b"DECI",
+    *b"TALK", *b"CHNG", *b"SEAT", *b"EPIS", *b"PROM", *b"DEPA", *b"MNGR", *b"DECI", *b"PACK",
 ];
 
 #[derive(Debug)]
@@ -164,6 +164,7 @@ pub(crate) fn encode_sections(world: &World) -> Vec<([u8; 4], Vec<u8>)> {
         encode(&world.departures),
         encode(&world.managers),
         encode(&world.decisions),
+        encode(&world.packs),
     ];
     TAGS.into_iter().zip(stored).collect()
 }
@@ -334,7 +335,8 @@ pub fn from_bytes(bytes: &[u8]) -> Result<World, SaveError> {
             31 => w.promises = decode_table(section, stored, 0, b)?,
             32 => w.departures = decode_table(section, stored, 0, b)?,
             33 => w.managers = decode_table(section, stored, 0, b)?,
-            _ => w.decisions = decode_table(section, stored, 0, b)?,
+            34 => w.decisions = decode_table(section, stored, 0, b)?,
+            _ => w.packs = decode(section, stored, MAX_NESTED_BYTES)?,
         }
     }
     if let Some(k) = seen.iter().position(|s| !s) {

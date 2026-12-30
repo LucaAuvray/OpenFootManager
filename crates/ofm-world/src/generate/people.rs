@@ -1,9 +1,10 @@
 //! Players, staff, people outside clubs and their contracts.
 
-use ofm_core::{Date, Rng};
+use ofm_core::{Date, Rng, mix64};
 use ofm_rules::{Attr, DateRule, Family, Position};
 
 use super::{KIND_FREE, naming, stream};
+use crate::content::{NationContent, PlayerContent};
 use crate::economy::{division_level, share};
 use crate::ids::*;
 use crate::life::NEUTRAL;
@@ -48,6 +49,19 @@ impl NamePool {
             .map(|_| names.intern(&naming::make_name(rng, style)))
             .collect();
         NamePool { first, last }
+    }
+
+    /// With the names a content gives, where it does.
+    pub(crate) fn or_given(mut self, nation: &NationContent, names: &mut Names) -> NamePool {
+        for (own, given) in [
+            (&mut self.first, &nation.first_names),
+            (&mut self.last, &nation.last_names),
+        ] {
+            if !given.is_empty() {
+                *own = given.iter().map(|n| names.intern(n)).collect();
+            }
+        }
+        self
     }
 
     fn draw(&self, rng: &mut Rng) -> (NameId, NameId) {
@@ -201,15 +215,31 @@ pub fn add_staff(
     w.add_person(p)
 }
 
-/// Senior squad, under-19 squad and staff of one club, each with a contract.
-pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
+/// Senior squad, under-19 squad and staff of one club, each with a contract. A player of a content takes the place of
+/// an invented one at his position; the first `own_nations` nations come from contents.
+pub(crate) fn add_club_people(
+    w: &mut World,
+    rng: &mut Rng,
+    ctx: &ClubContext,
+    given: &[PlayerContent],
+    own_nations: usize,
+) {
     let senior = TeamId::from_index(2 * ctx.club.index());
     let u19 = TeamId::from_index(2 * ctx.club.index() + 1);
     let club_level = club_level_tenths(ctx);
     let squads = [(senior, SENIOR_SHAPE, 5), (u19, U19_SHAPE, 3)];
     for (team, shape, max_years) in squads {
+        let kind = w.teams[team.index()].kind;
+        for player in given.iter().filter(|p| p.team == kind) {
+            let nation = nation_of(w, player, ctx, own_nations);
+            let p = given_player(w, rng, player, nation, club_level, ctx.start);
+            let wage = first_wage(w, rng, &p, team == u19);
+            sign(w, rng, p, team, max_years, wage, ctx);
+        }
         for (&position, &count) in Position::ALL.iter().zip(&shape) {
-            for _ in 0..count {
+            let there = |p: &&PlayerContent| p.team == kind && p.position == position;
+            let there = given.iter().filter(there).count();
+            for _ in there..usize::from(count) {
                 let nation = club_nationality(rng, ctx);
                 let names = ctx.pools[nation.index()].draw(rng);
                 let age = if team == u19 {
@@ -220,11 +250,7 @@ pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
                 let mut p = person(rng, names, nation, Role::Player, age, ctx.start);
                 let own = club_level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
                 fill_player(&mut p, rng, position, own, age);
-                let mut wage = w.rules.market.wage.at(i64::from(p.ability()));
-                if team == u19 {
-                    wage /= 4;
-                }
-                wage = share(wage, rng.range(850, 1_150));
+                let wage = first_wage(w, rng, &p, team == u19);
                 sign(w, rng, p, team, max_years, wage, ctx);
             }
         }
@@ -242,6 +268,98 @@ pub(crate) fn add_club_people(w: &mut World, rng: &mut Rng, ctx: &ClubContext) {
         let of_a_player = w.rules.market.wage.at(i64::from(club_level));
         let wage = share(of_a_player, rng.range(80, 400));
         sign(w, rng, p, senior, 5, wage, ctx);
+    }
+}
+
+fn first_wage(w: &World, rng: &mut Rng, p: &Person, young: bool) -> i64 {
+    let mut wage = w.rules.market.wage.at(i64::from(p.ability()));
+    if young {
+        wage /= 4;
+    }
+    share(wage, rng.range(850, 1_150))
+}
+
+/// The nation of a player of a content. A code no nation has always leads to the same invented one; without any, he is
+/// from the nation of his club.
+fn nation_of(w: &World, p: &PlayerContent, ctx: &ClubContext, own_nations: usize) -> NationId {
+    let Some(code) = p.nationality else {
+        return ctx.nation;
+    };
+    if let Some(n) = w.nations.iter().position(|n| n.code == code) {
+        return NationId::from_index(n);
+    }
+    let invented = (w.nations.len() - own_nations) as u64;
+    let drawn = mix64(u64::from(u32::from_be_bytes([
+        0, code[0], code[1], code[2],
+    ])));
+    match drawn.checked_rem(invented) {
+        Some(n) => NationId::from_index(own_nations + n as usize),
+        None => ctx.nation,
+    }
+}
+
+/// What a content says of a player, the rest drawn as for a player of his club.
+fn given_player(
+    w: &mut World,
+    rng: &mut Rng,
+    given: &PlayerContent,
+    nation: NationId,
+    club_level: i32,
+    start: Date,
+) -> Person {
+    let names = [&given.first_name, &given.last_name].map(|n| w.names.intern(n));
+    let age = given.birth.age_on(start);
+    let mut p = person(rng, names.into(), nation, Role::Player, age, start);
+    p.birth = given.birth;
+    let drawn = club_level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
+    let level = given.level.map(i32::from);
+    let own = level.map_or(drawn, |l| l - by_age(&LEVEL_BY_AGE, age));
+    fill_player(&mut p, rng, given.position, own, age);
+    for (at, &known) in given.also.iter().enumerate() {
+        if known > 0 && at != given.position as usize {
+            p.positions[at] = known;
+        }
+    }
+    for (value, &own) in p.attrs.iter_mut().zip(&given.attrs) {
+        if own > 0 {
+            *value = own;
+        }
+    }
+    if let Some(level) = level {
+        settle_level(&mut p, &given.attrs, level);
+    }
+    p.foot = given.foot.unwrap_or(p.foot);
+    p.height_cm = given.height_cm.unwrap_or(p.height_cm);
+    p.weight_kg = given.weight_kg.unwrap_or(p.weight_kg);
+    p.potential = given.potential.unwrap_or(p.potential).max(p.level());
+    p.reputation = p.deserved_reputation();
+    p
+}
+
+/// Moves the attributes that count for him and were not given, one point each in turn, until they average `level`, in
+/// tenths, or can go no further.
+fn settle_level(p: &mut Person, given: &[u8; Attr::COUNT], level: i32) {
+    let keeping = Attr::COUNT - Attr::GOALKEEPING.len();
+    let used = if p.best_position() == Position::Goalkeeper {
+        keeping..Attr::COUNT
+    } else {
+        0..keeping
+    };
+    let sum: i32 = p.attrs[used.clone()].iter().map(|&a| i32::from(a)).sum();
+    let mut left = (level * used.len() as i32 + 9).div_euclid(10) - sum;
+    let step = left.signum();
+    while left != 0 {
+        let before = left;
+        for i in used.clone().filter(|&i| given[i] == 0) {
+            let moved = i32::from(p.attrs[i]) + step;
+            if left != 0 && (1..=20).contains(&moved) {
+                p.attrs[i] = moved as u8;
+                left -= step;
+            }
+        }
+        if left == before {
+            return;
+        }
     }
 }
 
