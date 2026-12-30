@@ -46,7 +46,7 @@ pub(super) fn bid_blocks(eye: &Eye, b: &Bid) -> Vec<Block> {
         blocks.push(Block::Form(Form {
             title: "Demander plus".into(),
             fields: vec![Field {
-                label: "Prix",
+                label: "Prix".into(),
                 value: i64::from(b.fee) * 6 / 5,
                 min: b.fee.into(),
                 max: u32::MAX.into(),
@@ -94,7 +94,7 @@ pub(super) fn market(eye: &Eye, manager: usize, club: ClubId) -> Page {
     };
     let mut left = vec![
         Block::Choices(vec![who]),
-        Block::Facts(vec![
+        Block::facts(vec![
             ("Budget de transferts", money(a.transfer_budget).into()),
             (
                 "Budget salarial",

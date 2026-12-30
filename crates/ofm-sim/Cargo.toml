@@ -9,6 +9,7 @@ ofm-core.workspace = true
 ofm-match.workspace = true
 ofm-rules.workspace = true
 ofm-world.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 crc32fast.workspace = true

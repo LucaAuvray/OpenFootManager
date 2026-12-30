@@ -8,6 +8,7 @@ use ofm_world::{
     Bid, Cause, ClubId, ContractId, ContractKind, Interest, Listing, Marks, PersonId, Talk,
     TalkEnd, TeamKind, World, share,
 };
+use serde::{Deserialize, Serialize};
 
 use super::deal::{
     Barrier, Deal, LEAST_WAGE, MEDICAL, agents, asking, barrier, can_be_lent, conclude,
@@ -35,7 +36,7 @@ pub enum Way {
 }
 
 /// An offer of a human for a player.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposal {
     pub person: PersonId,
     pub loan: bool,
@@ -47,7 +48,7 @@ pub struct Proposal {
 }
 
 /// What a human answers to an offer for one of his players.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Reply {
     Accept,
     Refuse,

@@ -10,3 +10,4 @@ ofm-match.workspace = true
 ofm-world.workspace = true
 ofm-rules.workspace = true
 ofm-sim.workspace = true
+serde.workspace = true

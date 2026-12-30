@@ -391,12 +391,12 @@ impl World {
         self.managers.iter().position(|m| m.person == coach)
     }
 
-    /// What a player remembers, the oldest first.
     /// The human who sees to the transfers of a club himself.
     pub fn recruiter(&self, club: ClubId) -> Option<usize> {
         self.manager_of(club).filter(|m| self.managers[*m].recruits)
     }
 
+    /// What a player remembers, the oldest first.
     pub fn episodes_of(&self, person: PersonId) -> &[Episode] {
         &self.episodes[rows_of(&self.episodes, person, |e| e.person)]
     }

@@ -1,14 +1,14 @@
 //! Pictures of the screens, drawn without a window: `captures <folder> [days]`.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::vec2;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ofm_app::App;
-use ofm_app::desk::Order;
+use ofm_play::{Ask, Desk, Order};
 use ofm_sim::Intent;
 use ofm_view::view::{Block, Screen};
 use ofm_world::{ClubId, WorldSize};
@@ -75,14 +75,14 @@ fn main() {
     settle(&mut h);
     shoot(&mut h, "clubs");
     h.state_mut()
-        .order(Order::Take(ClubId(3), "Ada Lune".into()));
+        .order(Order::Ask(Ask::Take(ClubId(3), "Ada Lune".into())));
     settle(&mut h);
     for _ in 0..days {
-        h.state_mut().order(Order::Continue);
+        h.state_mut().order(Order::Ask(Ask::Continue));
         settle(&mut h);
     }
     h.state_mut()
-        .order(Order::Send(Box::new(Intent::Recruit(true))));
+        .order(Order::Ask(Ask::Send(Box::new(Intent::Recruit(true)))));
     settle(&mut h);
     shoot(&mut h, "arret");
     let club = ClubId(3);
@@ -147,11 +147,11 @@ fn main() {
     }
     // his next match, seen from the bench after an hour
     while !h.state().head().expect("a game").match_day {
-        h.state_mut().order(Order::Continue);
+        h.state_mut().order(Order::Ask(Ask::Continue));
         settle(&mut h);
     }
     while !matches!(h.state().view().expect("a screen").screen, Screen::Live(_)) {
-        h.state_mut().order(Order::Continue);
+        h.state_mut().order(Order::Ask(Ask::Continue));
         settle(&mut h);
     }
     h.state_mut().open(Screen::Tactics);
@@ -159,4 +159,54 @@ fn main() {
     h.state_mut().open(Screen::Live(7600));
     settle(&mut h);
     shoot(&mut h, "direct");
+    shared(&mut h, &shoot);
+}
+
+/// The same game with someone else in it.
+fn shared(h: &mut Harness<App>, shoot: &dyn Fn(&mut Harness<App>, &str)) {
+    h.state_mut().open(Screen::News(None));
+    settle(h);
+    click(h, "Inviter");
+    let head = h.state().head().expect("a game").clone();
+    let mut invite = head.invite.expect("the door is open");
+    let port = invite.address.rsplit_once(':').expect("a port").1;
+    invite.address = format!("127.0.0.1:{port}");
+    let folder = std::env::temp_dir().join(format!("ofm-captures-guest-{}", std::process::id()));
+    let mut bob = Desk::open(PathBuf::new(), || ());
+    let name = "Bob Vent".to_owned();
+    let file = folder.join("bob.lien");
+    bob.send(Order::Join { invite, name, file });
+    while !bob.answers.recv().expect("the host answers").done {}
+    bob.send(Order::Ask(Ask::Take(ClubId(8), String::new())));
+    // both go on until the club is his, then Ada alone until she waits for him
+    let start = Instant::now();
+    let (mut asked, mut done, mut going) = (1, 0, false);
+    loop {
+        assert!(start.elapsed() < Duration::from_secs(60), "nobody goes on");
+        std::thread::sleep(Duration::from_millis(5));
+        h.step();
+        let head = h.state().head().expect("a game");
+        let his = head.others.first().is_some_and(|o| o.club != "Sans club");
+        let awaited = head.awaited().next().is_some();
+        if his && head.going && awaited {
+            break;
+        }
+        if !head.going && !h.state().busy() {
+            h.state_mut().order(Order::Ask(Ask::Continue));
+        }
+        for answer in bob.answers.try_iter() {
+            done += u32::from(answer.done);
+            going = answer.head.map_or(going, |h| h.going);
+        }
+        if !his && !going && done == asked {
+            bob.send(Order::Ask(Ask::Continue));
+            asked += 1;
+        }
+    }
+    settle(h);
+    shoot(h, "partage");
+    click(h, "Revenir à la partie");
+    shoot(h, "attente");
+    bob.close();
+    let _ = std::fs::remove_dir_all(folder);
 }

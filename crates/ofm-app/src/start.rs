@@ -6,10 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{ComboBox, Grid, RichText, TextEdit, Ui};
 use ofm_content::{Found, installed};
+use ofm_play::{CONTENTS, Invite, LINK, Order};
 use ofm_world::WorldSize;
 
-use crate::desk::Order;
-use crate::shell::CONTENTS;
 use crate::theme;
 
 /// Mistakes of a content shown under it.
@@ -43,6 +42,8 @@ pub struct Start {
     pub name: String,
     size: usize,
     seed: String,
+    /// To join the game of someone else.
+    invite: String,
     contents: Vec<Found>,
     /// The ids of those the new game is made with.
     chosen: BTreeSet<String>,
@@ -56,6 +57,7 @@ impl Start {
             name: String::new(),
             size: 1,
             seed: String::new(),
+            invite: String::new(),
             contents: Vec::new(),
             chosen: BTreeSet::new(),
         };
@@ -72,7 +74,7 @@ impl Start {
             .flatten()
         {
             let path = entry.path();
-            if path.extension().is_some_and(|e| e == "ofm") {
+            if path.extension().is_some_and(|e| e == "ofm" || e == LINK) {
                 let on = entry.metadata().and_then(|m| m.modified());
                 found.push((on.unwrap_or(UNIX_EPOCH), path));
             }
@@ -108,15 +110,17 @@ impl Start {
             }
             ui.add_space(18.0);
         }
+        ui.horizontal(|ui| {
+            let label = ui.label("Votre nom");
+            let edit = TextEdit::singleline(&mut self.name).hint_text("Prénom Nom");
+            ui.add(edit).labelled_by(label.id);
+        });
+        ui.add_space(18.0);
         ui.label(RichText::new("Nouvelle partie").size(18.0).strong());
         Grid::new("new")
             .num_columns(2)
             .spacing([14.0, 8.0])
             .show(ui, |ui| {
-                let label = ui.label("Votre nom");
-                let edit = TextEdit::singleline(&mut self.name).hint_text("Prénom Nom");
-                ui.add(edit).labelled_by(label.id);
-                ui.end_row();
                 let label = ui.label("Monde");
                 let (_, name, what) = SIZES[self.size];
                 let combo = ComboBox::from_id_salt("size")
@@ -169,11 +173,44 @@ impl Start {
             wish = Some(Wish::Play(Order::New {
                 size: SIZES[self.size].0,
                 seed,
-                file: free_file(&self.folder, &self.name),
+                file: free_file(&self.folder, &self.name, "ofm"),
                 contents: chosen.cloned().collect(),
             }));
         }
-        wish
+        ui.add_space(18.0);
+        self.join(ui).or(wish)
+    }
+
+    /// The game of someone else.
+    fn join(&mut self, ui: &mut Ui) -> Option<Wish> {
+        ui.label(RichText::new("Rejoindre une partie").size(18.0).strong());
+        let join = ui.horizontal(|ui| {
+            let label = ui.label("Invitation");
+            let edit = TextEdit::singleline(&mut self.invite)
+                .hint_text("adresse:port/clé, envoyée par l'hôte")
+                .desired_width(460.0);
+            ui.add(edit).labelled_by(label.id);
+            ui.button("Rejoindre").clicked()
+        });
+        let invite = self.invite.parse::<Invite>();
+        let why = match &invite {
+            _ if self.invite.trim().is_empty() => return None,
+            Err(why) => why,
+            Ok(_) if self.name.trim().is_empty() => "Donnez votre nom",
+            Ok(_) => "",
+        };
+        if !why.is_empty() {
+            ui.label(RichText::new(why).color(theme::MUTED));
+        }
+        let ready = join.inner && why.is_empty();
+        let invite = invite.ok().filter(|_| ready)?;
+        self.invite.clear();
+        let online = format!("{} en ligne", self.name);
+        Some(Wish::Play(Order::Join {
+            invite,
+            name: self.name.clone(),
+            file: free_file(&self.folder, &online, LINK),
+        }))
     }
 
     /// What was installed, to be ticked; true when the workshop is asked for.
@@ -221,7 +258,7 @@ impl Start {
 }
 
 /// A file named after him that is not another game.
-fn free_file(folder: &Path, name: &str) -> PathBuf {
+fn free_file(folder: &Path, name: &str, kind: &str) -> PathBuf {
     let plain = |c: char| if c.is_alphanumeric() { c } else { ' ' };
     let words: String = name.chars().map(plain).collect();
     let mut stem = words.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -229,8 +266,8 @@ fn free_file(folder: &Path, name: &str) -> PathBuf {
         stem = "Partie".into();
     }
     let named = |n: u32| match n {
-        1 => folder.join(format!("{stem}.ofm")),
-        n => folder.join(format!("{stem} {n}.ofm")),
+        1 => folder.join(format!("{stem}.{kind}")),
+        n => folder.join(format!("{stem} {n}.{kind}")),
     };
     (1..)
         .map(named)
@@ -246,14 +283,14 @@ mod tests {
     fn a_new_game_never_takes_the_file_of_another() {
         let folder = std::env::temp_dir().join(format!("ofm-app-names-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let first = free_file(&folder, "Zoé ../ L'Été");
+        let first = free_file(&folder, "Zoé ../ L'Été", "ofm");
         assert_eq!(first, folder.join("Zoé L Été.ofm"));
         std::fs::write(&first, "").unwrap();
         assert_eq!(
-            free_file(&folder, "Zoé L Été"),
+            free_file(&folder, "Zoé L Été", "ofm"),
             folder.join("Zoé L Été 2.ofm")
         );
-        assert_eq!(free_file(&folder, "..."), folder.join("Partie.ofm"));
+        assert_eq!(free_file(&folder, "...", "ofm"), folder.join("Partie.ofm"));
         let mut start = Start::new(folder.clone());
         assert_eq!(start.games.len(), 1);
         std::fs::remove_file(&first).unwrap();

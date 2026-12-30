@@ -2,6 +2,7 @@
 
 use ofm_core::Date;
 use ofm_world::{BoardMarks, ClubId, EditionId, NEUTRAL, Notice, World, share};
+use serde::{Deserialize, Serialize};
 
 use super::mood::Group;
 use super::talks::{Draw, draws};
@@ -139,7 +140,7 @@ fn last_chance(w: &World, club: ClubId) -> Notice {
 }
 
 /// What a coach asks of his board.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Demand {
     Transfers,
     Wages,

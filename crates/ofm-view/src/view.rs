@@ -6,9 +6,10 @@ use ofm_core::Date;
 use ofm_rules::{Group, Position};
 use ofm_sim::{Intent, Proposal, Reply};
 use ofm_world::{ClubId, EditionId, FixtureId, NationId, PersonId};
+use serde::{Deserialize, Serialize};
 
 /// What can be looked at.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Screen {
     /// Of one kind, or all.
     News(Option<Group>),
@@ -42,7 +43,7 @@ pub enum Screen {
     },
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Search {
     pub text: String,
     pub position: Option<Position>,
@@ -52,7 +53,7 @@ pub struct Search {
     pub level: u8,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Which {
     #[default]
     All,
@@ -63,7 +64,7 @@ pub enum Which {
     Leaving,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tone {
     #[default]
     Plain,
@@ -75,7 +76,7 @@ pub enum Tone {
 }
 
 /// A piece of text: how it sorts, what it leads to and what explains it.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Cell {
     pub text: String,
     pub key: Option<i64>,
@@ -133,7 +134,7 @@ impl From<&str> for Cell {
 }
 
 /// What a button does.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Do {
     Open(Screen),
     Send(Box<Intent>),
@@ -141,7 +142,7 @@ pub enum Do {
     Take(ClubId),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Act {
     pub label: String,
     pub what: Do,
@@ -188,7 +189,7 @@ impl Act {
 }
 
 /// One of several, applied as soon as it is picked.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Choice {
     pub label: String,
     pub options: Vec<Act>,
@@ -196,7 +197,7 @@ pub struct Choice {
     pub hint: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bar {
     pub label: String,
     pub value: i32,
@@ -207,7 +208,7 @@ pub struct Bar {
     pub hint: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Column {
     pub title: Cow<'static, str>,
     pub hint: Cow<'static, str>,
@@ -238,7 +239,7 @@ impl Column {
 }
 
 /// Every row has a cell per column.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Table {
     /// Names it on the screen, to remember how it was sorted.
     pub name: Cow<'static, str>,
@@ -248,15 +249,15 @@ pub struct Table {
     pub marked: Vec<usize>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Unit {
     Money,
     Seasons,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Field {
-    pub label: &'static str,
+    pub label: Cow<'static, str>,
     pub value: i64,
     pub min: i64,
     pub max: i64,
@@ -264,7 +265,7 @@ pub struct Field {
 }
 
 /// Numbers to fill in, then an intent.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Form {
     pub title: String,
     pub fields: Vec<Field>,
@@ -274,7 +275,7 @@ pub struct Form {
 }
 
 /// The intent a form makes of its numbers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Make {
     /// Fee, wage and seasons.
     Buy(PersonId),
@@ -326,7 +327,7 @@ impl Make {
 }
 
 /// A place on the pitch, and what can be changed about it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Spot {
     /// As in a formation: from the left (0) to the right (100), from the goal to the top.
     pub side: u8,
@@ -340,7 +341,7 @@ pub struct Spot {
 }
 
 /// A match seen from above.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Film {
     pub teams: [String; 2],
     pub colors: [[u8; 3]; 2],
@@ -351,10 +352,12 @@ pub struct Film {
     /// For a match being played, the moment what comes next on the screen is about: that is only
     /// shown when the film stands there, and nothing beyond may be seen before its time.
     pub live: Option<u16>,
+    /// The match goes on after the last frame: it is not known yet.
+    pub more: bool,
 }
 
 /// Something that happens to the ball.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
     /// Half-seconds since the kick-off.
     pub clock: u32,
@@ -374,13 +377,14 @@ pub struct Frame {
     pub pause: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Block {
     Heading(String),
     Lines(Vec<Cell>),
     /// A table of figures or results as text, in columns.
     Listing(Vec<String>),
-    Facts(Vec<(&'static str, Cell)>),
+    /// Made by `Block::facts`.
+    Facts(Vec<(Cow<'static, str>, Cell)>),
     Bars(Vec<Bar>),
     Table(Table),
     Acts(Vec<Act>),
@@ -393,7 +397,14 @@ pub enum Block {
     Columns(Vec<Vec<Block>>),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+impl Block {
+    pub fn facts(facts: Vec<(&'static str, Cell)>) -> Block {
+        let facts = facts.into_iter().map(|(name, cell)| (name.into(), cell));
+        Block::Facts(facts.collect())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct View {
     pub screen: Screen,
     pub date: Date,

@@ -12,6 +12,7 @@ path = "src/main.rs"
 ofm-content.workspace = true
 ofm-core.workspace = true
 ofm-match.workspace = true
+ofm-play.workspace = true
 ofm-world.workspace = true
 ofm-rules.workspace = true
 ofm-sim.workspace = true

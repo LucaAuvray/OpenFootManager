@@ -65,7 +65,7 @@ pub(super) fn club(eye: &Eye, club: ClubId) -> Page {
     }
     let left = vec![
         heading("Le club"),
-        Block::Facts(facts),
+        Block::facts(facts),
         heading("Palmarès"),
         Block::Lines(won),
     ];
@@ -338,7 +338,7 @@ pub(super) fn finances(eye: &Eye, club: ClubId) -> Page {
     ];
     let right = vec![
         heading("Budgets"),
-        Block::Facts(facts),
+        Block::facts(facts),
         heading("Saisons passées"),
         Block::Table(old),
         heading("Contrôle financier"),
@@ -484,7 +484,7 @@ pub(super) fn board(eye: &Eye, club: ClubId) -> Page {
     let gone: Vec<String> = gone.collect();
     let mut blocks = vec![
         Block::Bars(bars),
-        Block::Facts(facts),
+        Block::facts(facts),
         heading("Demander à la direction"),
         Block::Acts(asks),
         heading("Partir"),

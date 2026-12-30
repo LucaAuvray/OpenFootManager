@@ -710,7 +710,7 @@ pub(super) fn room(eye: &Eye, club: ClubId) -> Page {
             .hint("Secoue un groupe qui vous fait confiance, braque les autres"),
     ];
     let blocks = vec![
-        Block::Facts(facts),
+        Block::facts(facts),
         heading("Réunir l'équipe"),
         Block::Acts(meeting),
         heading("Joueurs"),

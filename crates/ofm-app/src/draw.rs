@@ -97,7 +97,7 @@ fn block(ui: &mut Ui, b: &Block, hand: &mut Hand) {
                 .spacing([14.0, 5.0])
                 .show(ui, |ui| {
                     for (label, value) in facts {
-                        ui.label(RichText::new(*label).color(theme::MUTED));
+                        ui.label(RichText::new(label.as_ref()).color(theme::MUTED));
                         cell(ui, value, hand, true);
                         ui.end_row();
                     }
@@ -368,7 +368,7 @@ fn form(ui: &mut Ui, f: &Form, hand: &mut Hand) {
             .or_insert_with(start);
         Grid::new("form").num_columns(3).show(ui, |ui| {
             for (field, value) in f.fields.iter().zip(values.iter_mut()) {
-                let label = ui.label(RichText::new(field.label).color(theme::MUTED));
+                let label = ui.label(RichText::new(field.label.as_ref()).color(theme::MUTED));
                 let speed = match field.unit {
                     Unit::Money => (*value as f64 / 100.0).max(1.0),
                     Unit::Seasons => 0.05,

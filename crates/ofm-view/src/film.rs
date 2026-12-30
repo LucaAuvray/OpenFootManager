@@ -146,11 +146,19 @@ pub fn film(
             pause,
         });
     }
+    // what comes after the next moment left to the coach may still change
+    let next = live.and_then(|(_, clock)| {
+        let ahead = |f: &Frame| f.pause && f.clock > u32::from(clock);
+        frames.iter().position(ahead).map(|at| at + 1)
+    });
+    let more = next.is_some_and(|next| next < frames.len());
+    frames.truncate(next.unwrap_or(frames.len()));
     Film {
         teams,
         colors,
         places,
         frames,
         live: live.map(|(_, clock)| clock),
+        more,
     }
 }

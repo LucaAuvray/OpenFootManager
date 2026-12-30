@@ -9,6 +9,7 @@ use ofm_world::generate::add_staff;
 use ofm_world::{
     Cause, ClauseKind, ClubId, Exit, Focus, Job, Manager, PersonId, Plan, Pledge, TalkEnd, World,
 };
+use serde::{Deserialize, Serialize};
 
 use super::board::{self, Demand, No};
 use super::press::{self, Echo};
@@ -27,7 +28,7 @@ const FAME_PER_LEVEL: u16 = 480;
     clippy::large_enum_variant,
     reason = "sent one at a time, never stored"
 )]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Intent {
     Talk {
         player: PersonId,

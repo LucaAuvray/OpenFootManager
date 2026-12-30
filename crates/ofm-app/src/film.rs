@@ -84,7 +84,7 @@ impl Projector {
         let at = paused.unwrap_or(seen.max(1) - 1);
         let now = &film.frames[at];
         ui.horizontal(|ui| {
-            let over = clock >= end;
+            let over = clock >= end && !film.more;
             let label = match (self.playing, over) {
                 (true, _) => "Pause",
                 (false, true) if live => "Match terminé",

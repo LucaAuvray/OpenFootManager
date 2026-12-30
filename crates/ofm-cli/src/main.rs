@@ -1,14 +1,16 @@
 //! `ofm`: headless command line for OpenFootManager.
 
 mod content;
+mod host;
 mod life;
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ofm_core::Date;
+use ofm_play::Sharing;
 use ofm_sim::Simulation;
 use ofm_view::{
     continental, current_season, edition_title, edition_under_way, find_club, find_competition,
@@ -39,6 +41,7 @@ const USAGE: &str = "usage :
   ofm presse <fichier> [--question <n> --reponse <n>]
   ofm demander <fichier> --objet transferts|salaires|temps
   ofm demissionner <fichier>
+  ofm heberger <fichier> [--port <n>] [--delai <heures>]
   ofm palmares <fichier> [--nation <nom>]
   ofm coefficients <fichier> [--clubs]
   ofm qualification <fichier> --club <nom> [--nation <nom>]
@@ -148,6 +151,8 @@ enum Command {
     /// What the human coach reads, says and asks.
     Life(PathBuf, life::Order),
     Content(content::Order),
+    /// Opens the game to those who are invited.
+    Host(PathBuf, Sharing),
 }
 
 /// `--name value` pairs, in order.
@@ -246,6 +251,25 @@ fn parse(args: &[String]) -> Result<Command, String> {
         }
         "contenu" => content::parse(rest).map(Command::Content),
         "greffon" => content::parse_show(rest).map(Command::Content),
+        "heberger" => {
+            let (path, options) = file_and_options("heberger", rest)?;
+            let mut sharing = Sharing::default();
+            for (name, value) in options {
+                let wrong = || format!("{name} : nombre attendu, pas « {value} »");
+                match name {
+                    "--port" => {
+                        let port = value.parse::<u16>().ok().filter(|p| *p > 0);
+                        sharing.port = Some(port.ok_or_else(wrong)?);
+                    }
+                    "--delai" => {
+                        let hours = value.parse::<u32>().map_err(|_| wrong())?;
+                        sharing.patience = Duration::from_secs(u64::from(hours) * 3600);
+                    }
+                    _ => return Err(format!("heberger : option inconnue : {name}")),
+                }
+            }
+            Ok(Command::Host(path, sharing))
+        }
         "simuler" => {
             let (path, options) = file_and_options("simuler", rest)?;
             let span = match options[..] {
@@ -442,6 +466,7 @@ fn main() -> ExitCode {
         Command::Info { path } => info(&path),
         Command::Life(path, order) => life::run(&path, &order),
         Command::Content(order) => content::run(&order),
+        Command::Host(path, sharing) => host::run(path, sharing),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -977,8 +1002,21 @@ pub(crate) mod tests {
             "nouveau m.ofm --graine abc",
             "nouveau m.ofm --graine",
             "nouveau m.ofm --inconnu 1",
+            "heberger",
+            "heberger m.ofm --port 0",
+            "heberger m.ofm --port 70000",
+            "heberger m.ofm --delai -1",
         ] {
             assert!(parse(&args(bad)).is_err(), "{bad:?}");
         }
+        let sharing = Sharing {
+            port: Some(4000),
+            patience: Duration::from_secs(2 * 3600),
+        };
+        let host = Command::Host("m.ofm".into(), sharing);
+        assert_eq!(
+            parse(&args("heberger m.ofm --port 4000 --delai 2")),
+            Ok(host)
+        );
     }
 }

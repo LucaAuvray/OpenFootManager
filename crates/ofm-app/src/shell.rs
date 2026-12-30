@@ -7,18 +7,17 @@ use eframe::egui::{
     self, Align, Button, CentralPanel, Color32, Context, Frame, Key, Layout, Margin, Panel,
     RichText, ScrollArea, Sense, Stroke, Ui, vec2,
 };
+use ofm_play::{Answer, Ask, Desk, Head, Order, Said};
 use ofm_view::view::{Act, Do, Screen, View};
 
-use crate::desk::{self, Answer, Desk, Head, Order, Said};
 use crate::draw::{self, Hand};
+use crate::shared::Room;
 use crate::start::{Start, Wish};
-use crate::theme;
 use crate::workshop::Workshop;
+use crate::{folders, theme};
 
 /// Screens remembered to go back to.
 const HISTORY: usize = 100;
-/// The folder of the contents, beside the games.
-pub const CONTENTS: &str = "contenus";
 
 pub struct App {
     desk: Desk,
@@ -29,14 +28,14 @@ pub struct App {
     head: Option<Head>,
     view: Option<Box<View>>,
     hand: Hand,
+    /// Those who play too.
+    room: Room,
     /// Screens seen, and which one is shown.
     seen: Vec<Screen>,
     at: usize,
     said: Vec<Said>,
     /// Orders not carried out yet.
     waiting: usize,
-    /// Days are going by.
-    running: bool,
     /// The simulation has stopped for good.
     broken: bool,
 }
@@ -47,26 +46,25 @@ impl App {
         theme::apply(ctx);
         let wake = ctx.clone();
         App {
-            desk: Desk::open(data.clone(), saves.join(CONTENTS), move || {
-                wake.request_repaint();
-            }),
+            desk: Desk::open(data.clone(), move || wake.request_repaint()),
             start: Start::new(saves),
             workshop: None,
             data,
             head: None,
             view: None,
             hand: Hand::default(),
+            room: Room::default(),
             seen: Vec::new(),
             at: 0,
             said: Vec::new(),
             waiting: 0,
-            running: false,
             broken: false,
         }
     }
 
+    /// Something is asked for, or days are going by.
     pub fn busy(&self) -> bool {
-        self.waiting > 0
+        self.waiting > 0 || self.head.as_ref().is_some_and(Head::running)
     }
 
     pub fn view(&self) -> Option<&View> {
@@ -83,7 +81,6 @@ impl App {
 
     /// Asks for something as a click would.
     pub fn order(&mut self, order: Order) {
-        self.running |= matches!(order, Order::Continue);
         if self.desk.send(order) {
             self.waiting += 1;
         } else {
@@ -92,7 +89,7 @@ impl App {
     }
 
     pub fn open(&mut self, screen: Screen) {
-        self.order(Order::Look(screen));
+        self.order(Order::Ask(Ask::Look(screen)));
     }
 
     fn receive(&mut self) {
@@ -112,19 +109,21 @@ impl App {
     fn take(&mut self, answer: Answer) {
         if answer.done {
             self.waiting = self.waiting.saturating_sub(1);
-            if self.waiting == 0 {
-                self.running = false;
-            }
         }
         if !answer.said.is_empty() {
             self.said = answer.said;
         }
         if answer.closed {
+            (self.head, self.view, self.at) = (None, None, 0);
+            self.seen.clear();
+            self.hand.turn_page();
+            self.room.close();
             self.start.refresh();
         }
-        self.head = answer.head;
+        if answer.head.is_some() {
+            self.head = answer.head;
+        }
         let Some(view) = answer.view else {
-            self.view = None;
             return;
         };
         let live = |s: Option<&Screen>| matches!(s, Some(Screen::Live(_)));
@@ -167,25 +166,26 @@ impl App {
             Do::Send(intent) => {
                 self.said.clear();
                 self.hand.refresh();
-                self.order(Order::Send(intent));
+                self.order(Order::Ask(Ask::Send(intent)));
             }
             Do::Take(club) => {
                 let name = match self.start.name.trim() {
                     "" => "Entraîneur".to_owned(), // a game made by the command line
                     name => name.to_owned(),
                 };
-                self.order(Order::Take(club, name));
+                self.order(Order::Ask(Ask::Take(club, name)));
             }
         }
     }
 
     fn go_on(&mut self) {
         self.said.clear();
-        self.order(if self.running {
-            Order::Halt
+        let done = |h: &Head| h.going || h.away;
+        self.order(Order::Ask(if self.head.as_ref().is_some_and(done) {
+            Ask::Halt
         } else {
-            Order::Continue
-        });
+            Ask::Continue
+        }));
     }
 
     fn top(&mut self, ui: &mut Ui, head: &Head) {
@@ -215,8 +215,10 @@ impl App {
                 // there, the space bar stops the film
                 let live = matches!(self.seen.get(self.at), Some(Screen::Live(_)));
                 let live = live && head.match_day;
-                let (label, hint) = match (self.running, head.match_day) {
-                    (true, _) => ("Arrêter", "Touche Espace"),
+                let (label, hint) = match (head.going || head.away, head.match_day) {
+                    (true, _) if head.running() => ("Arrêter", "Touche Espace"),
+                    (true, _) if head.away => ("Reprendre", "Votre adjoint dirige sans vous"),
+                    (true, _) => ("Reprendre", "Vous avez fini : la partie attend les autres"),
                     (false, true) if live => ("Fin du match", "Joue ce qui reste d'un coup"),
                     (false, true) => ("Jouer le match", "Touche Espace"),
                     (false, false) => ("Continuer", "Touche Espace"),
@@ -231,8 +233,16 @@ impl App {
                     self.go_on();
                 }
                 ui.label(RichText::new(&head.date).strong());
-                if self.waiting > 0 {
+                if self.busy() {
                     ui.spinner();
+                } else if head.away {
+                    ui.label(RichText::new("Votre adjoint dirige").color(theme::BAD));
+                } else if let Some(first) = head.awaited().next().filter(|_| head.going) {
+                    let text = match head.awaited().count() {
+                        1 => format!("On attend {}", first.name),
+                        n => format!("On attend {n} managers"),
+                    };
+                    ui.label(RichText::new(text).color(theme::MUTED));
                 }
             });
         });
@@ -241,9 +251,7 @@ impl App {
     fn side(&mut self, ui: &mut Ui, head: &Head) {
         let now = self.seen.get(self.at).cloned();
         ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
-            let own = head.menu.iter().map(|(name, screen)| (*name, screen));
-            let scripts = head.scripts.iter().map(|(name, s)| (name.as_str(), s));
-            for (i, (name, screen)) in own.chain(scripts).enumerate() {
+            for (i, (name, screen)) in head.menu.iter().chain(&head.scripts).enumerate() {
                 if i == head.menu.len() {
                     ui.add_space(8.0);
                     ui.label(RichText::new("Greffons").color(theme::MUTED).small());
@@ -264,9 +272,8 @@ impl App {
             }
         });
         ui.add_space(16.0);
-        if ui.button("Enregistrer").clicked() {
-            self.order(Order::Save);
-        }
+        let order = self.room.side(ui, head, &self.start.name);
+        order.into_iter().for_each(|o| self.order(o));
     }
 
     fn page(&mut self, ui: &mut Ui) {
@@ -419,6 +426,11 @@ impl eframe::App for App {
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         self.confirm(&ui.ctx().clone());
+        if let Some(head) = self.head.clone()
+            && let Some(order) = self.room.show(ui.ctx(), &head)
+        {
+            self.order(order);
+        }
         for what in std::mem::take(&mut self.hand.done) {
             self.act(what);
         }
@@ -445,8 +457,8 @@ pub fn run() -> eframe::Result {
         Box::new(|cc| {
             Ok(Box::new(App::new(
                 &cc.egui_ctx,
-                desk::data(),
-                desk::saves(),
+                folders::data(),
+                folders::saves(),
             )))
         }),
     )

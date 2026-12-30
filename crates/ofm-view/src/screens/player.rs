@@ -29,7 +29,7 @@ fn status_text(place: Status) -> &'static str {
 fn money_field(label: &'static str, value: i64) -> Field {
     let value = value.max(0);
     Field {
-        label,
+        label: label.into(),
         value,
         min: 0,
         max: i64::from(u32::MAX),
@@ -39,7 +39,7 @@ fn money_field(label: &'static str, value: i64) -> Field {
 
 fn seasons_field(most: u8) -> Field {
     Field {
-        label: "Saisons",
+        label: "Saisons".into(),
         value: i64::from(most.min(3)),
         min: 1,
         max: most.into(),
@@ -153,9 +153,9 @@ pub(super) fn player(eye: &Eye, person: PersonId) -> Page {
 
     let mut left = vec![
         heading("Identité"),
-        Block::Facts(who),
+        Block::facts(who),
         heading("État"),
-        Block::Facts(state),
+        Block::facts(state),
     ];
     if let Some(m) = mind(w, person) {
         let facts =
@@ -178,7 +178,7 @@ pub(super) fn player(eye: &Eye, person: PersonId) -> Page {
                     format!("{} % des minutes, en attend {} %", m.share, m.expected).into(),
                 ),
             ];
-        left.extend([heading("Tête"), Block::Facts(facts)]);
+        left.extend([heading("Tête"), Block::facts(facts)]);
         let standing = standing_text(w, person);
         let more = standing.strip_prefix(" ; ").map(str::to_owned);
         left.push(lines(more.into_iter().chain(recent_text(w, person))));
@@ -334,7 +334,7 @@ fn deal_blocks(eye: &Eye, person: PersonId) -> Vec<Block> {
                     );
                     facts.push(("Réponse", text.into()));
                 }
-                out.push(Block::Facts(facts));
+                out.push(Block::facts(facts));
                 match (q.way, q.price) {
                     (Way::Now, Some(price)) => out.push(Block::Form(Form {
                         title: "Acheter".into(),

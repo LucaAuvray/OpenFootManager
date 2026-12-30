@@ -5,6 +5,7 @@ use std::cmp::Reverse;
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::Word;
 use ofm_world::{Cause, ClubId, Episode, PersonId, Pledge, Promise, World};
+use serde::{Deserialize, Serialize};
 
 use super::mood::{Climate, Group, Mind, climate};
 use crate::market::{Status, first_window_end};
@@ -12,7 +13,7 @@ use crate::medical::character;
 use crate::{Simulation, training};
 
 /// What a coach tells a player in his office.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Say {
     Praise,
     Criticise,
@@ -24,7 +25,7 @@ pub enum Say {
 }
 
 /// What a coach tells the whole squad.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Tell {
     Calm,
     Encourage,

@@ -26,6 +26,7 @@ egui_extras = { version = "0.38.1", default-features = false }
 egui_kittest = { version = "0.38.1", features = ["eframe", "snapshot", "wgpu"], optional = true }
 ofm-content.workspace = true
 ofm-core.workspace = true
+ofm-play.workspace = true
 ofm-rules.workspace = true
 ofm-sim.workspace = true
 ofm-view.workspace = true

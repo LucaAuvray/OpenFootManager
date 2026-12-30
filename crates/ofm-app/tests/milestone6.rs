@@ -98,7 +98,7 @@ fn tour(h: &mut Harness<App>) {
     let names = h.state().head().expect("a game").menu.clone();
     assert!(names.len() >= 4);
     for (name, wanted) in names {
-        menu(h, name);
+        menu(h, &name);
         assert_eq!(screen(h), wanted, "{name}");
         assert!(!page(h).blocks.is_empty(), "{name}");
     }
