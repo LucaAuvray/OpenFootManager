@@ -3,9 +3,9 @@
 **Jeu de gestion de football libre, rapide et moddable, écrit en Rust.**
 *Open-source football management game written in Rust. [English summary below](#english-summary).*
 
-> 🚧 **Jouable, pas encore fini.** Une saison complète se joue dans une fenêtre (jalons 0 à 6) : composer, entraîner, recruter,
-> mener ses matchs, parler à ses joueurs, à la presse et à la direction. Manquent l'éditeur, les mods et le
-> multijoueur. Aucune version publiée : il faut compiler, et une partie peut ne plus s'ouvrir après une mise à jour.
+> 🚧 **Jouable, pas encore fini.** Une saison complète se joue dans une fenêtre (jalons 0 à 7) : composer, entraîner, recruter,
+> mener ses matchs, parler à ses joueurs, à la presse et à la direction, et ajouter ses propres pays, clubs, joueurs et règles.
+> Manque le multijoueur. Aucune version publiée : il faut compiler, et une partie peut ne plus s'ouvrir après une mise à jour.
 
 ```sh
 cargo run --release -p ofm-app
@@ -67,11 +67,24 @@ Mesurés en intégration continue : un objectif manqué fait échouer le build.
 | 7 | Éditeur, modding, import | un contenu communautaire se charge |
 | 8 | Multijoueur asynchrone | deux managers terminent une saison |
 
+## Ajouter un pays, des clubs, des joueurs, une règle
+
+L'atelier, sur l'écran de départ, fait tout sans toucher à un fichier. Un contenu est un dossier de textes (TOML et CSV) qui
+tient en un seul fichier pour le partager ; ce qu'il ne dit pas, le jeu l'invente. Un petit script peut ajouter un écran.
+
+```sh
+cargo run --release -p ofm-cli -- contenu verifier examples/orvanie
+cargo run --release -p ofm-cli -- nouveau essai.ofm --taille demo --contenu examples/orvanie
+```
+
+Le format, les greffons et l'import d'une base existante : [`docs/CONTENT-FORMAT.md`](docs/CONTENT-FORMAT.md).
+
 ## Documentation
 
 - [`docs/SPEC.md`](docs/SPEC.md) : les règles du jeu, le modèle de données, la feuille de route.
 - [`docs/SYSTEMS.md`](docs/SYSTEMS.md) : l'inventaire de tout ce qu'un jeu de ce genre doit simuler.
 - [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) : les défauts du genre et les choix qui les évitent.
+- [`docs/CONTENT-FORMAT.md`](docs/CONTENT-FORMAT.md) : faire un contenu, un greffon, un import.
 - [`PROVENANCE.md`](PROVENANCE.md) : la charte clean-room.
 
 ## Contribuer
@@ -95,6 +108,8 @@ aucun code, nom, visuel, donnée ou valeur numérique d'un jeu existant n'est ut
 
 OpenFootManager is a free and open-source football (soccer) management game written in Rust. A full
 season can be played in a window: line-ups, training, transfers, matches led from the bench, dressing room, press and board.
+Community content (nations, clubs, players, house rules, read-only scripts) is made in the built-in workshop or as plain TOML and
+CSV files, and foreign databases can be imported through an adapter.
 There is no release yet (build it with `cargo run --release -p ofm-app`), and the game and its specification are in French.
 
 Goals: a full match day simulated in under a second, a match in under 15 ms, explainable decisions

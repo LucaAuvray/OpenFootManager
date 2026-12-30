@@ -146,3 +146,18 @@ fn the_contents_of_a_folder_are_found() {
         "folders first"
     );
 }
+
+/// A disk that fills up halfway leaves some files written: saving again goes on from there.
+#[test]
+fn a_save_cut_short_can_be_done_again() {
+    let folder = Folder::new("cut");
+    let home = folder.0.join("orvanie");
+    let before = example();
+    write_dir(&home, &Files::new(), &before).unwrap();
+    let mut draft = Draft::open(read(&home).unwrap()).unwrap();
+    draft.clubs.set(0, "capacity", "20000");
+    draft.players.set(0, "height", "190");
+    fs::write(home.join("clubs.csv"), &draft.files()["clubs.csv"]).unwrap();
+    draft.save(&home).unwrap();
+    assert_eq!(read(&home).unwrap(), draft.files());
+}

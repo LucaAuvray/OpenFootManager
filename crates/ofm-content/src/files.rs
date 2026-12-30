@@ -165,7 +165,9 @@ pub fn write_dir(folder: &Path, before: &Files, after: &Files) -> Result<(), Pro
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(failed(&folder.join(path), &e)),
         };
-        if now.as_deref() != before.get(path).map(String::as_bytes) {
+        // already as wanted: a writing cut short is taken up again
+        let is = |texts: &Files| now.as_deref() == texts.get(path).map(String::as_bytes);
+        if !is(before) && !is(after) {
             let say = "ce fichier a changé depuis sa lecture : rien n'est écrit";
             return Err(Problem::new(path, say));
         }
@@ -184,7 +186,10 @@ pub fn write_dir(folder: &Path, before: &Files, after: &Files) -> Result<(), Pro
     }
     for path in before.keys().filter(|p| !after.contains_key(*p)) {
         let gone = folder.join(path);
-        fs::remove_file(&gone).map_err(|e| failed(&gone, &e))?;
+        match fs::remove_file(&gone) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(failed(&gone, &e)),
+            _ => {}
+        }
     }
     Ok(())
 }

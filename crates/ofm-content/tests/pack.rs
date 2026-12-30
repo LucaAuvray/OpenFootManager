@@ -2,8 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-use ofm_content::{Files, Pack, archive, assemble, read, read_archive, write_dir};
+use ofm_content::{
+    Files, Pack, Plugins, archive, assemble, attributes, read, read_archive, write_dir,
+};
 use ofm_sim::Simulation;
+use ofm_view::view::Block;
 use ofm_world::{GenParams, World, WorldSize};
 
 fn data() -> PathBuf {
@@ -284,4 +287,47 @@ fn the_shipped_example_loads() {
         3
     );
     assert!(w.persons.iter().any(|p| w.names.get(p.last_name) == "Kelm"));
+}
+
+/// The examples of the documentation work, and it names every column and every kind of news.
+#[test]
+fn the_documentation_tells_the_truth() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/CONTENT-FORMAT.md");
+    let docs = std::fs::read_to_string(docs).unwrap().replace("\r\n", "\n");
+    let block = |has: &str| {
+        let mut blocks = docs.split("```").skip(1).step_by(2);
+        let found = blocks
+            .find(|b| b.contains(has))
+            .unwrap_or_else(|| panic!("{has}"));
+        found.split_once('\n').unwrap().1.to_owned()
+    };
+    let manifest = format!("{PACK}api = 1\n");
+    let texts = [
+        ("pack.toml", manifest),
+        ("nations/orvanie.toml", block("code = \"ORV\"")),
+        ("rules/defaults.toml", block("# rules/defaults.toml")),
+        ("scripts/cadors.rhai", block("fn screens()")),
+    ];
+    let files: Files = texts.map(|(path, text)| (path.to_owned(), text)).into();
+    let pack = Pack::parse(&files).unwrap_or_else(|p| panic!("{p:#?}"));
+    let setup = assemble(&data(), std::slice::from_ref(&pack)).unwrap_or_else(|p| panic!("{p:#?}"));
+    assert_eq!(setup.rules.defaults.squad.substitutions, 7);
+    let mut sim = play(std::slice::from_ref(&pack));
+    let mut plugins = Plugins::load(&[pack]);
+    let screen = plugins.menu()[0].1.clone();
+    let view = plugins.view(&mut sim, None, &screen);
+    let rows = view.each().into_iter().find_map(|b| match b {
+        Block::Table(t) => Some(t.rows.len()),
+        _ => None,
+    });
+    assert_eq!(rows, Some(10), "{:?}", view.blocks);
+
+    let columns = attributes().into_iter().map(|(name, _)| name);
+    let news = std::fs::read_to_string(data().join("news.toml")).unwrap();
+    let news: toml::Table = news.parse().unwrap();
+    let kinds = news["stories"].as_array().unwrap().iter();
+    let kinds = kinds.map(|s| s["story"].as_str().unwrap().to_owned());
+    for word in columns.chain(kinds) {
+        assert!(docs.contains(&format!("`{word}`")), "{word}");
+    }
 }

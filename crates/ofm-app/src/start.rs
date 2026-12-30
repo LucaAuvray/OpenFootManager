@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{ComboBox, Grid, RichText, TextEdit, Ui};
-use ofm_content::{Found, find};
+use ofm_content::{Found, installed};
 use ofm_world::WorldSize;
 
 use crate::desk::Order;
@@ -88,7 +88,7 @@ impl Start {
             .into_iter()
             .map(|(_, p)| (p.clone(), name(&p)))
             .collect();
-        self.contents = find(&self.folder.join(CONTENTS));
+        self.contents = installed(&self.folder.join(CONTENTS));
         let ids = || (self.contents.iter()).filter_map(|c| c.pack.as_ref().ok());
         (self.chosen).retain(|id| ids().any(|p| p.manifest.id == *id));
     }

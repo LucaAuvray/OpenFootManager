@@ -97,3 +97,14 @@ la connaît pas (invariant 13). Dépendances ajoutées : `csv` (guillemets, cham
 `ofm-content/tests/milestone7.rs` : l'exemple livré `examples/orvanie/` (pays, clubs, joueurs, règle maison, greffon) est vérifié, empaqueté,
 rechargé ; une partie se crée avec, ses clubs et joueurs y sont, une saison se joue, la partie se recharge, l'écran du greffon s'affiche ;
 même graine ⇒ même monde.
+
+## Écarts et résultats
+
+- `API_VERSION` et `FORMAT` valent 1. Le format lui-même est décrit dans `docs/CONTENT-FORMAT.md`, qui fait foi.
+- Le lien d'une case vers un match s'écrit `game`, pas `match` : c'est un mot réservé de Rhai.
+- Limites ajoutées : une seconde par appel, mesurée à l'horloge. Elle ne joue que sur ce qu'un écran montre, jamais sur le monde.
+- De deux contenus installés avec le même `id`, le premier trouvé compte, les dossiers d'abord.
+- Dans la fenêtre, l'ordre des contenus est celui de la liste ; pour choisir l'ordre, la CLI.
+- Laissé de côté : staff et entraîneurs donnés, contrats et salaires donnés, export d'un monde en contenu, import JSON, dépendances
+  entre contenus, messages de syntaxe Rhai en français, `print` d'un script.
+- Critère de sortie : `crates/ofm-content/tests/milestone7.rs`.

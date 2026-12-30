@@ -1,12 +1,11 @@
 //! The thread that owns the simulation. The window sends it orders and gets back what to show: it
 //! never holds the world.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 
-use ofm_content::{Pack, Plugins, assemble, find};
+use ofm_content::{Pack, Plugins, assemble, installed};
 use ofm_core::Date;
 use ofm_rules::Call;
 use ofm_sim::{Intent, Refusal, Simulation, next_fixture, stops};
@@ -204,7 +203,7 @@ impl Clerk {
                 announced: None,
                 watched: 0,
                 dirty: false,
-                plugins: installed(&contents),
+                plugins: scripts(&contents),
             }
         };
         match order {
@@ -493,15 +492,10 @@ impl Game {
     }
 }
 
-/// The scripts of the contents of a folder; of two with the same name, the first.
-fn installed(folder: &Path) -> Plugins {
-    let mut packs: Vec<Pack> = find(folder)
-        .into_iter()
-        .filter_map(|f| f.pack.ok())
-        .collect();
-    let mut known = BTreeSet::new();
-    packs.retain(|p| known.insert(p.manifest.id.clone()));
-    Plugins::load(&packs)
+/// The scripts of the contents of a folder.
+fn scripts(folder: &Path) -> Plugins {
+    let packs = installed(folder).into_iter().filter_map(|f| f.pack.ok());
+    Plugins::load(&packs.collect::<Vec<_>>())
 }
 
 fn capital(text: String) -> String {

@@ -593,11 +593,19 @@ Le moteur doit être utilisable **headless**, en ligne de commande, pour les tes
 
 ## 20. Modding et données
 
-- Format de données ouvert et documenté (texte lisible + binaire compact pour les grosses bases).
-- Éditeur intégré pour clubs, joueurs, compétitions, règles.
-- API de greffons : événements de simulation exposés, règles surchargeables, écrans additionnels.
-- Import de bases externes via un adaptateur documenté.
-- Tout contenu communautaire est versionné et validable avant chargement.
+Format, colonnes, fonctions des greffons et adaptateur : `docs/CONTENT-FORMAT.md`.
+
+- Format de données ouvert et documenté : un dossier de textes (TOML et CSV), et le même en un seul fichier compact pour le partager.
+- Un contenu est partiel : le générateur invente tout ce qu'il ne dit pas (clubs manquants, villes, stades, joueurs, attributs, contrats).
+- Éditeur intégré (l'atelier) pour pays, compétitions, clubs, joueurs, règles et greffons. Il n'ouvre pas ce qu'il ne saurait pas
+  réécrire, et n'écrase jamais un fichier changé entre-temps par un autre programme.
+- Règles surchargeables clé par clé : une mise à jour du jeu ne casse pas une règle maison.
+- API de greffons, versionnée : événements de simulation exposés, écrans additionnels, commentaires dans le fil d'actualités. Un greffon
+  lit ce qu'une personne voit déjà et ne change jamais le monde ; il est borné en calcul, en données et en temps, et sa faute ne
+  coûte que son écran. Ce qui change le jeu passe par les règles.
+- Import de bases externes via un adaptateur documenté : un texte qui dit d'où vient chaque colonne. Les lignes écartées sont dites.
+- Tout contenu communautaire est versionné et vérifié avant chargement : toutes les erreurs d'un coup, avec fichier et ligne.
+- Une partie n'a pas besoin des contenus de pays et de règles qui l'ont créée ; les greffons viennent des contenus installés.
 
 ---
 

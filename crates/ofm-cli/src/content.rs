@@ -64,7 +64,14 @@ pub fn parse(rest: &[String]) -> Result<Order, String> {
             let paths = others.iter().map(PathBuf::from).chain([last]).collect();
             Ok(Order::Check(paths, data))
         }
-        "empaqueter" => two("empaqueter").map(|(from, to)| Order::Pack(from, to)),
+        "empaqueter" => {
+            let (from, to): (PathBuf, PathBuf) = two("empaqueter")?;
+            // a slip of the hand never writes over a game
+            if to.extension().is_none_or(|e| e != "ofmpack") {
+                return Err("contenu empaqueter : le fichier produit finit par .ofmpack".into());
+            }
+            Ok(Order::Pack(from, to))
+        }
         "deballer" => two("deballer").map(|(from, to)| Order::Unpack(from, to)),
         "importer" => {
             let (adapter, options) = file_and_options("contenu importer", rest)?;
@@ -285,7 +292,10 @@ mod tests {
                 Order::Check(vec!["a".into(), "b".into()], "d".into()),
             ),
             ("verifier a", Order::Check(vec!["a".into()], "data".into())),
-            ("empaqueter a b", Order::Pack("a".into(), "b".into())),
+            (
+                "empaqueter a b.ofmpack",
+                Order::Pack("a".into(), "b.ofmpack".into()),
+            ),
             ("deballer b a", Order::Unpack("b".into(), "a".into())),
             (
                 "importer a --source s --vers v",
@@ -304,6 +314,7 @@ mod tests {
             "verifier",
             "verifier --donnees d",
             "empaqueter a",
+            "empaqueter a partie.ofm",
             "importer a --vers v",
             "jeter a",
         ] {

@@ -1,5 +1,6 @@
 //! A content being edited: what a form can show, and the texts it becomes.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::files::{Files, read, write_dir};
@@ -252,4 +253,16 @@ pub fn find(folder: &Path) -> Vec<Found> {
         path,
     };
     paths.into_iter().map(open).collect()
+}
+
+/// Those a game can be played with, and those with mistakes. Of two with the same id, the first: a content unpacked beside
+/// its file is still one content.
+pub fn installed(folder: &Path) -> Vec<Found> {
+    let mut found = find(folder);
+    let mut known = BTreeSet::new();
+    found.retain(|f| {
+        let id = f.pack.as_ref().map(|p| p.manifest.id.clone());
+        id.is_err() || id.is_ok_and(|id| known.insert(id))
+    });
+    found
 }

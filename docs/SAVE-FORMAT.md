@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **10**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **11**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -90,6 +90,7 @@ monde standard, ramenées au nombre de matchs du monde complet (49,4 Mo : 1 % de
 | `DEPA` | `Vec<Departure>` : entraîneurs partis dans l'année, pourquoi, et qui les a remplacés |
 | `MNGR` | `Vec<Manager>` : entraîneurs humains : dernière conférence, questions déjà posées, équipe voulue, semaines d'entraînement, travail individuel, offres reçues, joueurs proposés, options d'achat à lever, blessures récentes |
 | `DECI` | `Vec<(FixtureId, Decision)>` : ce qu'un humain a décidé pendant ses matchs, dans l'ordre ; le rejeu en a besoin, et les décisions partent avec les feuilles |
+| `PACK` | `Vec<PackRef>` : identifiant, nom et version des contenus communautaires avec lesquels la partie a été créée ; pour information, la partie n'a pas besoin d'eux |
 
 L'identifiant d'une ligne est son indice dans sa table.
 
@@ -146,6 +147,8 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 11** (jalon 7) : ajout de la section `PACK` après `DECI`. Sans contenu, elle est vide et le reste ne change pas.
+  Les contenus ont leur propre format : `docs/CONTENT-FORMAT.md`.
 - **Version 10** (jalon 6) : ajout de la section `DECI` après `MNGR`. `Manager` gagne `plan`, `regimes`, `focus`, `recruits`, `bids`,
   `listed`, `options` et `infirmary` ; `TeamSheet` gagne les rôles des joueurs. `RULE` porte les sujets du fil
   d'actualités (`news`) et ce qu'un humain peut négocier. Sans humain, le monde simulé ne change pas.

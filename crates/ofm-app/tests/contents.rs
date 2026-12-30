@@ -8,7 +8,7 @@ use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ofm_app::App;
-use ofm_content::{Files, find, read, write_dir};
+use ofm_content::{Files, archive, find, read, write_dir};
 use ofm_view::view::{Block, Screen};
 use std::path::{Path, PathBuf};
 
@@ -218,4 +218,20 @@ fn the_workshop_loses_nothing() {
     // unreadable now: told, not opened
     assert!(h.query_by_label_contains("pack.toml").is_some());
     assert!(h.query_by_label("Modifier Orvanie").is_none());
+}
+
+#[test]
+fn a_content_unpacked_beside_its_file_is_one_content() {
+    let folder = Folder::new("twice");
+    std::fs::create_dir_all(contents(&folder)).unwrap();
+    let file = contents(&folder).join("Orvanie v1.ofmpack");
+    std::fs::write(&file, archive(&example())).unwrap();
+    let mut h = open(&folder.0);
+    click(&mut h, "Ouvrir l'atelier");
+    click(&mut h, "Déballer Orvanie");
+    assert!(contents(&folder).join("orvanie-v1/pack.toml").is_file());
+    click(&mut h, "Quitter l'atelier");
+    click(&mut h, "Orvanie 1.0"); // there is only one
+    begin(&mut h);
+    assert_eq!(screen(&h), Screen::Clubs(None));
 }

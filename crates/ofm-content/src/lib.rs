@@ -15,7 +15,7 @@ use std::fmt;
 
 pub use adapter::{Import, import};
 pub use assemble::{Setup, assemble};
-pub use draft::{Draft, Found, Sheet, find, plain};
+pub use draft::{Draft, Found, Sheet, find, installed, plain};
 pub use files::{Files, archive, read, read_archive, write_dir};
 pub use pack::{
     ClubLine, DivisionFile, FORMAT, Manifest, NationFile, Pack, PlayerLine, attributes,
