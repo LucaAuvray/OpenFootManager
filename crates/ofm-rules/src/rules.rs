@@ -1474,7 +1474,7 @@ mod tests {
                 "news.toml",
                 "{joueur} veut quitter le club.",
                 "{joueur} veut {montant}.",
-                "stories[15]",
+                "stories[16]",
             ),
             ("match.toml", "odds = [25,", "odds = [95,", "weather"),
             ("match.toml", "striker = [", "winger2 = [", ""),

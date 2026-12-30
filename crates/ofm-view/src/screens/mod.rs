@@ -8,7 +8,7 @@ mod play;
 mod player;
 mod team;
 
-pub use club::openings;
+pub use club::{openings, takeable};
 use ofm_core::Date;
 use ofm_world::{ClubId, NationId, PersonId, World};
 
@@ -140,6 +140,24 @@ pub fn menu(w: &World, manager: Option<usize>) -> Vec<(&'static str, Screen)> {
     all
 }
 
+/// What a screen is about is in this world: it may have been asked for from another machine, or be
+/// remembered from another game.
+fn exists(w: &World, screen: &Screen) -> bool {
+    match screen {
+        Screen::Squad(c)
+        | Screen::Academy(c)
+        | Screen::Fixtures(c)
+        | Screen::Finances(c)
+        | Screen::Club(c)
+        | Screen::Staff(c) => c.index() < w.clubs.len(),
+        Screen::Player(p) => p.index() < w.persons.len(),
+        Screen::Match(f) => f.index() < w.fixtures.len(),
+        Screen::Edition(e) => e.index() < w.editions.len(),
+        Screen::Clubs(Some(n)) => n.index() < w.nations.len(),
+        _ => true,
+    }
+}
+
 /// What `manager` sees on a screen; without a club, the screens of his team lead him to find one.
 pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
     let eye = Eye {
@@ -149,6 +167,11 @@ pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
         today: w.meta.today,
     };
     let page = match (screen, eye.club, manager) {
+        _ if !exists(w, screen) => Page::new(
+            "Introuvable",
+            "",
+            vec![lines(["Rien à cette adresse.".to_owned()])],
+        ),
         (Screen::News(group), ..) => home::news(&eye, *group),
         (Screen::Squad(club), ..) => team::squad(&eye, *club),
         (Screen::Academy(club), ..) => team::academy(&eye, *club),
@@ -198,11 +221,11 @@ pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
 mod tests {
     use ofm_rules::Call;
     use ofm_sim::{Intent, Simulation, new_game};
-    use ofm_world::{GenParams, WorldSize};
+    use ofm_world::{EditionId, FixtureId, GenParams, WorldSize};
 
     use super::*;
     use crate::tests::rules;
-    use crate::view::{Choice, Film, Search, Which};
+    use crate::view::{Choice, Do, Film, Search, Which};
 
     fn texts(v: &View) -> Vec<String> {
         let mut out = vec![v.title.clone(), v.note.clone()];
@@ -272,6 +295,79 @@ mod tests {
         sim.advance_day();
         sim.submit(me, Intent::Recruit(true)).unwrap();
         (sim, me)
+    }
+
+    /// Two humans, one of them after a player of the other.
+    #[test]
+    fn an_offer_between_humans_shows_on_both_sides() {
+        let (mut sim, me) = game();
+        let bob = sim.take_charge(ClubId(8), ("Bob", "Vent"), None).unwrap();
+        sim.advance_day();
+        sim.submit(bob, Intent::Recruit(true)).unwrap();
+        let w = sim.world();
+        let squad: Vec<PersonId> = w
+            .squad_at(w.senior_team(ClubId(8)), w.meta.today)
+            .filter(|p| w.persons[p.index()].is_player())
+            .collect();
+        // the first who agrees to come
+        let sent = squad.into_iter().find(|&p| {
+            let v = view(sim.world(), Some(me), &Screen::Player(p));
+            assert!(
+                texts(&v).iter().any(|t| t.contains("Bob Vent")),
+                "{:?}",
+                texts(&v)
+            );
+            let mut offers = v.intents().into_iter();
+            let offer = offers.find(|i| matches!(i, Intent::Offer(o) if !o.loan));
+            matches!(
+                sim.submit(me, offer.unwrap()),
+                Ok(ofm_sim::Reaction::Sent(_))
+            )
+        });
+        let who = crate::matches::person_name(sim.world(), sent.expect("someone agrees"));
+        for (manager, title) in [(me, "Offres envoyées"), (bob, "Offres reçues")] {
+            let v = view(sim.world(), Some(manager), &Screen::Market);
+            sound(&v);
+            let told = texts(&v);
+            let at = told.iter().position(|t| t == title).expect(title);
+            assert!(told[at + 1].contains(&who), "{} / {who}", told[at + 1]);
+        }
+        // a club led by a human is not to be taken, even by a newcomer
+        for manager in [None, Some(me)] {
+            let v = view(sim.world(), manager, &Screen::Club(ClubId(8)));
+            let take = v.each().into_iter().find_map(|b| match b {
+                Block::Acts(acts) => acts.iter().find(|a| matches!(a.what, Do::Take(_))),
+                _ => None,
+            });
+            assert!(take.expect("a button").blocked.is_some());
+        }
+        assert!(takeable(sim.world(), None, ClubId(8)).is_err());
+        assert!(takeable(sim.world(), None, ClubId(9)).is_ok());
+        assert!(takeable(sim.world(), None, ClubId(u32::MAX)).is_err());
+    }
+
+    /// Anything may be asked for from another machine.
+    #[test]
+    fn a_screen_on_what_does_not_exist_says_so() {
+        let (sim, me) = game();
+        let (club, person) = (ClubId(u32::MAX), PersonId(u32::MAX));
+        for screen in [
+            Screen::Squad(club),
+            Screen::Academy(club),
+            Screen::Fixtures(club),
+            Screen::Finances(club),
+            Screen::Club(club),
+            Screen::Staff(club),
+            Screen::Player(person),
+            Screen::Match(FixtureId(u32::MAX)),
+            Screen::Edition(EditionId(u32::MAX)),
+            Screen::Clubs(Some(NationId(u32::MAX))),
+        ] {
+            let v = view(sim.world(), Some(me), &screen);
+            sound(&v);
+            assert_eq!(v.title, "Introuvable", "{screen:?}");
+        }
+        sound(&view(sim.world(), Some(me), &Screen::Live(u16::MAX)));
     }
 
     /// Follows the links of every screen, a few of each kind.

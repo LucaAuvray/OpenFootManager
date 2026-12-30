@@ -102,10 +102,14 @@ fn own_departure(eye: &Eye, club: ClubId) -> bool {
 fn take(eye: &Eye, club: ClubId) -> Act {
     let w = eye.w;
     let began = eye.manager.is_some();
-    let held = w.head_coach(club, eye.today.add_days(1)).is_some();
+    let held = w.head_coach(club, eye.today.add_days(1)).map(|(p, _)| p);
+    let mut humans = w.managers.iter().enumerate();
+    let human = humans.any(|(m, of)| Some(of.person) == held && Some(m) != eye.manager);
     let fame = |p: PersonId| w.persons[p.index()].reputation;
     let own = eye.manager.map(|m| fame(w.managers[m].person));
-    let blocked = if began && held {
+    let blocked = if human {
+        Some("Ce club est dirigé par un autre manager".to_owned())
+    } else if began && held.is_some() {
         Some("Ce club a déjà un entraîneur".to_owned())
     } else if own_departure(eye, club) {
         Some("Vous venez de quitter ce club".to_owned())
@@ -120,6 +124,20 @@ fn take(eye: &Eye, club: ClubId) -> Act {
     } else {
         act
     }
+}
+
+/// Whether `manager`, or someone new, may take a club today; if not, why.
+pub fn takeable(w: &World, manager: Option<usize>, club: ClubId) -> Result<(), String> {
+    if club.index() >= w.clubs.len() {
+        return Err("Club inconnu".into());
+    }
+    let eye = Eye {
+        w,
+        manager,
+        club: None,
+        today: w.meta.today,
+    };
+    take(&eye, club).blocked.map_or(Ok(()), Err)
 }
 
 /// The clubs without a coach that would have a human who has already coached, in the country

@@ -7,7 +7,7 @@ use ofm_core::Date;
 use ofm_rules::Story;
 use ofm_world::{
     BanReason, Cause, ClubId, CompetitionKind, ContractId, ContractKind, EditionId, Exit,
-    FixtureId, Penalty, PersonId, Reason, SeasonId, TeamKind, World,
+    FixtureId, Penalty, PersonId, Reason, SeasonId, TalkEnd, TeamKind, World,
 };
 
 use crate::life::ONE_SIDED;
@@ -19,6 +19,7 @@ pub enum Why {
     Exit(Exit),
     Penalty(Penalty),
     Deal(ContractKind),
+    Answer(TalkEnd),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +64,7 @@ pub fn news(w: &World, club: ClubId) -> Vec<News> {
     matches(w, club, first, &mut out);
     trophies(w, club, &mut out);
     moves(w, club, first, &mut out);
+    answers(w, club, first, &mut out);
     squad(w, club, &mut out);
     office(w, club, &mut out);
     out.extend(coaches(w, club, first));
@@ -303,6 +305,34 @@ fn squad(w: &World, club: ClubId, out: &mut Vec<News>) {
         number,
         ..News::new(on, Story::Youth, club)
     }));
+}
+
+/// What the humans who coach the players he asked for told him.
+fn answers(w: &World, club: ClubId, first: Date, out: &mut Vec<News>) {
+    if w.recruiter(club).is_none() {
+        return;
+    }
+    // what a club of the computer says, or a player, is told on the spot
+    let late = |end| {
+        matches!(
+            end,
+            TalkEnd::NotForSale
+                | TalkEnd::TooExpensive { .. }
+                | TalkEnd::ChoseAnother
+                | TalkEnd::FailedMedical
+        )
+    };
+    for t in (w.talks.iter()).filter(|t| t.club == club && t.on >= first && late(t.end)) {
+        let owner = w.owner_contract(t.person, t.on).map(|c| w.club_of(c));
+        if owner.is_some_and(|o| o != club && w.recruiter(o).is_some()) {
+            out.push(News {
+                other: owner,
+                person: Some(t.person),
+                why: Some(Why::Answer(t.end)),
+                ..News::new(t.on, Story::Answered, club)
+            });
+        }
+    }
 }
 
 /// What waits on his desk: offers, the press, his board, the auditors.

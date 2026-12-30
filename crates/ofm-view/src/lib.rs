@@ -11,7 +11,7 @@ mod screens;
 mod text;
 pub mod view;
 
-pub use screens::{day_cell, menu, openings, short, view};
+pub use screens::{day_cell, menu, openings, short, takeable, view};
 pub use text::*;
 
 #[cfg(test)]

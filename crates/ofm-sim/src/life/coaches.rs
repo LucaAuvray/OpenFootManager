@@ -12,7 +12,7 @@ use ofm_world::{
 use super::board;
 use super::mood::Group;
 use super::talks::{Draw, draws, join, turn_page};
-use crate::market::{LEAST_WAGE, contract_end, cut, sign};
+use crate::market::{LEAST_WAGE, contract_end, cut, drop_bids, sign};
 use crate::{Due, Simulation};
 
 /// Longest severance, and price of a coach under contract elsewhere, in weeks of his wage.
@@ -103,8 +103,9 @@ pub(crate) fn leave(sim: &mut Simulation, club: ClubId, exit: Exit) {
     }
     let w = &mut sim.world;
     turn_page(w, club, person);
-    if let Some(m) = w.managers.iter_mut().find(|m| m.person == person) {
-        m.leave_club();
+    if let Some(m) = w.managers.iter().position(|m| m.person == person) {
+        drop_bids(w, m);
+        w.managers[m].leave_club();
     }
     let seat = &mut w.seats[club.index()];
     seat.notice = None;
@@ -458,8 +459,8 @@ mod tests {
     use super::super::talks::feel;
     use super::*;
     use crate::test_support::rules;
-    use crate::{Intent, Refusal, new_game};
-    use ofm_world::{Cause, GenParams, Notice, WorldSize, from_bytes, to_bytes};
+    use crate::{Intent, Refusal, Say, new_game};
+    use ofm_world::{Cause, GenParams, Notice, Plan, WorldSize, from_bytes, to_bytes};
 
     const CLUB: ClubId = ClubId(3);
 
@@ -720,6 +721,82 @@ mod tests {
         assert_eq!(sim.world().manager_of(ClubId(8)), Some(me));
         assert_eq!(sim.world().managers.len(), 1);
         assert_eq!(sim.world().validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_club_led_by_a_human_is_not_to_be_taken() {
+        let mut sim = season();
+        let ada = sim.take_charge(CLUB, ("Ada", "Lune"), None).unwrap();
+        let bob = sim.take_charge(ClubId(8), ("Bob", "Vent"), None).unwrap();
+        assert_ne!(ada, bob);
+        sim.advance_day();
+        for who in [None, Some(bob)] {
+            assert_eq!(sim.take_charge(CLUB, ("", ""), who), Err(Refusal::Taken));
+        }
+        assert_eq!(sim.take_charge(CLUB, ("", ""), Some(ada)), Ok(ada));
+        let w = sim.world();
+        assert_eq!(
+            (w.manager_of(CLUB), w.manager_of(ClubId(8))),
+            (Some(ada), Some(bob))
+        );
+    }
+
+    /// What comes from another machine may name anyone.
+    #[test]
+    fn who_does_not_exist_is_never_spoken_of() {
+        let mut sim = season();
+        let me = sim.take_charge(CLUB, ("Ada", "Lune"), None).unwrap();
+        sim.advance_day();
+        let before = ofm_world::to_bytes(sim.world());
+        for player in [
+            PersonId(sim.world().persons.len() as u32),
+            PersonId(u32::MAX),
+        ] {
+            let club = ClubId(u32::MAX);
+            let mut plan = Plan::default();
+            plan.players[4] = Some(player);
+            for wrong in [
+                Intent::Talk {
+                    player,
+                    say: Say::Praise,
+                },
+                Intent::SetAside(player),
+                Intent::TakeBack(player),
+                Intent::Line(Some(plan)),
+                Intent::Focus {
+                    player,
+                    family: None,
+                },
+                Intent::Offer(crate::Proposal {
+                    person: player,
+                    loan: false,
+                    fee: 1,
+                    wage: 1,
+                    seasons: 1,
+                }),
+                Intent::Reply {
+                    club,
+                    player,
+                    reply: crate::Reply::Accept,
+                },
+                Intent::List {
+                    player,
+                    price: None,
+                },
+                Intent::Unlist(player),
+                Intent::Extend {
+                    player,
+                    wage: 1,
+                    seasons: 1,
+                },
+                Intent::Release(player),
+                Intent::TakeUp { player, yes: true },
+            ] {
+                assert!(sim.submit(me, wrong).is_err(), "{wrong:?}");
+            }
+        }
+        assert_eq!(sim.submit(7, Intent::Resign), Err(Refusal::NoClub));
+        assert_eq!(ofm_world::to_bytes(sim.world()), before);
     }
 
     #[test]

@@ -45,6 +45,8 @@ pub enum Story {
     Transfer,
     /// For one of his players.
     Offer,
+    /// Of another human, to his own offer.
+    Answered,
     Injury,
     Suspension,
     Unhappy,
@@ -60,7 +62,7 @@ pub enum Story {
 }
 
 impl Story {
-    pub const ALL: [Story; 25] = [
+    pub const ALL: [Story; 26] = [
         Story::BigWin,
         Story::Win,
         Story::Draw,
@@ -74,6 +76,7 @@ impl Story {
         Story::Sale,
         Story::Transfer,
         Story::Offer,
+        Story::Answered,
         Story::Injury,
         Story::Suspension,
         Story::Unhappy,
@@ -100,6 +103,7 @@ impl Story {
             Story::Signing | Story::Transfer => &["{joueur}", "{club}", "{montant}"],
             Story::Sale => &["{joueur}", "{club}", "{adversaire}", "{montant}"],
             Story::Offer => &["{joueur}", "{club}", "{adversaire}", "{montant}", "{date}"],
+            Story::Answered => &["{joueur}", "{club}", "{adversaire}", "{motif}"],
             Story::Injury => &["{joueur}", "{motif}", "{date}"],
             Story::Suspension => &["{joueur}", "{motif}", "{nombre}"],
             Story::Unhappy | Story::PromiseKept | Story::PromiseBroken => &["{joueur}"],

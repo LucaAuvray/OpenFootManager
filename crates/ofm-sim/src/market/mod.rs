@@ -31,7 +31,7 @@ pub use human::{Proposal, Quote, Reply, Way, extension, quote, release_cost};
 pub use squad::Status;
 
 pub(crate) use deal::{LEAST_WAGE, release_player};
-pub(crate) use human::{extend, list, part_with, propose, reply};
+pub(crate) use human::{drop_bids, extend, list, part_with, propose, reply};
 pub(crate) use player::last_age;
 pub use player::value;
 pub(crate) use scouting::Scouting;

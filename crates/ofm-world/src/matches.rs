@@ -278,16 +278,92 @@ impl World {
         self.bans.insert(at, ban);
     }
 
+    /// Some of those who have played coach now.
+    fn has_played(&self, p: PersonId) -> bool {
+        let role = self.persons.get(p.index()).map(|person| person.role);
+        matches!(
+            role,
+            Some(Role::Player | Role::Retired | Role::Staff(Job::HeadCoach))
+        )
+    }
+
+    /// What a sheet says of the teams, whatever its match.
+    pub(crate) fn check_sheet(
+        &self,
+        s: &MatchSheet,
+        table: &'static str,
+        i: usize,
+    ) -> Result<(), IntegrityError> {
+        ensure(
+            s.referee.is_none_or(|p| {
+                (self.persons.get(p.index())).is_some_and(|r| r.role == Role::Referee)
+            }),
+            table,
+            i,
+            "arbitre inconnu",
+        )?;
+        for t in &s.teams {
+            ensure(
+                usize::from(t.formation) < self.rules.tactics.formations.len(),
+                table,
+                i,
+                "formation inconnue",
+            )?;
+            ensure(
+                usize::from(t.count) <= MAX_SQUAD,
+                table,
+                i,
+                "trop de joueurs",
+            )?;
+            ensure(
+                t.players().iter().all(|&p| self.has_played(p)),
+                table,
+                i,
+                "joueur inconnu",
+            )?;
+            ensure(
+                t.energy.iter().all(|&e| e <= 100),
+                table,
+                i,
+                "énergie hors bornes",
+            )?;
+            ensure(t.orders.in_range(), table, i, "consigne hors de -2..=2")?;
+            let roles = self.rules.tactics.roles.len();
+            ensure(
+                t.roles.iter().all(|r| usize::from(*r) <= roles),
+                table,
+                i,
+                "rôle inconnu",
+            )?;
+            ensure(
+                t.drive.iter().all(|d| (-3..=3).contains(d)),
+                table,
+                i,
+                "élan hors de -3..=3",
+            )?;
+            let ailments = self.rules.matches.ailments.len();
+            ensure(
+                t.weak.iter().all(|&w| usize::from(w) <= ailments),
+                table,
+                i,
+                "blessure inconnue",
+            )?;
+        }
+        let mut on_sheet: Vec<PersonId> =
+            (s.teams.iter().flat_map(|t| t.players()).copied()).collect();
+        on_sheet.sort_unstable();
+        ensure(
+            on_sheet.windows(2).all(|w| w[0] != w[1]),
+            table,
+            i,
+            "joueur en double",
+        )?;
+        Ok(())
+    }
+
     /// Sheets, seasons and suspensions. Reads no index: it runs before they exist.
     pub(crate) fn validate_matches(&self) -> Result<(), IntegrityError> {
-        // some of those who have played coach now
-        let player = |p: PersonId| {
-            let role = self.persons.get(p.index()).map(|person| person.role);
-            matches!(
-                role,
-                Some(Role::Player | Role::Retired | Role::Staff(Job::HeadCoach))
-            )
-        };
+        let player = |p: PersonId| self.has_played(p);
         let played = |f: FixtureId| self.fixtures.get(f.index()).filter(|f| f.score.is_some());
         let mut last = None;
         for (i, s) in self.sheets.iter().enumerate() {
@@ -296,70 +372,7 @@ impl World {
             let key = fixture.map(|f| (f.date, s.fixture));
             ensure(last < key, "sheets", i, "feuilles en désordre")?;
             last = key;
-            ensure(
-                s.referee.is_none_or(|p| {
-                    (self.persons.get(p.index())).is_some_and(|r| r.role == Role::Referee)
-                }),
-                "sheets",
-                i,
-                "arbitre inconnu",
-            )?;
-            for t in &s.teams {
-                ensure(
-                    usize::from(t.formation) < self.rules.tactics.formations.len(),
-                    "sheets",
-                    i,
-                    "formation inconnue",
-                )?;
-                ensure(
-                    usize::from(t.count) <= MAX_SQUAD,
-                    "sheets",
-                    i,
-                    "trop de joueurs",
-                )?;
-                ensure(
-                    t.players().iter().all(|&p| player(p)),
-                    "sheets",
-                    i,
-                    "joueur inconnu",
-                )?;
-                ensure(
-                    t.energy.iter().all(|&e| e <= 100),
-                    "sheets",
-                    i,
-                    "énergie hors bornes",
-                )?;
-                ensure(t.orders.in_range(), "sheets", i, "consigne hors de -2..=2")?;
-                let roles = self.rules.tactics.roles.len();
-                ensure(
-                    t.roles.iter().all(|r| usize::from(*r) <= roles),
-                    "sheets",
-                    i,
-                    "rôle inconnu",
-                )?;
-                ensure(
-                    t.drive.iter().all(|d| (-3..=3).contains(d)),
-                    "sheets",
-                    i,
-                    "élan hors de -3..=3",
-                )?;
-                let ailments = self.rules.matches.ailments.len();
-                ensure(
-                    t.weak.iter().all(|&w| usize::from(w) <= ailments),
-                    "sheets",
-                    i,
-                    "blessure inconnue",
-                )?;
-            }
-            let mut on_sheet: Vec<PersonId> =
-                (s.teams.iter().flat_map(|t| t.players()).copied()).collect();
-            on_sheet.sort_unstable();
-            ensure(
-                on_sheet.windows(2).all(|w| w[0] != w[1]),
-                "sheets",
-                i,
-                "joueur en double",
-            )?;
+            self.check_sheet(s, "sheets", i)?;
         }
         let mut last = None;
         for (i, (f, d)) in self.decisions.iter().enumerate() {

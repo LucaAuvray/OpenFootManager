@@ -6,7 +6,7 @@ use ofm_sim::{News, Why};
 use ofm_world::{ContractKind, World};
 
 use crate::life::exit_text;
-use crate::market::{club_name, money, penalty_text};
+use crate::market::{club_name, end_text, money, penalty_text};
 use crate::matches::{ban_text, person_name};
 use crate::view::{Screen, Tone};
 use crate::{competition_of, name_of, score_text, short, team_name};
@@ -62,6 +62,7 @@ pub fn news_text(w: &World, n: &News) -> String {
         Some(Why::Ban(reason)) => Some(ban_text(reason)),
         Some(Why::Exit(exit)) => Some(exit_text(exit).into()),
         Some(Why::Penalty(penalty)) => Some(penalty_text(penalty)),
+        Some(Why::Answer(end)) => Some(end_text(end)),
         Some(Why::Deal(_)) => None,
         None => {
             let row = w.persons[n.person?.index()].last_ailment();
@@ -101,6 +102,7 @@ pub(crate) fn news_screen(n: &News) -> Screen {
         Story::Signing
         | Story::Sale
         | Story::Transfer
+        | Story::Answered
         | Story::Injury
         | Story::Suspension
         | Story::Unhappy
@@ -128,7 +130,7 @@ pub fn news_tone(n: &News) -> Tone {
         | Story::Ultimatum
         | Story::Sanction => Tone::Bad,
         Story::Draw | Story::Suspension | Story::Expiry => Tone::Fair,
-        Story::Offer | Story::Press => Tone::Accent,
+        Story::Offer | Story::Answered | Story::Press => Tone::Accent,
         _ => Tone::Plain,
     }
 }

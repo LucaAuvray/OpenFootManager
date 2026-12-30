@@ -88,6 +88,33 @@ pub enum Intent {
     },
 }
 
+impl Intent {
+    /// The player it is about, alone.
+    fn about(self) -> Option<PersonId> {
+        match self {
+            Intent::Talk { player, .. }
+            | Intent::SetAside(player)
+            | Intent::TakeBack(player)
+            | Intent::Focus { player, .. }
+            | Intent::Offer(Proposal { person: player, .. })
+            | Intent::Reply { player, .. }
+            | Intent::List { player, .. }
+            | Intent::Unlist(player)
+            | Intent::Extend { player, .. }
+            | Intent::Release(player)
+            | Intent::TakeUp { player, .. } => Some(player),
+            Intent::Gather(_)
+            | Intent::Answer { .. }
+            | Intent::Ask(_)
+            | Intent::Resign
+            | Intent::Line(_)
+            | Intent::Train(_)
+            | Intent::Recruit(_)
+            | Intent::Decide { .. } => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reaction {
     Heard(Heard),
@@ -105,6 +132,10 @@ pub enum Reaction {
     Noted,
     /// The player comes on that day.
     Signed(Date),
+    /// The human who coaches the player has until that day to answer.
+    Sent(Date),
+    /// The human who made the offer is told.
+    Passed,
     /// No one agreed, and why.
     Failed(TalkEnd),
     /// The player stays until that day.
@@ -121,6 +152,8 @@ pub enum Reaction {
 pub enum Refusal {
     /// He has no club.
     NoClub,
+    /// Another human coaches this club.
+    Taken,
     /// The player is not in his squad.
     NotHisPlayer,
     /// The player, the squad or the board will not hear him before so many days.
@@ -158,6 +191,7 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::NoClub => write!(f, "sans club : aucune équipe à diriger"),
+            Refusal::Taken => write!(f, "ce club est dirigé par un autre manager"),
             Refusal::NotHisPlayer => write!(f, "ce joueur ne fait pas partie de l'effectif"),
             Refusal::TooSoon(1) => write!(f, "trop tôt : à partir de demain"),
             Refusal::TooSoon(days) => write!(f, "trop tôt : dans {days} jours"),
@@ -219,7 +253,11 @@ impl Simulation {
         manager: Option<usize>,
     ) -> Result<usize, Refusal> {
         if let Some(present) = self.world.manager_of(club) {
-            return Ok(present);
+            return if manager == Some(present) {
+                Ok(present)
+            } else {
+                Err(Refusal::Taken)
+            };
         }
         let w = &self.world;
         if manager.is_some_and(|m| matchday::under_way(w, m)) {
@@ -274,6 +312,10 @@ impl Simulation {
         let club = club_of(w, manager).ok_or(Refusal::NoClub)?;
         if !matches!(intent, Intent::Decide { .. }) && matchday::under_way(w, manager) {
             return Err(Refusal::Playing);
+        }
+        // an intent may come from another machine
+        if intent.about().is_some_and(|p| p.index() >= w.persons.len()) {
+            return Err(Refusal::NotHisPlayer);
         }
         let (rules, today) = (&w.rules.life, w.meta.today);
         let his = |player: PersonId| {
@@ -362,11 +404,13 @@ impl Simulation {
                 Ok(Reaction::Noted)
             }
             Intent::Recruit(yes) => {
+                if !yes {
+                    // his club answers from now on: what he had started is dropped
+                    market::drop_bids(&mut self.world, manager);
+                }
                 let m = &mut self.world.managers[manager];
                 m.recruits = yes;
                 if !yes {
-                    // his club answers from now on: what he had started is dropped
-                    m.bids.clear();
                     m.listed.clear();
                     m.options.clear();
                 }

@@ -60,6 +60,19 @@ pub(super) fn bid_blocks(eye: &Eye, b: &Bid) -> Vec<Block> {
     blocks
 }
 
+/// An offer another human has still to answer.
+fn sent_text(eye: &Eye, b: &Bid) -> Cell {
+    let what = match b.kind {
+        ContractKind::Loan => "un prêt".into(),
+        ContractKind::Permanent => money(b.fee.into()),
+    };
+    let who = eye.who(b.person);
+    Cell {
+        text: format!("{} : {what}, réponse avant le {}", who.text, short(b.until)),
+        ..who
+    }
+}
+
 pub(super) fn market(eye: &Eye, manager: usize, club: ClubId) -> Page {
     let w = eye.w;
     let m = &w.managers[manager];
@@ -101,6 +114,11 @@ pub(super) fn market(eye: &Eye, manager: usize, club: ClubId) -> Page {
     }
     for b in &m.bids {
         left.extend(bid_blocks(eye, b));
+    }
+    let sent = (w.managers.iter().flat_map(|m| &m.bids)).filter(|b| b.club == club);
+    let sent: Vec<Cell> = sent.map(|b| sent_text(eye, b)).collect();
+    if !sent.is_empty() {
+        left.extend([heading("Offres envoyées"), Block::Lines(sent)]);
     }
     if !m.listed.is_empty() {
         let listed = m.listed.iter().map(|l| {

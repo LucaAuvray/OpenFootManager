@@ -64,6 +64,8 @@ pub struct Quote {
     pub price: Option<i64>,
     /// His club would lend him.
     pub loan: bool,
+    /// Another human coaches him: the price is only a guess, he will answer himself.
+    pub human: bool,
     /// The wage he has in mind, and the most the club can pay.
     pub wage: i64,
     pub room: i64,
@@ -151,14 +153,15 @@ pub fn quote(w: &World, club: ClubId, person: PersonId) -> Result<Quote, Barrier
     if seasons == 0 {
         return Err(Barrier::Retiring);
     }
-    let (mut price, mut loan) = (None, false);
+    let (mut price, mut loan, mut human) = (None, false, false);
     if let (Way::Now, Some(id)) = (way, contract) {
         let seller = Squad::new(w, w.club_of(id), today);
         let (asked, clause) = asking(w, person, &seller, club, id, today);
+        human = w.recruiter(seller.club).is_some();
         price = asked
-            .filter(|_| clause || !just_arrived(w, id, today))
-            .map(|a| if clause { a } else { shown(w, a) });
-        loan = lends(w, &seller, person, id, today);
+            .filter(|_| clause || human || !just_arrived(w, id, today))
+            .map(|a| if clause || human { a } else { shown(w, a) });
+        loan = human || lends(w, &seller, person, id, today);
     }
     let p = &w.persons[person.index()];
     Ok(Quote {
@@ -166,6 +169,7 @@ pub fn quote(w: &World, club: ClubId, person: PersonId) -> Result<Quote, Barrier
         start,
         price,
         loan,
+        human,
         wage: expected_wage(w, person, today, false),
         room: squad.room(w),
         seasons: seasons as u8,
@@ -173,10 +177,15 @@ pub fn quote(w: &World, club: ClubId, person: PersonId) -> Result<Quote, Barrier
     })
 }
 
-/// Refuses to talk again once talks have failed too often.
-fn patience(w: &World, club: ClubId, person: PersonId) -> Result<(), Refusal> {
-    let failed = (w.talks.iter())
-        .filter(|t| t.club == club && t.person == person && !matches!(t.end, TalkEnd::Signed(_)));
+/// Refuses to talk again once talks have failed too often. Two humans talk of the price as often as they like: only
+/// what the player himself refused counts.
+fn patience(w: &World, club: ClubId, person: PersonId, human: bool) -> Result<(), Refusal> {
+    let failed = |end| match end {
+        TalkEnd::Signed(_) => false,
+        TalkEnd::Declined(_) => true,
+        _ => !human,
+    };
+    let failed = (w.talks.iter()).filter(|t| t.club == club && t.person == person && failed(t.end));
     let tries = usize::from(w.rules.market.human.tries);
     let days: Vec<Date> = failed.map(|t| t.on).collect();
     match days.last() {
@@ -217,7 +226,10 @@ pub(crate) fn propose(
     }
     let later = !offer.loan && offer.fee == 0;
     let (way, from, start) = way(w, club, person, later).map_err(Refusal::Barred)?;
-    patience(w, club, person)?;
+    // the human who answers for him, if his contract has to be bought
+    let owner = from.filter(|_| way == Way::Now).map(|c| w.club_of(c));
+    let human = owner.and_then(|c| w.recruiter(c));
+    patience(w, club, person, human.is_some())?;
     let longest = seasons_offered(w, person, start);
     if longest == 0 {
         return Err(Refusal::Barred(Barrier::Retiring));
@@ -255,7 +267,7 @@ pub(crate) fn propose(
     };
     if let (Way::Now, Some(id), Some(seller)) = (way, from, &seller) {
         if loan {
-            if !lends(w, seller, person, id, today) {
+            if human.is_none() && !lends(w, seller, person, id, today) {
                 return fails(sim, club, person, TalkEnd::NoReplacement);
             }
             deal.kind = ContractKind::Loan;
@@ -266,15 +278,16 @@ pub(crate) fn propose(
             let Some(asked) = asked else {
                 return fails(sim, club, person, TalkEnd::NoReplacement);
             };
-            if !clause && just_arrived(w, id, today) {
+            let enough = i64::from(offer.fee) >= asked;
+            if human.is_none() && !clause && just_arrived(w, id, today) {
                 return fails(sim, club, person, TalkEnd::JustArrived);
             }
-            if i64::from(offer.fee) < asked {
+            if human.is_none() && !enough {
                 let asked = if clause { asked } else { shown(w, asked) } as u32;
                 let offered = offer.fee;
                 return fails(sim, club, person, TalkEnd::TooExpensive { asked, offered });
             }
-            (deal.fee, deal.released) = (offer.fee.into(), clause);
+            (deal.fee, deal.released) = (offer.fee.into(), clause && enough);
         }
     }
     if let Some(b) = barrier(w, &deal) {
@@ -288,6 +301,15 @@ pub(crate) fn propose(
     deal.marks = answer(w, person, present, terms, 0, today);
     if deal.marks.total() < 0 {
         return fails(sim, club, person, TalkEnd::Declined(deal.marks));
+    }
+    if let Some(m) = human {
+        let same = |b: &Bid| b.club == club && b.person == person;
+        sim.world.managers[m].bids.retain(|b| !same(b));
+        if leaves_to_him(&mut sim.world, &deal) {
+            let mut bids = sim.world.managers[m].bids.iter();
+            let sent = bids.find(|b| same(b)).expect("just added");
+            return Ok(Reaction::Sent(sent.until));
+        }
     }
     conclude(sim, &deal);
     Ok(Reaction::Signed(start))
@@ -334,7 +356,7 @@ pub(crate) fn extend(
         Barrier::Moved => Refusal::NotHisPlayer,
         b => Refusal::Barred(b),
     })?;
-    patience(w, club, person)?;
+    patience(w, club, person, false)?;
     let id = w.owner_contract(person, today).expect("checked above");
     let nation = w.nation_of_team(w.senior_team(club));
     let next = contract_end(w, nation, today, 1).add_days(1);
@@ -393,8 +415,8 @@ pub fn release_cost(w: &World, contract: ContractId) -> i64 {
     share(left, w.rules.market.severance)
 }
 
-/// An offer of a club run by the computer for a player of a human is left to him: true once it is,
-/// false when it is not his to answer.
+/// An offer for a player of a human is left to him: true once it is, false when it is not his to
+/// answer.
 pub(super) fn leaves_to_him(w: &mut World, d: &Deal) -> bool {
     let Some(from) = (d.from).filter(|c| w.contracts[c.index()].end >= d.start) else {
         return false; // free, or free by then
@@ -439,6 +461,23 @@ pub(super) fn expire(w: &mut World) {
     }
 }
 
+/// He will not answer any more: the humans who asked for his players are told.
+pub(crate) fn drop_bids(w: &mut World, manager: usize) {
+    tell_humans(w, manager, TalkEnd::NotForSale, |_| true);
+}
+
+/// Drops the offers of a kind; the computer keeps no memory of those.
+fn tell_humans(w: &mut World, manager: usize, end: TalkEnd, gone: impl Fn(&Bid) -> bool) {
+    let bids = std::mem::take(&mut w.managers[manager].bids);
+    let (gone, kept): (Vec<Bid>, Vec<Bid>) = bids.into_iter().partition(gone);
+    w.managers[manager].bids = kept;
+    for b in gone {
+        if w.recruiter(b.club).is_some() {
+            turned_down(w, &b, end);
+        }
+    }
+}
+
 fn turned_down(w: &mut World, b: &Bid, end: TalkEnd) {
     for m in &mut w.managers {
         m.bids.retain(|other| other != b);
@@ -476,6 +515,14 @@ pub(crate) fn reply(
             return Ok(Reaction::Noted);
         }
         Reply::Ask(price) => {
+            if w.recruiter(club).is_some() {
+                let end = TalkEnd::TooExpensive {
+                    asked: price,
+                    offered: b.fee,
+                };
+                turned_down(w, &b, end);
+                return Ok(Reaction::Passed);
+            }
             let price = i64::from(price);
             let most = share(value(w, person, today), w.rules.market.buyer);
             let budget = w.account(club).transfer_budget;
@@ -519,9 +566,10 @@ pub(crate) fn reply(
         return Ok(Reaction::Failed(TalkEnd::FailedMedical));
     }
     conclude(sim, &deal);
-    let m = &mut sim.world.managers[manager];
-    m.bids.retain(|b| b.person != person);
-    m.listed.retain(|l| l.person != person);
+    let w = &mut sim.world;
+    w.managers[manager].bids.retain(|other| *other != b);
+    tell_humans(w, manager, TalkEnd::ChoseAnother, |b| b.person == person);
+    w.managers[manager].listed.retain(|l| l.person != person);
     Ok(Reaction::Sold)
 }
 

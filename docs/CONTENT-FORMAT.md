@@ -202,7 +202,7 @@ Un identifiant (`id`, `club`, `player`…) est un nombre ; ce qui manque vaut `(
 Les chiffres : `matches`, `starts`, `minutes`, `goals`, `assists`, `yellows`, `reds`, `rating` (note moyenne en centièmes, `()` sans match).
 
 `on_event(event)` reçoit `date`, `kind`, `text`, `club`, `other` (l'autre club), `player`, `competition`, `game`, `number`. `kind` est l'un de :
-`big_win`, `win`, `draw`, `defeat`, `heavy_defeat`, `round`, `trophy`, `promoted`, `relegated`, `signing`, `sale`, `transfer`, `offer`, `injury`,
+`big_win`, `win`, `draw`, `defeat`, `heavy_defeat`, `round`, `trophy`, `promoted`, `relegated`, `signing`, `sale`, `transfer`, `offer`, `answered`, `injury`,
 `suspension`, `unhappy`, `promise_kept`, `promise_broken`, `youth`, `expiry`, `press`, `ultimatum`, `sanction`, `coach_out`, `coach_in`.
 Il rend rien, un texte, ou `#{ text, tone, stop, … }` avec un lien ; `stop: true` arrête les jours comme une grande nouvelle.
 Rien n'est gardé d'un appel à l'autre.

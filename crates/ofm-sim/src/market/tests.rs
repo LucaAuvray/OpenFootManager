@@ -968,6 +968,111 @@ fn a_human_answers_the_offers_for_his_players() {
 }
 
 #[test]
+fn an_offer_for_the_player_of_another_human_waits_for_his_answer() {
+    let mut w = world_on(d(2026, 7, 10));
+    let him = player(&w, A, Status::Key);
+    buyer(&mut w, B);
+    let (seller, me) = (human(&mut w, A), human(&mut w, B));
+    let today = w.meta.today;
+    let until = today.add_days(w.rules.market.human.days.into());
+    let mut sim = Simulation::new(w);
+    let q = quote(sim.world(), B, him.person).unwrap();
+    assert!(q.human && q.loan);
+    let offer = |fee| {
+        Intent::Offer(Proposal {
+            person: him.person,
+            loan: false,
+            fee,
+            wage: q.wage as u32 * 2,
+            seasons: 2,
+        })
+    };
+    let answer = |reply| Intent::Reply {
+        club: B,
+        player: him.person,
+        reply,
+    };
+    // he alone judges the price, and a new offer takes the place of the last
+    for fee in [5, 700_000] {
+        assert_eq!(sim.submit(me, offer(fee)), Ok(Reaction::Sent(until)));
+        let bids = &sim.world().managers[seller].bids;
+        assert_eq!((bids.len(), bids[0].fee, bids[0].club), (1, fee, B));
+    }
+    assert_eq!(sim.world().club_on(him.person, today.add_days(1)), Some(A));
+
+    // he names his price as often as he likes: the other is told, and comes back
+    for _ in 0..5 {
+        assert_eq!(
+            sim.submit(seller, answer(Reply::Ask(900_000))),
+            Ok(Reaction::Passed)
+        );
+        let end = TalkEnd::TooExpensive {
+            asked: 900_000,
+            offered: 700_000,
+        };
+        assert_eq!(sim.world().talks.last().unwrap().end, end);
+        assert!(sim.world().managers[seller].bids.is_empty());
+        assert_eq!(sim.submit(me, offer(700_000)), Ok(Reaction::Sent(until)));
+    }
+    let mut told = sim.world().clone();
+    told.meta.today = today.add_days(1);
+    let news = crate::stops(&told, B);
+    let answered = news.iter().find(|n| n.story == ofm_rules::Story::Answered);
+    assert_eq!(answered.unwrap().person, Some(him.person));
+    assert!(
+        crate::news(&told, A)
+            .iter()
+            .all(|n| n.story != ofm_rules::Story::Answered)
+    );
+
+    // a third club is out once he is sold
+    let third = human(&mut sim.world, C);
+    buyer(&mut sim.world, C);
+    assert_eq!(sim.submit(third, offer(1)), Ok(Reaction::Sent(until)));
+    assert_eq!(sim.submit(me, offer(900_000)), Ok(Reaction::Sent(until)));
+    assert_eq!(
+        sim.submit(seller, answer(Reply::Accept)),
+        Ok(Reaction::Sold)
+    );
+    let w = sim.world();
+    let sold = w.owner_contract(him.person, today.add_days(1)).unwrap();
+    let c = &w.contracts[sold.index()];
+    assert_eq!(
+        (w.club_of(sold), c.fee, c.weekly_wage),
+        (B, 900_000, q.wage as u32 * 2)
+    );
+    let last = w.talks.iter().rev().find(|t| t.club == C).unwrap();
+    assert_eq!(last.end, TalkEnd::ChoseAnother);
+    assert_eq!(w.validate(), Ok(()));
+}
+
+#[test]
+fn a_human_who_leaves_his_transfers_to_others_answers_at_once_and_tells_who_waited() {
+    let mut w = world_on(d(2026, 7, 10));
+    let him = player(&w, A, Status::Key);
+    buyer(&mut w, B);
+    let (seller, me) = (human(&mut w, A), human(&mut w, B));
+    let mut sim = Simulation::new(w);
+    let wage = quote(sim.world(), B, him.person).unwrap().wage as u32 * 2;
+    let offer = Intent::Offer(Proposal {
+        person: him.person,
+        loan: false,
+        fee: 1,
+        wage,
+        seasons: 2,
+    });
+    assert!(matches!(sim.submit(me, offer), Ok(Reaction::Sent(_))));
+    assert_eq!(
+        sim.submit(seller, Intent::Recruit(false)),
+        Ok(Reaction::Noted)
+    );
+    let last = *sim.world().talks.last().unwrap();
+    assert_eq!((last.club, last.end), (B, TalkEnd::NotForSale));
+    assert!(!quote(sim.world(), B, him.person).unwrap().human);
+    assert!(!matches!(sim.submit(me, offer), Ok(Reaction::Sent(_))));
+}
+
+#[test]
 fn a_buyer_who_cannot_pay_any_more_withdraws() {
     let mut w = world_on(d(2026, 7, 10));
     let him = player(&w, A, Status::Key);

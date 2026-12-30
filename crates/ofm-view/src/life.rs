@@ -68,6 +68,14 @@ pub fn reaction_lines(w: &World, intent: Intent, reaction: Reaction) -> Vec<Stri
                 short(day)
             )
         }
+        (Intent::Offer(offer), Reaction::Sent(day)) => format!(
+            "{} est d'accord ; son entraîneur a jusqu'au {} pour répondre",
+            name(offer.person),
+            short(day)
+        ),
+        (Intent::Reply { club, .. }, Reaction::Passed) => {
+            format!("votre prix est transmis à {}", club_name(w, club))
+        }
         (_, Reaction::Failed(end)) => end_text(end),
         (Intent::Extend { player, .. }, Reaction::Extended(day)) => {
             format!("{} prolonge jusqu'au {}", name(player), short(day))

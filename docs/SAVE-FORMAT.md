@@ -88,7 +88,7 @@ monde standard, ramenées au nombre de matchs du monde complet (49,4 Mo : 1 % de
 | `EPIS` | `Vec<Episode>` : ce que les joueurs retiennent (reproche, promesse, mise à l'écart…), trié par joueur ; effacé après quatre mois |
 | `PROM` | `Vec<Promise>` : promesses en cours, triées par joueur |
 | `DEPA` | `Vec<Departure>` : entraîneurs partis dans l'année, pourquoi, et qui les a remplacés |
-| `MNGR` | `Vec<Manager>` : entraîneurs humains : dernière conférence, questions déjà posées, équipe voulue, semaines d'entraînement, travail individuel, offres reçues, joueurs proposés, options d'achat à lever, blessures récentes |
+| `MNGR` | `Vec<Manager>` : entraîneurs humains : dernière conférence, questions déjà posées, équipe voulue, semaines d'entraînement, travail individuel, offres reçues, joueurs proposés, options d'achat à lever, blessures récentes, feuille du match commencé |
 | `DECI` | `Vec<(FixtureId, Decision)>` : ce qu'un humain a décidé pendant ses matchs, dans l'ordre ; le rejeu en a besoin, et les décisions partent avec les feuilles |
 | `PACK` | `Vec<PackRef>` : identifiant, nom et version des contenus communautaires avec lesquels la partie a été créée ; pour information, la partie n'a pas besoin d'eux |
 
@@ -147,6 +147,8 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 12** (jalon 8) : `Manager` gagne `kick_off`, la feuille de son match du jour dès qu'il a commencé. Les règles gagnent le sujet
+  d'actualité `answered`.
 - **Version 11** (jalon 7) : ajout de la section `PACK` après `DECI`. Sans contenu, elle est vide et le reste ne change pas.
   Les contenus ont leur propre format : `docs/CONTENT-FORMAT.md`.
 - **Version 10** (jalon 6) : ajout de la section `DECI` après `MNGR`. `Manager` gagne `plan`, `regimes`, `focus`, `recruits`, `bids`,

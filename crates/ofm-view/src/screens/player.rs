@@ -316,7 +316,23 @@ fn deal_blocks(eye: &Eye, person: PersonId) -> Vec<Block> {
                     let price = q
                         .price
                         .map_or("pas à vendre".into(), |p| Cell::new(money(p)));
-                    facts.insert(0, ("Prix demandé", price));
+                    let label = if q.human {
+                        "Estimation"
+                    } else {
+                        "Prix demandé"
+                    };
+                    facts.insert(0, (label, price));
+                }
+                if q.human {
+                    let theirs = w.owner_contract(person, today);
+                    let coach = theirs.and_then(|c| w.manager_of(w.club_of(c)));
+                    let coach = coach.map(|m| person_name(w, w.managers[m].person));
+                    let days = w.rules.market.human.days;
+                    let text = format!(
+                        "à {}, sous {days} jours",
+                        coach.unwrap_or("son entraîneur".into())
+                    );
+                    facts.push(("Réponse", text.into()));
                 }
                 out.push(Block::Facts(facts));
                 match (q.way, q.price) {

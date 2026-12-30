@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::economy::{Interest, Marks};
 use crate::ids::*;
+use crate::matches::MatchSheet;
 use crate::model::*;
 use crate::world::{IntegrityError, World, ensure};
 
@@ -253,6 +254,8 @@ pub struct Manager {
     pub options: Vec<PersonId>,
     /// The injuries of his players over the last weeks, by day.
     pub infirmary: Vec<Hurt>,
+    /// His match of today once it is under way: the teams no longer change, whatever others do.
+    pub kick_off: Option<Box<MatchSheet>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -327,6 +330,7 @@ impl Manager {
             listed: Vec::new(),
             options: Vec::new(),
             infirmary: Vec::new(),
+            kick_off: None,
         }
     }
 }
@@ -526,6 +530,12 @@ impl World {
                 i,
                 "offre ou joueur inconnus",
             )?;
+            if let Some(sheet) = &m.kick_off {
+                self.check_sheet(sheet, "managers", i)?;
+                let to_play = self.fixtures.get(sheet.fixture.index());
+                let to_play = to_play.is_some_and(|f| f.score.is_none());
+                ensure(to_play, "managers", i, "match commencé inconnu ou joué")?;
+            }
             let Some(press) = &m.press else { continue };
             let asked = |q: &Question| {
                 let topic = self.rules.press.topic(q.context);
@@ -552,6 +562,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::matches::TeamSheet;
     use crate::world::test_rules;
     use crate::{GenParams, WorldSize, from_bytes, generate, to_bytes};
 
@@ -679,5 +690,36 @@ mod tests {
             "managers"
         );
         assert_eq!(refused(&|w| w.persons[0].mood = 101), "persons");
+        let started = |change: &dyn Fn(&mut MatchSheet)| {
+            refused(&|w| {
+                let (coach, _) = w.head_coach(ClubId(0), w.meta.today).unwrap();
+                let team = TeamSheet {
+                    formation: 0,
+                    orders: Orders::default(),
+                    roles: [0; ELEVEN],
+                    count: 0,
+                    players: [PersonId(0); MAX_SQUAD],
+                    energy: [0; MAX_SQUAD],
+                    risk: [0; MAX_SQUAD],
+                    weak: [0; MAX_SQUAD],
+                    spirit: 0,
+                    drive: [0; MAX_SQUAD],
+                };
+                let mut sheet = MatchSheet {
+                    fixture: FixtureId(0),
+                    referee: None,
+                    weather: Default::default(),
+                    teams: [team.clone(), team],
+                    fingerprint: 0,
+                };
+                change(&mut sheet);
+                w.managers.push(Manager {
+                    kick_off: Some(Box::new(sheet)),
+                    ..Manager::new(coach)
+                });
+            })
+        };
+        assert_eq!(started(&|s| s.fixture = FixtureId(u32::MAX)), "managers");
+        assert_eq!(started(&|s| s.teams[1].formation = 200), "managers");
     }
 }

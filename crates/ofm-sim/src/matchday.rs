@@ -12,8 +12,8 @@ use ofm_rules::{
     Tendencies, Tie, Weather,
 };
 use ofm_world::{
-    Ban, BanReason, CompetitionKind, EditionId, FixtureId, MatchSheet, NationId, PersonId, Score,
-    SeasonId, TeamSheet, World,
+    Ban, BanReason, CompetitionKind, EditionId, FixtureId, Manager, MatchSheet, NationId, PersonId,
+    Score, SeasonId, TeamSheet, World,
 };
 
 use crate::knockout::{competition, decisive_leg, last_round};
@@ -60,6 +60,10 @@ pub(crate) fn play(world: &mut World, fixtures: &[FixtureId], threads: usize) ->
         apply(world, p);
         finance::gate(world, fixture);
     }
+    // only a match of the day can be under way
+    for m in &mut world.managers {
+        m.kick_off = None;
+    }
     outcomes
 }
 
@@ -92,6 +96,8 @@ fn send_out(
     };
     let mut suspended = home.suspended;
     suspended.extend(away.suspended);
+    let under_way = |m: &Manager| (m.kick_off.as_deref()).filter(|s| s.fixture == f).cloned();
+    let sheet = world.managers.iter().find_map(under_way).unwrap_or(sheet);
     (sheet, suspended, gap)
 }
 
@@ -159,7 +165,8 @@ pub struct Moment {
     pub assistant: bool,
 }
 
-/// `None` when he has no match to play today.
+/// `None` when he has no match to play today, or when another human coaches the other team: they are
+/// not there at the same time, so what they asked for before the match counts.
 pub fn live(world: &World, manager: usize) -> Option<Live> {
     let today = world.meta.today;
     let team = world.senior_team(club_of(world, manager)?);
@@ -168,6 +175,11 @@ pub fn live(world: &World, manager: usize) -> Option<Live> {
         fx.date == today && fx.score.is_none()
     };
     let own = next_fixture(world, team).filter(|f| to_play(*f))?;
+    let fx = &world.fixtures[own.index()];
+    let clubs = [fx.home, fx.away].map(|t| world.teams[t.index()].club);
+    if clubs.iter().all(|c| world.manager_of(*c).is_some()) {
+        return None;
+    }
     // the referees are shared out among all the matches of the day
     let all = (0..world.fixtures.len()).map(FixtureId::from_index);
     let day: Vec<FixtureId> = all.filter(|f| to_play(*f)).collect();
@@ -177,7 +189,7 @@ pub fn live(world: &World, manager: usize) -> Option<Live> {
     let trace = Engine::new(&world.rules.matches).play(&input).clone();
     sheet.fingerprint = trace.fingerprint();
     Some(Live {
-        side: usize::from(world.fixtures[own.index()].home != team),
+        side: usize::from(fx.home != team),
         replay: Replay {
             report: Report::new(&trace, &world.rules.matches),
             faithful: true,
@@ -259,6 +271,8 @@ pub(crate) fn decide(
     }
     let decision = Decision { clock, side, call };
     world.add_decision(live.sheet.fixture, decision);
+    let m = &mut world.managers[manager];
+    m.kick_off.get_or_insert_with(|| Box::new(live.sheet));
     Ok(())
 }
 
@@ -706,6 +720,56 @@ mod tests {
             played += 1;
         }
         assert_eq!(turned, 7);
+    }
+
+    /// Other humans go on with their day while he is on his bench.
+    #[test]
+    fn a_match_under_way_stays_the_same_whatever_happens_around_it() {
+        let mut sim = game();
+        sim.take_charge(ClubId(3), ("Ada", "Lune"), None).unwrap();
+        sim.advance_day();
+        while live(sim.world(), 0).is_none() {
+            sim.advance_day();
+        }
+        say(&mut sim, 0, Call::Assistant(true)).unwrap();
+        let before = live(sim.world(), 0).unwrap();
+        let shown = before.replay.trace.fingerprint();
+        let tomorrow = sim.world().meta.today.add_days(1);
+        for team in &before.sheet.teams {
+            for p in &team.players()[2..5] {
+                sim.world.persons[p.index()].fit_from = tomorrow;
+            }
+        }
+        let now = |sim: &Simulation| live(sim.world(), 0).unwrap().replay.trace.fingerprint();
+        assert_eq!(now(&sim), shown);
+        sim = Simulation::new(from_bytes(&to_bytes(sim.world())).unwrap());
+        assert_eq!(now(&sim), shown);
+        sim.advance_day();
+        let w = sim.world();
+        let sheet = w.sheet_of(before.sheet.fixture).unwrap();
+        assert_eq!(sheet.fingerprint, shown);
+        assert!(w.managers[0].kick_off.is_none());
+        assert_eq!(w.validate(), Ok(()));
+    }
+
+    #[test]
+    fn two_humans_meet_without_a_bench() {
+        let mut sim = game();
+        let w = sim.world();
+        let first = next_fixture(w, w.senior_team(ClubId(3))).unwrap();
+        let fx = &w.fixtures[first.index()];
+        let (day, clubs) = (fx.date, [fx.home, fx.away].map(|t| w.teams[t.index()].club));
+        for club in clubs {
+            sim.take_charge(club, ("Ada", "Lune"), None).unwrap();
+        }
+        sim.advance_until(day);
+        let bench = |m| live(sim.world(), m).is_some();
+        assert!(!bench(0) && !bench(1));
+        let kick_off = say(&mut sim, 0, Call::Assistant(true));
+        assert_eq!(kick_off, Err(Refusal::NoMatch));
+        assert!(sim.submit(0, Intent::Line(None)).is_ok());
+        sim.advance_day();
+        assert!(sim.world().fixtures[first.index()].score.is_some());
     }
 
     #[test]

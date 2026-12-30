@@ -137,6 +137,16 @@ texts = [
 ]
 
 [[stories]]
+story = "answered"
+group = "transfers"
+weight = 95
+stops = true
+texts = [
+  "Réponse de {adversaire} pour {joueur} : {motif}.",
+  "{adversaire} a étudié votre offre pour {joueur} : {motif}.",
+]
+
+[[stories]]
 story = "injury"
 group = "squad"
 weight = 75
