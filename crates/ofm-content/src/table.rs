@@ -32,8 +32,10 @@ pub(crate) fn records(
     delimiter: Option<u8>,
 ) -> Result<Records, (Option<usize>, String)> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    // the reader counts a line too few after any other end of line
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut reader = csv::ReaderBuilder::new()
-        .delimiter(delimiter.unwrap_or_else(|| separator(text)))
+        .delimiter(delimiter.unwrap_or_else(|| separator(&text)))
         .trim(csv::Trim::All)
         .flexible(true)
         .from_reader(text.as_bytes());

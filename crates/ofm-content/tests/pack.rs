@@ -331,3 +331,18 @@ fn the_documentation_tells_the_truth() {
         assert!(docs.contains(&format!("`{word}`")), "{word}");
     }
 }
+
+/// Spreadsheets do not end their lines alike: a mistake is told on the line a person sees.
+#[test]
+fn a_mistake_is_on_the_same_line_whatever_ends_the_lines() {
+    let clubs = "nation,division,name\nORV,1,Phare\nORV,x,Marine\nORV,1,Brume\nORV,y,Cap\n";
+    for end in ["\n", "\r\n", "\r"] {
+        let told = said(&files(&[("clubs.csv", &clubs.replace('\n', end))]));
+        let lines: Vec<bool> = [3, 5]
+            .iter()
+            .zip(&told)
+            .map(|(n, say)| say.contains(&format!("clubs.csv, ligne {n} :")))
+            .collect();
+        assert_eq!(lines, [true, true], "{end:?} {told:?}");
+    }
+}

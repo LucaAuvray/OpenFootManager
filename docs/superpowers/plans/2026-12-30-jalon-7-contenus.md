@@ -46,3 +46,6 @@
 - Lot 6 : l'atelier travaille sur un brouillon (`Draft`) qui rend tel quel tout fichier non modifié, commentaires compris.
 - Lot 7 : un contenu déballé à côté de son `.ofmpack` comptait deux fois ; de deux contenus du même `id`, le premier trouvé compte.
   Les exemples de `docs/CONTENT-FORMAT.md` sont exécutés par un test : l'un d'eux nommait une clé qui n'existe pas.
+- Après la première CI : dans un CSV aux fins de ligne Windows, chaque erreur était annoncée une ligne trop haut (la bibliothèque compte
+  avant d'avoir lu le `\n`). Invisible en local, où les fichiers avaient des fins de ligne Unix ; les fins de ligne sont désormais ramenées à
+  une seule avant la lecture.

@@ -12,7 +12,8 @@ fn repository(rel: &str) -> PathBuf {
 }
 
 fn adapter() -> String {
-    std::fs::read_to_string(repository("examples/import/adaptateur.toml")).unwrap()
+    let text = std::fs::read_to_string(repository("examples/import/adaptateur.toml")).unwrap();
+    text.replace("\r\n", "\n") // as git may have written it
 }
 
 #[test]
