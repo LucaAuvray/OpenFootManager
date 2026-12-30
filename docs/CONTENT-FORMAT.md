@@ -75,6 +75,7 @@ clubs = 12                        # de 2 à 100
 
 - Les pays des contenus prennent les premières places du monde ; le jeu invente les autres jusqu'à la taille choisie. Avec
   « Petit », le monde n'a que les pays des contenus.
+- À partir de huit pays dans le monde, chacun a une sélection et joue les compétitions de `data/international/`.
 - Le profil dit les règles : tours de championnat, départages, coupe, montées, barrages. Une division trop petite pour
   ses barrages, ou un calendrier trop court pour ses matchs, est refusé avant de créer la partie, avec la raison.
 
@@ -125,7 +126,7 @@ Depuis un tableur, enregistrer en « CSV UTF-8 », et mettre la colonne des date
 Un fichier de `rules/` se pose sur celui de `data/` qui a le même chemin, **clé par clé** : n'écrivez que ce que vous changez.
 Les tables se fondent, tout le reste (nombre, texte, liste) est remplacé. Un nom nouveau dans `nations/`, `calendars/` ou
 `continental/` ajoute un profil, un calendrier ou une coupe, qu'un pays de contenu demande par son `name` ; les pays inventés
-gardent ceux du jeu.
+gardent ceux du jeu. Un nom nouveau dans `international/` ajoute une compétition entre sélections, avec son propre `order`.
 
 ```toml
 # rules/defaults.toml : cinq changements deviennent sept, le reste ne bouge pas
@@ -187,10 +188,10 @@ Un identifiant (`id`, `club`, `player`…) est un nombre ; ce qui manque vaut `(
 | `squad(club)`, `squad(club, "under19")` | les joueurs de l'équipe, comme `player` |
 | `player(id)` | voir plus bas |
 | `attribute(joueur, "passing")` | 1 à 20 ; pour un joueur d'un autre club, le milieu de la fourchette que ses recruteurs en donnent |
-| `competitions()`, `competition(id)` | `id`, `name`, `kind` (`league`, `cup`, `supercup`, `playoff`, `decider`, `continental`, `continental_supercup`), `tier`, `nation`, `nation_id` ; seulement celles de la saison en cours pour la première |
-| `table(compétition)` | le classement : `rank`, `club`, `name`, `played`, `won`, `drawn`, `lost`, `goals_for`, `goals_against`, `points` ; vide pour une coupe |
-| `stats(compétition)` | un joueur par ligne : `player`, `name`, `club`, `club_name`, et ses chiffres |
-| `matches(compétition)`, `fixtures(club)` | `id`, `date`, `competition`, `competition_name`, `round`, `home`, `away`, `home_name`, `away_name`, `played`, `home_goals`, `away_goals`, `home_penalties`, `away_penalties` |
+| `competitions()`, `competition(id)` | `id`, `name`, `kind` (`league`, `cup`, `supercup`, `playoff`, `decider`, `continental`, `continental_supercup`, `international`, `friendly`), `tier`, `nation`, `nation_id` ; seulement celles de la saison en cours pour la première |
+| `table(compétition)` | le classement : `rank`, `club`, `name`, `played`, `won`, `drawn`, `lost`, `goals_for`, `goals_against`, `points` ; vide pour une coupe et entre sélections |
+| `stats(compétition)` | un joueur par ligne : `player`, `name`, `club` (`()` pour une sélection), `club_name` (le nom de l'équipe), et ses chiffres |
+| `matches(compétition)`, `fixtures(club)` | `id`, `date`, `competition`, `competition_name`, `round`, `home`, `away`, `home_name`, `away_name`, `played`, `home_goals`, `away_goals`, `home_penalties`, `away_penalties` ; `home` et `away` valent `()` pour une sélection |
 | `news()` | les actualités du club dirigé, comme `on_event` les reçoit |
 | `money(euros)` | « 1,2 M » |
 | `decimal(1234, 2)` | « 12,34 » : il n'y a pas de nombres à virgule |
@@ -198,14 +199,15 @@ Un identifiant (`id`, `club`, `player`…) est un nombre ; ce qui manque vaut `(
 
 `player(id)` : `id`, `name`, `birth`, `age`, `nation`, `nation_id`, `position`, `position_text`, `level` et `potential` (en dixièmes : 154 pour
 15,4), `known` (de 0 à 100 : ce que le club en sait), `value`, `height`, `weight`, `club`, `club_name`, `on_loan_at`, `wage` (par semaine),
-`contract_end`, `absence` (texte, vide s'il est là), et ses chiffres de la saison. Un greffon n'en sait pas plus que le manager : `level`,
+`contract_end`, `absence` (texte, vide s'il est là), `caps` et `caps_goals` (matchs et buts en sélection), et ses chiffres de la saison en club. Un greffon n'en sait pas plus que le manager : `level`,
 `potential`, `value` et `wage` d'un joueur d'un autre club sont ceux que ses recruteurs **estiment**, et le potentiel n'est jamais que l'avis du staff.
 
 Les chiffres : `matches`, `starts`, `minutes`, `goals`, `assists`, `yellows`, `reds`, `rating` (note moyenne en centièmes, `()` sans match).
 
 `on_event(event)` reçoit `date`, `kind`, `text`, `club`, `other` (l'autre club), `player`, `competition`, `game`, `number`. `kind` est l'un de :
 `big_win`, `win`, `draw`, `defeat`, `heavy_defeat`, `round`, `trophy`, `promoted`, `relegated`, `signing`, `sale`, `transfer`, `offer`, `answered`, `injury`,
-`suspension`, `unhappy`, `promise_kept`, `promise_broken`, `youth`, `expiry`, `press`, `ultimatum`, `sanction`, `coach_out`, `coach_in`, `report`, `scout_back`.
+`suspension`, `unhappy`, `promise_kept`, `promise_broken`, `youth`, `expiry`, `press`, `ultimatum`, `sanction`, `coach_out`, `coach_in`, `report`, `scout_back`,
+`called_up`, `nation_trophy`.
 Il rend rien, un texte, ou `#{ text, tone, stop, … }` avec un lien ; `stop: true` arrête les jours comme une grande nouvelle.
 Rien n'est gardé d'un appel à l'autre.
 

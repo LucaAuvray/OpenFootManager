@@ -142,7 +142,7 @@ mod tests {
     fn continental_world() -> World {
         let mut w = tiny_world();
         w.teams.push(Team {
-            club: ClubId(0),
+            owner: Owner::Club(ClubId(0)),
             kind: TeamKind::Under19,
         });
         let name = w.names.intern("Coupe des Champions");
@@ -158,6 +158,7 @@ mod tests {
             start: d(2026, 7, 1),
             end: d(2027, 6, 30),
             closed: false,
+            international: false,
             synthetic: false,
         });
         let edition = w.add_edition(Edition {
@@ -310,7 +311,10 @@ mod tests {
         );
         assert_eq!(
             broken(|w| w.competitions[1].nation = Some(NationId(0))),
-            ("competitions", "nation d'une compétition continentale")
+            (
+                "competitions",
+                "nation d'une compétition continentale ou entre nations"
+            )
         );
         assert_eq!(
             broken(|w| w.seasons[0].nation = Some(NationId(0))),
@@ -326,6 +330,7 @@ mod tests {
             start: d(2026, 7, 1),
             end: d(2027, 6, 30),
             closed: false,
+            international: false,
             synthetic: false,
         });
         let edition = w.add_edition(Edition {

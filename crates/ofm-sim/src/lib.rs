@@ -6,6 +6,7 @@ mod control;
 mod development;
 mod finance;
 mod generation;
+mod international;
 mod knockout;
 mod league;
 mod life;
@@ -37,6 +38,11 @@ pub use continental::{
     nation_ranking, nation_season_value, nation_values, qualifying_season, season_points,
 };
 pub use development::{Progress, outlook, progress, training_week};
+pub use international::{
+    has_retired, nations_divisions, nations_groups, nations_host, nations_table, nations_winner,
+    on_duty, rules_of as nations_rules, world_ranking,
+};
+pub use knockout::tie_winner;
 pub use league::league_ranking;
 pub use life::{
     BoardView, Climate, Demand, DressingRoom, Echo, Heard, Intent, Meeting, Mind, MoodReasons, No,
@@ -109,7 +115,8 @@ pub fn new_game_with(
             problem,
         })
     })?;
-    let world = generate_with(params, &rules, content, seed);
+    let mut world = generate_with(params, &rules, content, seed);
+    international::invent(&mut world);
     let first_seasons: Vec<SeasonId> = (0..world.seasons.len())
         .map(SeasonId::from_index)
         .filter(|s| !world.seasons[s.index()].closed)
@@ -306,6 +313,7 @@ impl Simulation {
 
     pub fn advance_day(&mut self) -> DayReport {
         let today = self.world.meta.today;
+        international::morning(self, self.drawn_scores);
         let mut report = DayReport {
             date: today,
             fixtures: 0,
@@ -442,6 +450,7 @@ impl Simulation {
             league::progress(self, e);
             knockout::progress(self, e);
             continental::progress(self, e);
+            international::progress(self, e);
         }
         if touched
             .iter()

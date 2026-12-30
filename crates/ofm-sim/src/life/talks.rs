@@ -104,9 +104,7 @@ pub(crate) fn shift(w: &mut World, person: PersonId, mood: i32, trust: i32) {
 
 /// Mean rating of a player this season, in hundredths.
 fn rating(w: &World, person: PersonId) -> Option<i64> {
-    let rows = (w.player_seasons_of(person).iter())
-        .map(|r| &w.player_seasons[r.index()])
-        .filter(|r| r.detail.is_some());
+    let rows = w.club_seasons_of(person).filter(|r| r.detail.is_some());
     let (sum, matches) = rows.fold((0, 0), |(sum, matches), r| {
         (sum + r.ratings, matches + u32::from(r.matches))
     });

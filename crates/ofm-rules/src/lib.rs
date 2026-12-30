@@ -7,6 +7,7 @@ mod date_rule;
 mod development;
 mod economy;
 mod format;
+mod international;
 mod league_phase;
 mod life;
 mod match_rules;
@@ -49,6 +50,10 @@ pub use economy::{
 pub use format::{
     CupShape, check_nation, cup_shape, draw_pairs, draw_seeded_ties, pyramid_sizes, seat_position,
     seeded_pairs,
+};
+pub use international::{
+    CallUpRules, International, NationRankingRules, NationsCompetition, NationsFormat,
+    NationsStage, PastCaps, from_international_texts,
 };
 pub use league_phase::{LpDraw, LpMatch, LpTeam, draw_league_phase};
 pub use life::{

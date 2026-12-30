@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **15**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **16**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -45,7 +45,8 @@ précèdent la compression :
 À la clôture d'une saison, ses lignes de `PSEA` sont rangées par équipe, joueur et édition, dans les places qu'elles
 occupaient ensemble : les compétitions d'un même joueur se suivent, et la table perd un huitième de son poids.
 
-Le monde complet pèse 20 Mo à la création et 43,6 après dix saisons, jouées pour de vrai, pour un budget de 50 (48,7 au jalon 10).
+Le monde complet pèse 20 Mo à la création et 43,8 après dix saisons, jouées pour de vrai, pour un budget de 50 (48,7 au jalon 10, 43,6 au
+jalon 11, avant les sélections).
 `milestone4` le vérifie à chaque fois à partir de dix saisons du monde standard : la table des personnes est ramenée au nombre de personnes du monde
 complet, le reste à son nombre de matchs, et 5 % sont ajoutés, car le vrai monde pèse 4 % de plus que ce calcul (43,9 Mo).
 Les personnes n'en font plus qu'un tiers : un joueur sans club finit par arrêter (SPEC §18) et ne garde alors que son nom, sa naissance et son pays s'il n'a
@@ -64,12 +65,12 @@ table qui grandit avec les saisons doit être pesée avant d'être ajoutée.
 | `CITY` | `Vec<City>` |
 | `STAD` | `Vec<Stadium>` |
 | `CLUB` | `Vec<Club>` |
-| `TEAM` | `Vec<Team>` |
+| `TEAM` | `Vec<Team>` : équipes des clubs et sélections nationales |
 | `COMP` | `Vec<Competition>` |
 | `PERS` | `Vec<Person>` |
 | `CONT` | `Vec<Contract>` |
 | `RULE` | `RuleSet` : le jeu de règles résolu, stocké dans la partie (pas une table) |
-| `SEAS` | `Vec<Season>` : saisons nationales, et saisons continentales (sans nation) |
+| `SEAS` | `Vec<Season>` : saisons nationales, saisons continentales et éditions des compétitions entre sélections (sans nation) |
 | `EDIT` | `Vec<Edition>` : une compétition pendant une saison |
 | `ENTR` | `Vec<Entry>` : participations des équipes aux éditions, et points de leurs cartons au classement |
 | `FIXT` | `Vec<Fixture>` : rencontres, avec leur score une fois jouées |
@@ -94,6 +95,7 @@ table qui grandit avec les saisons doit être pesée avant d'être ajoutée.
 | `MNGR` | `Vec<Manager>` : entraîneurs humains : dernière conférence, questions déjà posées, équipe voulue, semaines d'entraînement, travail individuel, offres reçues, joueurs proposés, options d'achat à lever, blessures récentes, feuille du match commencé, rapports des recruteurs (1 000 au plus), joueurs suivis, missions |
 | `DECI` | `Vec<(FixtureId, Decision)>` : ce qu'un humain a décidé pendant ses matchs, dans l'ordre ; le rejeu en a besoin, et les décisions partent avec les feuilles |
 | `PACK` | `Vec<PackRef>` : identifiant, nom et version des contenus communautaires avec lesquels la partie a été créée ; pour information, la partie n'a pas besoin d'eux |
+| `CALL` | `Vec<CallUp>` : joueurs appelés en sélection à la dernière fenêtre, équipe, premier et dernier jour, triés par joueur |
 
 L'identifiant d'une ligne est son indice dans sa table.
 

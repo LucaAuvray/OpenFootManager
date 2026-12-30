@@ -543,7 +543,12 @@ pub fn absence(w: &World, p: PersonId) -> String {
             b.matches
         )
     });
-    hurt.into_iter().chain(bans).collect::<Vec<_>>().join(", ")
+    let away = w
+        .call_up_of(p)
+        .filter(|_| w.away_with(p, w.meta.today).is_some());
+    let away = away.map(|c| format!("en sélection jusqu'au {}", short(c.until)));
+    let all = hurt.into_iter().chain(bans).chain(away);
+    all.collect::<Vec<_>>().join(", ")
 }
 
 #[cfg(test)]

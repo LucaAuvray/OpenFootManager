@@ -63,7 +63,7 @@ fn make_room(w: &World, new: FixtureId, other: FixtureId) -> Vec<(FixtureId, Dat
     let label = |f: FixtureId| {
         let f = &w.fixtures[f.index()];
         let club =
-            |t: ofm_world::TeamId| w.names.get(w.clubs[w.teams[t.index()].club.index()].name);
+            |t: ofm_world::TeamId| w.names.get(w.clubs[w.teams[t.index()].club().index()].name);
         let name = w.names.get(competition(w, f.edition).name);
         format!("{} – {} ({name}, {})", club(f.home), club(f.away), f.date)
     };
@@ -268,6 +268,7 @@ mod tests {
             start: d(2026, 7, 1),
             end: d(2027, 6, 30),
             closed: true,
+            international: false,
             synthetic: false,
         });
         let editions = (w.continental_competitions().to_vec().into_iter())
@@ -323,7 +324,7 @@ mod tests {
             let close = days.windows(2).find(|p| p[1].days() - p[0].days() < 3);
             assert_eq!(close, None, "{team:?}");
         }
-        for f in (w.fixtures.iter()).filter(|f| !competition(w, f.edition).kind.is_continental()) {
+        for f in (w.fixtures.iter()).filter(|f| competition(w, f.edition).nation.is_some()) {
             let id = w.editions[f.edition.index()].season;
             let season = &w.seasons[id.index()];
             let calendar = w.nations[w.season_nation(id).index()].calendar;
@@ -442,6 +443,7 @@ mod tests {
             start: d(2026, 7, 1),
             end: d(2027, 6, 30),
             closed: true,
+            international: false,
             synthetic: false,
         });
         let evening = sim.world.add_edition(Edition {

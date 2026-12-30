@@ -90,7 +90,7 @@ pub(super) fn trend_cell(eye: &Eye, person: PersonId) -> Cell {
 fn table(eye: &Eye, team: TeamId, name: &'static str) -> Table {
     let (w, today) = (eye.w, eye.today);
     // what only a club sees of its players
-    let own = eye.owns(w.teams[team.index()].club);
+    let own = eye.owns(w.teams[team.index()].club());
     let mut people: Vec<(PersonId, Judgement)> = (w.squad_at(team, today))
         .filter(|p| w.persons[p.index()].is_player())
         .map(|p| (p, eye.judge.of(p)))
@@ -217,6 +217,7 @@ fn missing_text(why: Missing) -> &'static str {
         Missing::Suspended => "suspendu",
         Missing::SetAside => "à l'écart",
         Missing::Gone => "n'est plus au club",
+        Missing::Called => "en sélection",
     }
 }
 

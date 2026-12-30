@@ -8,15 +8,15 @@ use ofm_match::{
     Bench, Engine, MatchInput, PlayerInput, PlayerLine, Report, TeamInput, TieInput, Trace,
 };
 use ofm_rules::{
-    Call, Confederation, Decision, Discipline, MAX_SQUAD, NationProfile, Orders, Squad, Stage,
-    Tendencies, Tie, Weather,
+    Call, Confederation, Decision, Discipline, International, MAX_SQUAD, NationProfile, Orders,
+    Squad, Stage, Tendencies, Tie, Weather,
 };
 use ofm_world::{
     Ban, BanReason, CompetitionKind, EditionId, FixtureId, Manager, MatchSheet, NationId, PersonId,
     Score, SeasonId, TeamSheet, World,
 };
 
-use crate::knockout::{competition, decisive_leg, last_round};
+use crate::knockout::{competition, decisive_leg, in_a_table, last_round};
 use crate::life::{Outcome, Refusal, club_of};
 use crate::medical::{keep_out, load_at};
 use crate::selection::{Pick, next_fixture, orders, pick, same_discipline};
@@ -50,15 +50,19 @@ pub(crate) fn play(world: &mut World, fixtures: &[FixtureId], threads: usize) ->
     for p in played {
         let minutes =
             |t: usize| std::array::from_fn(|i| p.report.players[t * MAX_SQUAD + i].minutes);
-        outcomes.push(Outcome {
+        let outcome = Outcome {
             fixture: p.sheet.fixture,
             gap: p.gap,
             minutes: [minutes(0), minutes(1)],
             suspended: p.suspended.clone(),
-        });
-        let fixture = p.sheet.fixture;
+        };
         apply(world, p);
-        finance::gate(world, fixture);
+        // neither money nor moods in a match between nations
+        let home = world.fixtures[outcome.fixture.index()].home;
+        if world.teams[home.index()].nation().is_none() {
+            finance::gate(world, outcome.fixture);
+            outcomes.push(outcome);
+        }
     }
     // only a match of the day can be under way
     for m in &mut world.managers {
@@ -176,7 +180,7 @@ pub fn live(world: &World, manager: usize) -> Option<Live> {
     };
     let own = next_fixture(world, team).filter(|f| to_play(*f))?;
     let fx = &world.fixtures[own.index()];
-    let clubs = [fx.home, fx.away].map(|t| world.teams[t.index()].club);
+    let clubs = [fx.home, fx.away].map(|t| world.teams[t.index()].club());
     if clubs.iter().all(|c| world.manager_of(*c).is_some()) {
         return None;
     }
@@ -326,27 +330,41 @@ fn match_input(world: &World, sheet: &MatchSheet) -> MatchInput {
 
 pub(crate) fn is_neutral(world: &World, f: FixtureId) -> bool {
     let fx = &world.fixtures[f.index()];
-    fx.venue != world.home_stadium(fx.home)
+    match world.teams[fx.home.index()].nation() {
+        Some(nation) => world.nation_of_stadium(fx.venue) != nation,
+        None => fx.venue != world.home_stadium(fx.home),
+    }
 }
 
-/// Rules of the competition: those of its nation, or of the confederation.
+/// Rules of the competition: those of its nation, of the confederation, or of the matches between nations.
 fn rules_of<T>(
     world: &World,
     edition: EditionId,
     national: impl Fn(&NationProfile) -> T,
     continental: impl Fn(&Confederation) -> T,
+    international: impl Fn(&International) -> T,
 ) -> T {
-    match competition(world, edition).nation {
+    let (c, rules) = (competition(world, edition), &world.rules);
+    match c.nation {
         Some(n) => {
             let profile = world.nations[n.index()].profile;
-            national(&world.rules.profiles[usize::from(profile)])
+            national(&rules.profiles[usize::from(profile)])
         }
-        None => continental(world.rules.continental.as_ref().expect("a confederation")),
+        None if c.kind.is_international() => {
+            international(rules.international.as_ref().expect("their rules"))
+        }
+        None => continental(rules.continental.as_ref().expect("a confederation")),
     }
 }
 
 pub(crate) fn squad_rules(world: &World, edition: EditionId) -> Squad {
-    rules_of(world, edition, NationProfile::squad, Confederation::squad)
+    rules_of(
+        world,
+        edition,
+        NationProfile::squad,
+        Confederation::squad,
+        International::squad,
+    )
 }
 
 /// 3 for a final, 2 for a semi-final, 1 for the other ties and the continental league phase.
@@ -469,6 +487,7 @@ fn apply(world: &mut World, played: Played) {
         edition,
         NationProfile::discipline,
         Confederation::discipline,
+        International::discipline,
     );
     let mut rng = Rng::substream(world.meta.seed, Stream::Discipline, u64::from(f.0));
     for (t, team) in sheet.teams.iter().enumerate() {
@@ -520,10 +539,15 @@ fn add_line(world: &mut World, row: usize, line: &PlayerLine, clean_sheet: bool)
     d.clean_sheets += u16::from(clean_sheet);
 }
 
-/// Cautions of a continental season are wiped before the league phase and after the quarter-finals.
+/// Cautions of a continental season, or of a competition between nations, are wiped before the league phase and
+/// after the quarter-finals.
 fn caution_phase(world: &World, f: FixtureId) -> u8 {
     let fx = &world.fixtures[f.index()];
-    if competition(world, fx.edition).kind != CompetitionKind::Continental {
+    let kind = competition(world, fx.edition).kind;
+    if !matches!(
+        kind,
+        CompetitionKind::Continental | CompetitionKind::International
+    ) {
         return 0;
     }
     match Stage::from_round(fx.round) {
@@ -546,6 +570,9 @@ fn book(
         return;
     }
     let phase = caution_phase(world, f);
+    // a friendly keeps nobody out
+    let played_in = world.fixtures[f.index()].edition;
+    let friendly = competition(world, played_in).kind == CompetitionKind::Friendly;
     let r = &mut world.player_seasons[row];
     let (team, edition) = (r.team, r.edition);
     let (person, d) = (r.person, r.detail.get_or_insert_default());
@@ -566,7 +593,7 @@ fn book(
         let [least, most] = rules.red.map(i32::from);
         bans.push((rng.range(least, most) as u8, BanReason::Red));
     }
-    for (matches, reason) in bans.into_iter().filter(|(m, _)| *m > 0) {
+    for (matches, reason) in bans.into_iter().filter(|(m, _)| *m > 0 && !friendly) {
         world.add_ban(Ban {
             person,
             fixture: f,
@@ -582,16 +609,6 @@ fn book(
         if let Some(&own) = entries.find(|e| world.entries[e.index()].team == team) {
             world.entries[own.index()].cards += cost;
         }
-    }
-}
-
-/// A match that counts in a table: of a league, or of a continental league phase.
-fn in_a_table(world: &World, f: FixtureId) -> bool {
-    let fx = &world.fixtures[f.index()];
-    match competition(world, fx.edition).kind {
-        CompetitionKind::League => true,
-        CompetitionKind::Continental => fx.round == Stage::League.round(),
-        _ => false,
     }
 }
 
@@ -760,7 +777,10 @@ mod tests {
         let w = sim.world();
         let first = next_fixture(w, w.senior_team(ClubId(3))).unwrap();
         let fx = &w.fixtures[first.index()];
-        let (day, clubs) = (fx.date, [fx.home, fx.away].map(|t| w.teams[t.index()].club));
+        let (day, clubs) = (
+            fx.date,
+            [fx.home, fx.away].map(|t| w.teams[t.index()].club()),
+        );
         for club in clubs {
             sim.take_charge(club, ("Ada", "Lune"), None).unwrap();
         }

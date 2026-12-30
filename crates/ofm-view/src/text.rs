@@ -2,15 +2,16 @@
 
 use std::collections::BTreeMap;
 
-use ofm_core::Weekday;
+use ofm_core::{Weekday, mix64};
 use ofm_rules::{Criterion, Ranking, Separator};
 use ofm_sim::league_ranking;
 use ofm_world::{
-    ClubId, CompetitionId, CompetitionKind, EditionId, FixtureId, NationId, Outcome, Penalty,
-    Reason, Score, Season, SeasonId, TeamId, TeamKind, World,
+    ClubId, CompetitionId, CompetitionKind, EditionId, FixtureId, NationId, Outcome, Owner,
+    Penalty, Reason, Score, Season, SeasonId, TeamId, TeamKind, World,
 };
 
-use crate::continental;
+use crate::international::nation_name;
+use crate::{continental, international};
 
 /// The one item named `query`: a single exact match (case ignored) wins, else a single partial
 /// match; several exact matches (same name in two nations) are ambiguous.
@@ -68,11 +69,26 @@ pub fn name_of(w: &World, name: ofm_world::NameId) -> &str {
 }
 
 pub fn team_name(w: &World, team: TeamId) -> String {
-    let t = &w.teams[team.index()];
-    let club = name_of(w, w.clubs[t.club.index()].name);
-    match t.kind {
-        TeamKind::Senior => club.to_owned(),
-        TeamKind::Under19 => format!("{club} (U19)"),
+    let name = match w.teams[team.index()].owner {
+        Owner::Club(c) => name_of(w, w.clubs[c.index()].name),
+        Owner::Nation(n) => nation_name(w, n),
+    };
+    match w.teams[team.index()].kind {
+        TeamKind::Senior | TeamKind::National => name.to_owned(),
+        TeamKind::Under19 => format!("{name} (U19)"),
+    }
+}
+
+/// The colours a team plays in.
+pub(crate) fn colors_of(w: &World, team: TeamId) -> [[u8; 3]; 2] {
+    match w.teams[team.index()].owner {
+        Owner::Club(c) => w.clubs[c.index()].colors,
+        Owner::Nation(n) => {
+            // no one gave a nation its colours: always the same for its name
+            let [a, b, c] = w.nations[n.index()].code;
+            let drawn = mix64(u64::from_le_bytes([a, b, c, 0, 0, 0, 0, 0]));
+            [0, 24].map(|at| [0, 8, 16].map(|i| (drawn >> (at + i)) as u8))
+        }
     }
 }
 
@@ -155,10 +171,10 @@ pub fn ranking_lines(ranking: &Ranking, name: impl Fn(TeamId) -> String) -> Vec<
         .map(|n| n.chars().count())
         .max()
         .unwrap_or(0)
-        .max("Club".len());
+        .max("Équipe".chars().count());
     let mut lines = vec![format!(
         "{:>3} {:<width$} {:>2} {:>2} {:>2} {:>2} {:>3} {:>3} {:>4} {:>3}",
-        "Pos", "Club", "J", "G", "N", "P", "BP", "BC", "Diff", "Pts"
+        "Pos", "Équipe", "J", "G", "N", "P", "BP", "BC", "Diff", "Pts"
     )];
     for (i, (row, name)) in ranking.rows.iter().zip(&names).enumerate() {
         let diff = i32::from(row.goals_for) - i32::from(row.goals_against);
@@ -246,8 +262,12 @@ pub fn season_fixtures(w: &World, team: TeamId) -> Vec<FixtureId> {
 
 /// `season_fixtures`, with their competition and score.
 pub fn fixture_lines(w: &World, team: TeamId) -> Vec<String> {
-    let rows: Vec<_> = (season_fixtures(w, team).into_iter())
-        .map(|f| {
+    match_lines(w, &season_fixtures(w, team))
+}
+
+pub(crate) fn match_lines(w: &World, matches: &[FixtureId]) -> Vec<String> {
+    let rows: Vec<_> = (matches.iter())
+        .map(|&f| {
             let fx = &w.fixtures[f.index()];
             let mut score = (fx.score.as_ref()).map_or_else(|| "—".to_owned(), score_text);
             if let Some(first) = fx.moved_from {
@@ -398,8 +418,15 @@ pub fn find_competition(
 
 /// The edition of a competition for the season under way.
 pub fn edition_under_way(w: &World, competition: CompetitionId) -> Result<EditionId, String> {
-    let season = match w.competitions[competition.index()].nation {
+    let c = &w.competitions[competition.index()];
+    let season = match c.nation {
         Some(nation) => current_season(w, nation),
+        None if c.kind == CompetitionKind::International => {
+            let last = w.editions_of_competition(competition).last();
+            return last
+                .copied()
+                .ok_or_else(|| "cette compétition n'a pas encore commencé".into());
+        }
         None => w.continental_seasons().last().copied(),
     }
     .ok_or("aucune saison en cours")?;
@@ -407,8 +434,11 @@ pub fn edition_under_way(w: &World, competition: CompetitionId) -> Result<Editio
         .ok_or_else(|| "cette compétition ne se joue pas cette saison".into())
 }
 
-/// "Name — saison 2026-27".
+/// "Name — saison 2026-27"; "Name 2028" between nations.
 pub fn edition_title(w: &World, edition: EditionId) -> String {
+    if let Some(title) = international::title(w, edition) {
+        return title;
+    }
     let season = w.editions[edition.index()].season;
     let name = name_of(w, competition_of(w, edition).name);
     format!(
@@ -558,6 +588,7 @@ mod tests {
             start: d(2026, 8, 1),
             end: d(2027, 5, 30),
             closed: false,
+            international: false,
             synthetic: false,
         };
         assert_eq!(season_label(&season), "2026-27");

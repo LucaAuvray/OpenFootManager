@@ -35,11 +35,17 @@ pub fn energy_at(person: &Person, on: Date, rules: &RuleSet) -> u16 {
     (1_000 - lacking as u16).min(most)
 }
 
-/// Where a suspension is served: the championship and what goes with it, the cup, or all the
-/// continental competitions.
-fn discipline_scope(world: &World, fixture: FixtureId) -> (Option<NationId>, bool) {
+/// Where a suspension is served: the championship and what goes with it, the cup, all the continental
+/// competitions, or all those between nations, friendlies left out.
+fn discipline_scope(world: &World, fixture: FixtureId) -> (Option<NationId>, u8) {
     let c = competition(world, world.fixtures[fixture.index()].edition);
-    (c.nation, c.kind == CompetitionKind::Cup)
+    let part = match c.kind {
+        CompetitionKind::Cup => 1,
+        CompetitionKind::International => 2,
+        CompetitionKind::Friendly => 3,
+        _ => 0,
+    };
+    (c.nation, part)
 }
 
 /// Whether a card shown in `card` keeps a player out of `fixture`.
@@ -88,6 +94,8 @@ pub enum Missing {
     Injured,
     Suspended,
     SetAside,
+    /// With the team of his nation.
+    Called,
     /// He plays for another club now.
     Gone,
 }
@@ -124,17 +132,16 @@ pub(crate) fn plan_of(world: &World, club: ClubId) -> Option<&Plan> {
 
 /// The squad of `team` for `fixture`, its best eleven in the formation of the club, or in another that suits it much
 /// better, and `bench` substitutes. Injured and suspended players stay out; a club short of players, or of a
-/// goalkeeper, calls up its under-19s. A human has the players he wants, in the places he gives them,
-/// and his assistant sees to the others.
+/// goalkeeper, calls up its under-19s; the team of a nation has the players it called up. A human has the players he
+/// wants, in the places he gives them, and his assistant sees to the others.
 pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -> Pick {
     let on = world.fixtures[fixture.index()].date;
-    let club = world.teams[team.index()].club;
-    let plan = plan_of(world, club);
-    let young = world
-        .teams_of_club(club)
-        .iter()
-        .copied()
-        .find(|t| *t != team && world.teams[t.index()].kind == TeamKind::Under19);
+    let nation = world.teams[team.index()].nation();
+    let club = nation.is_none().then(|| world.teams[team.index()].club());
+    let plan = club.and_then(|c| plan_of(world, c));
+    let young = club
+        .map(|c| world.team_of_kind(c, TeamKind::Under19))
+        .filter(|t| *t != team);
     let mut suspended = Vec::new();
     let mut fit = |team: TeamId| -> Vec<Candidate> {
         let mut out = Vec::new();
@@ -147,8 +154,10 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
                 (world.bans_of(p).iter()).any(|b| same_discipline(world, b.fixture, fixture));
             if banned {
                 suspended.push(p);
-            } else if world.has_episode(p, Cause::SetAside) {
-                // his coach does not want to see him
+            } else if club.is_some()
+                && (world.has_episode(p, Cause::SetAside) || world.away_with(p, on).is_some())
+            {
+                // his coach does not want to see him, or he is with his nation
             } else if person.fit_from <= on {
                 out.push(Candidate::new(world, p, on));
             }
@@ -157,6 +166,15 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
     };
     let mut squad = fit(team);
     let mut reserve = young.map_or_else(Vec::new, &mut fit);
+    if let Some(nation) = nation {
+        // a suspension is served at home too
+        suspended = (world.bans.iter())
+            .filter(|b| world.persons[b.person.index()].nation == nation)
+            .filter(|b| same_discipline(world, b.fixture, fixture))
+            .map(|b| b.person)
+            .collect();
+        suspended.dedup();
+    }
     let wanted = ELEVEN + usize::from(bench).min(MAX_SQUAD - ELEVEN);
     // a human may call up an under-19 of his own accord
     let named = |c: &Candidate| plan.is_some_and(|p| p.players.contains(&Some(c.person)));
@@ -179,8 +197,9 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
     let place = |p: PersonId| squad.iter().position(|c| c.person == p);
     let asked = |i: usize| plan.and_then(|plan| place(plan.players[i]?));
     let fixed: [Option<usize>; ELEVEN] = std::array::from_fn(asked);
-    let (system, faith) = (world.system_of(club, on), world.rules.matches.coach.faith);
-    let liked = |formation: usize, worth: f32| match formation == system {
+    let system = club.map(|c| world.system_of(c, on));
+    let faith = world.rules.matches.coach.faith;
+    let liked = |formation: usize, worth: f32| match Some(formation) == system {
         true => worth * (1.0 + faith),
         false => worth,
     };
@@ -232,18 +251,20 @@ pub(crate) fn pick(world: &World, team: TeamId, fixture: FixtureId, bench: u8) -
         spirit: 0,
         drive: [0; MAX_SQUAD],
     };
-    let care = care(world, club);
-    sheet.spirit = Group::new(world, club, on).spirit(world);
+    let care = club.map_or(1_000, |c| care(world, c));
+    sheet.spirit = club.map_or(0, |c| Group::new(world, c, on).spirit(world));
     for (place, &c) in order.iter().enumerate() {
         sheet.players[place] = squad[c].person;
         sheet.energy[place] = squad[c].energy;
         sheet.risk[place] = risk(world, squad[c].person, on, care);
         sheet.weak[place] = weak_spot(&world.persons[squad[c].person.index()], on, &world.rules);
-        sheet.drive[place] = drive(world, squad[c].person);
+        sheet.drive[place] = club.map_or(0, |_| drive(world, squad[c].person));
     }
     let why = |p: PersonId| {
-        if world.club_on(p, on) != Some(club) {
+        if world.club_on(p, on) != club {
             Missing::Gone
+        } else if world.away_with(p, on).is_some() {
+            Missing::Called
         } else if suspended.contains(&p) {
             Missing::Suspended
         } else if world.has_episode(p, Cause::SetAside) {
@@ -551,7 +572,7 @@ mod tests {
         for (place, p) in plan.players.iter_mut().zip(sheet.players()) {
             *place = Some(*p);
         }
-        let club = w.teams[home.index()].club;
+        let club = w.teams[home.index()].club();
         let (coach, _) = w.head_coach(club, w.meta.today).unwrap();
         w.managers.push(ofm_world::Manager::new(coach));
         (w, f, home, plan)
@@ -571,7 +592,7 @@ mod tests {
             .collect();
         let faithful = |w: &World| {
             let kept = |(f, home): &&(FixtureId, TeamId)| {
-                let club = w.teams[home.index()].club;
+                let club = w.teams[home.index()].club();
                 let system = w.system_of(club, w.fixtures[f.index()].date);
                 usize::from(pick(w, *home, *f, 9).sheet.formation) == system
             };
@@ -596,7 +617,7 @@ mod tests {
         let (f, home) = *(ahead.iter())
             .find(|(f, home)| wings(pick(&w, *home, *f, 9).sheet.formation))
             .unwrap();
-        for t in w.teams_of_club(w.teams[home.index()].club).to_vec() {
+        for t in w.teams_of_club(w.teams[home.index()].club()).to_vec() {
             for p in w.squad_at(t, w.meta.today).collect::<Vec<_>>() {
                 let person = &mut w.persons[p.index()];
                 if person.positions[Position::Winger as usize] > 0 {
@@ -693,7 +714,7 @@ mod tests {
     fn the_next_line_up_is_the_one_of_the_first_match_to_come() {
         let (mut w, _, home, plan) = coached();
         w.managers[0].plan = Some(plan);
-        let club = w.teams[home.index()].club;
+        let club = w.teams[home.index()].club();
         let up = line_up(&w, club).unwrap();
         let fx = &w.fixtures[up.fixture.index()];
         assert!(fx.score.is_none() && [fx.home, fx.away].contains(&home));
@@ -782,7 +803,7 @@ mod tests {
             let season = w.seasons_of(NationId::from_index(n))[1];
             let on = w.seasons[season.index()].start;
             for (d, e) in leagues_of(&w, season).into_iter().enumerate() {
-                let reputation = |t: &TeamId| w.clubs[w.teams[t.index()].club.index()].reputation;
+                let reputation = |t: &TeamId| w.clubs[w.teams[t.index()].club().index()].reputation;
                 let mut teams: Vec<TeamId> = w.teams_in_edition(e).collect();
                 // ties as the generator ranks them: the larger id first
                 teams.sort_by_key(|t| std::cmp::Reverse((reputation(t), *t)));

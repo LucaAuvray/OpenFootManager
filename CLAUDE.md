@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 11 terminé** (arrivées doublées, sauvegarde allégée), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
+**État : jalon 12 terminé** (sélections nationales), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
 
 ## Documents de référence (source de vérité)
 
@@ -62,9 +62,10 @@ crates/
                `economy.rs` : comptes des clubs, clauses, échéances, sanctions, discussions, budgets ;
                `life.rs` : sièges d'entraîneur, événements, promesses, départs, humains (équipe voulue, semaines,
                offres reçues, décisions en match, feuille du match commencé, rapports, joueurs suivis et missions des recruteurs) ;
+               `international.rs` : sélections, joueurs appelés, matchs en sélection ;
                `columns.rs` : tables sauvegardées par colonnes ; `content.rs` : ce qu'un contenu apporte à un nouveau monde
   ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, joueur, effectif,
-               transferts, finances, palmares, coefficients, qualification, info ; `life.rs` : diriger, vestiaire,
+               transferts, finances, palmares, coefficients, qualification, selection, info ; `life.rs` : diriger, vestiaire,
                direction, parler, reunion, ecarter, reintegrer, presse, demander, recruteurs, suivre, delaisser, prospecter, rappeler, demissionner ; `content.rs` : contenu, greffon ; `host.rs` : heberger
   ofm-rules/   règles en TOML (calendriers, formats, classement, match, tactiques, confédération),
                algorithmes purs (places continentales, phase de ligue, tableau final, coefficients) ;
@@ -72,12 +73,14 @@ crates/
                `development.rs` : progression, entraînement, fatigue et risque de blessure ;
                `life.rs` : moral, confiance, paroles, direction, supporters, entraîneurs, presse ;
                `scouting.rs` : ce qu'un club sait des joueurs des autres, ce qu'un match apprend ;
+               `international.rs` : compétitions entre sélections, classement des nations, listes ;
                `news.rs` : sujets et textes du fil d'actualités
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
                simulé par agenda dérivé, coupe,
                supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
                montées, descentes et saison suivante planifiée ; `continental/` : ouverture, tours
-               préliminaires, phase de ligue, phase finale, coefficients ; `rest.rs` : repos de
+               préliminaires, phase de ligue, phase finale, coefficients ; `international/` : éditions, tirages, amicaux,
+               joueurs appelés, classement des nations, passé inventé ; `rest.rs` : repos de
                3 jours, matchs décalés ou reportés ; `selection.rs` : onze et consignes de l'IA, fidèle au système de son club (`World::system_of`) ;
                `matchday.rs` : matchs joués en lots parallèles, forme, blessures, cartons,
                suspensions, statistiques, rejeu d'un match ; `finance.rs` : billetterie, paie, bilan de
@@ -109,7 +112,7 @@ data/          règles livrées, lues par `ofm nouveau` puis copiées dans la pa
                (points, repos minimum, pauses internationales, remplacements, discipline), calendars/ (modèles de
                calendrier), nations/ (profils de nation : pyramide, barrages, départages, coupe,
                supercoupe), continental/ (confédération : liste d'accès, coefficients ; c1 à c3 : tours et
-               dates), balance.toml (contrats et niveau des nations, calibrés par
+               dates), international/ (sélections : réglages communs, un fichier par compétition, vérifiés par milestone12), balance.toml (contrats et niveau des nations, calibrés par
                calibration_targets_hold et nation_levels_are_calibrated), market.toml et finance.toml (valeur, salaires,
                négociation, recettes et dépenses, vérifiés par milestone3 ; places laissées aux recrues, par milestone11), development.toml (progression,
                entraînement, fatigue, vérifiés par milestone4), dressing_room.toml et press.toml (vestiaire, direction,
@@ -201,7 +204,7 @@ cargo run --release -p ofm-cli -- contenu empaqueter <dossier> <fichier.ofmpack>
 cargo run --release -p ofm-cli -- contenu importer examples/import/adaptateur.toml --source examples/import --vers <dossier>
 cargo run --release -p ofm-cli -- greffon monde.ofm --contenu examples/orvanie [--ecran <id>] [--argument <texte>]
 cargo run --release -p ofm-cli -- simuler monde.ofm --saisons 1     # ou --jours <n>, --jusqu-au AAAA-MM-JJ
-cargo run --release -p ofm-cli -- classement monde.ofm [--competition <nom>]  # championnat ou coupe continentale
+cargo run --release -p ofm-cli -- classement monde.ofm [--competition <nom>]  # championnat, coupe continentale ou compétition de sélections
 cargo run --release -p ofm-cli -- calendrier monde.ofm --club <nom> [--nation <nom>]  # nation : homonymes
 cargo run --release -p ofm-cli -- match monde.ofm --club <nom> [--nation <nom>] [--date AAAA-MM-JJ]  # le dernier sans date
 cargo run --release -p ofm-cli -- joueurs monde.ofm [--competition <nom> | --club <nom> [--nation <nom>]]
@@ -226,6 +229,7 @@ cargo run --release -p ofm-cli -- heberger monde.ofm [--port <n>] [--delai <heur
 cargo run --release -p ofm-cli -- palmares monde.ofm [--nation <nom>]
 cargo run --release -p ofm-cli -- coefficients monde.ofm [--clubs]
 cargo run --release -p ofm-cli -- qualification monde.ofm --club <nom> [--nation <nom>]
+cargo run --release -p ofm-cli -- selection monde.ofm [--nation <nom>]  # joueurs appelés, matchs ; sans nation : le classement
 cargo run --release -p ofm-cli -- info monde.ofm
 ```
 

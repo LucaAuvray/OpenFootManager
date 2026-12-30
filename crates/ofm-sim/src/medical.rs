@@ -206,7 +206,7 @@ fn hurt_in_training(
     let care = care(w, club);
     for person in w.squad_at(team, today) {
         let p = &w.persons[person.index()];
-        if !p.is_player() || p.fit_from > today {
+        if !p.is_player() || p.fit_from > today || w.away_with(person, today).is_some() {
             continue;
         }
         draw -= usual * i64::from(risk(w, person, today, care));

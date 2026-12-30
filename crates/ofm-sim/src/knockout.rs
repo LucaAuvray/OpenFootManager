@@ -117,7 +117,7 @@ pub(crate) fn draw(sim: &mut Simulation, edition: EditionId, round: u8) {
 pub(crate) fn last_round(world: &World, edition: EditionId) -> Option<u8> {
     let c = competition(world, edition);
     Some(match c.kind {
-        CompetitionKind::League => return None,
+        CompetitionKind::League | CompetitionKind::Friendly => return None,
         CompetitionKind::Cup => cup_round_dates(world, edition).len() as u8,
         CompetitionKind::Supercup if world.entries_of(edition).len() > 2 => 2,
         CompetitionKind::Playoff => {
@@ -125,7 +125,7 @@ pub(crate) fn last_round(world: &World, edition: EditionId) -> Option<u8> {
             let boundary = (world.rules).boundary(profile_index(world, edition), upper);
             boundary.playoff.len() as u8
         }
-        CompetitionKind::Continental => Stage::Final.round(),
+        CompetitionKind::Continental | CompetitionKind::International => Stage::Final.round(),
         CompetitionKind::Supercup
         | CompetitionKind::Decider
         | CompetitionKind::ContinentalSupercup => 1,
@@ -144,15 +144,19 @@ pub(crate) fn tie_rule(world: &World, edition: EditionId, round: u8) -> Tie {
                 .boundary(profile_index(world, edition), usize::from(c.tier) - 1);
             boundary.playoff[usize::from(round) - 1].tie()
         }
-        CompetitionKind::Decider | CompetitionKind::Continental => Tie::ExtraTimeThenPenalties,
+        CompetitionKind::Decider
+        | CompetitionKind::Continental
+        | CompetitionKind::International => Tie::ExtraTimeThenPenalties,
         CompetitionKind::ContinentalSupercup => Tie::Penalties,
-        CompetitionKind::League => unreachable!("a league has no knockout tie"),
+        CompetitionKind::League | CompetitionKind::Friendly => {
+            unreachable!("a league has no knockout tie")
+        }
     }
 }
 
 /// The aggregate over `legs` (extra time included), then the shoot-out of the last leg; still
 /// level without one (better-ranked rule), the smaller seed goes through.
-pub(crate) fn tie_winner(world: &World, legs: &[FixtureId]) -> TeamId {
+pub fn tie_winner(world: &World, legs: &[FixtureId]) -> TeamId {
     let last = &world.fixtures[legs.last().expect("a tie has legs").index()];
     let (home, away) = (last.home, last.away);
     let (h, a) = aggregate(world, legs, home);
@@ -199,16 +203,23 @@ pub(crate) fn finish(world: &mut World, edition: EditionId) {
     }
 }
 
+/// A match that counts in a table: of a league, of a continental league phase, or of a group of nations.
+pub(crate) fn in_a_table(world: &World, f: FixtureId) -> bool {
+    let fx = &world.fixtures[f.index()];
+    let groups = [Stage::Q1.round(), Stage::League.round()];
+    match competition(world, fx.edition).kind {
+        CompetitionKind::League => true,
+        CompetitionKind::Continental => fx.round == Stage::League.round(),
+        CompetitionKind::International => groups.contains(&fx.round),
+        _ => false,
+    }
+}
+
 /// When `f` is the last leg of a knockout tie: the tie rule and the goals of the earlier legs,
 /// for and against the home team of `f`.
 pub(crate) fn decisive_leg(world: &World, f: FixtureId) -> Option<(Tie, (u32, u32))> {
     let fx = &world.fixtures[f.index()];
-    let league = match competition(world, fx.edition).kind {
-        CompetitionKind::League => true,
-        CompetitionKind::Continental => fx.round == Stage::League.round(),
-        _ => false,
-    };
-    if league {
+    if in_a_table(world, f) || competition(world, fx.edition).kind == CompetitionKind::Friendly {
         return None;
     }
     let legs: Vec<FixtureId> = world

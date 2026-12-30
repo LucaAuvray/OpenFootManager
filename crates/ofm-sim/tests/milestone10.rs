@@ -36,7 +36,7 @@ fn joined(w: &World, p: PersonId, team: TeamId, year: i32) -> Option<(ContractKi
     let i = (0..contracts.len()).rfind(|&i| {
         of(i).team == team && (day(year, 6, 25)..=day(year, 9, 30)).contains(&of(i).start)
     })?;
-    let club = |t: TeamId| w.teams[t.index()].club;
+    let club = |t: TeamId| w.teams[t.index()].club();
     let own = (0..i).any(|j| club(of(j).team) == club(team) && of(j).end >= day(year, 5, 1));
     (!own && i > 0).then_some((of(i).kind, of(i).fee))
 }

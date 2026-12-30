@@ -1,7 +1,7 @@
 # Fil d'actualités de l'entraîneur humain. Chaque sujet a une rubrique, un poids (de 0 à 100 : les plus lourds en
 # premier un même jour) et plusieurs façons d'être raconté. stops = true : « Continuer » s'arrête dessus.
 # Champs remplacés dans les textes, selon le sujet : {club}, {adversaire}, {joueur}, {score}, {montant}, {date},
-# {competition}, {nombre}, {motif}, {resultats}.
+# {competition}, {nombre}, {motif}, {resultats}, {nation}.
 
 days = 21           # jours gardés dans le fil
 elsewhere = 2       # au plus tant de nouvelles d'un même sujet par jour sur les autres clubs
@@ -277,4 +277,24 @@ stops = true
 texts = [
   "{competition} : votre recruteur est de retour. Joueurs observés : {nombre}.",
   "Mission terminée en {competition}. Joueurs observés par votre recruteur : {nombre}.",
+]
+
+[[stories]]
+story = "called_up"
+group = "squad"
+weight = 60
+texts = [
+  "Joueurs partis en sélection : {nombre}. Dernier retour le {date}.",
+  "Trêve internationale : {nombre} de vos joueurs en sélection, tous de retour le {date}.",
+  "Convocations en sélection à {club} : {nombre}. Tous rentrés le {date}.",
+]
+
+[[stories]]
+story = "nation_trophy"
+group = "elsewhere"
+weight = 70
+texts = [
+  "{competition} : {nation} l'emporte.",
+  "{nation} remporte la compétition : {competition}.",
+  "Sacre de {nation} : {competition}.",
 ]

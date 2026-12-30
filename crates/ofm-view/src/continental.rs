@@ -7,21 +7,24 @@ use ofm_rules::{
 };
 use ofm_sim::{
     club_coefficient, exempt_rounds, league_phase_ranking, nation_ranking, nation_values,
-    qualifying_season,
+    qualifying_season, tie_winner,
 };
 use ofm_world::{
     CompetitionKind, EditionId, Fixture, NationId, Qualification, Reason, Score, SeasonId, TeamId,
     TeamKind, World,
 };
 
-use crate::{competition_of, name_of, ranking_lines, score_text, season_label, short, team_name};
+use crate::{
+    competition_of, international, name_of, ranking_lines, score_text, season_label, short,
+    team_name,
+};
 
 /// Clubs listed by `coefficients --clubs`.
 const TOP_CLUBS: usize = 40;
 
 const NOTHING: &str = "aucune compétition continentale dans ce monde";
 
-fn stage_name(stage: Stage) -> &'static str {
+pub(crate) fn stage_name(stage: Stage) -> &'static str {
     match stage {
         Stage::Q1 => "1er tour préliminaire",
         Stage::Q2 => "2e tour préliminaire",
@@ -36,14 +39,14 @@ fn stage_name(stage: Stage) -> &'static str {
     }
 }
 
-fn capitalised(text: &str) -> String {
+pub(crate) fn capitalised(text: &str) -> String {
     let mut chars = text.chars();
     let first = chars.next().map(|c| c.to_uppercase().to_string());
     first.unwrap_or_default() + chars.as_str()
 }
 
 /// "1re", "2e": a nation's rank.
-fn rank_text(rank: usize) -> String {
+pub(crate) fn rank_text(rank: usize) -> String {
     if rank == 1 {
         "1re".into()
     } else {
@@ -69,8 +72,11 @@ fn nation_code(w: &World, nation: NationId) -> String {
     String::from_utf8_lossy(&w.nations[nation.index()].code).into_owned()
 }
 
-/// "Club (ABC)".
+/// "Club (ABC)"; a nation by its name alone.
 fn club_label(w: &World, team: TeamId) -> String {
+    if w.teams[team.index()].nation().is_some() {
+        return team_name(w, team);
+    }
     let code = nation_code(w, w.nation_of_team(team));
     format!("{} ({code})", team_name(w, team))
 }
@@ -113,6 +119,9 @@ fn competitions<'a>(
 
 /// The competition of a match, with its round for a continental one.
 pub fn round_label(w: &World, f: &Fixture) -> String {
+    if let Some(label) = international::round_label(w, f) {
+        return label;
+    }
     let c = competition_of(w, f.edition);
     let name = name_of(w, c.name);
     let stage = Stage::from_round(f.round).filter(|_| c.kind == CompetitionKind::Continental);
@@ -126,11 +135,11 @@ pub fn round_label(w: &World, f: &Fixture) -> String {
 }
 
 /// The ties of a round: scores seen from the club named first, then the one going through.
-fn tie_lines(w: &World, edition: EditionId, stage: Stage) -> Vec<String> {
+pub(crate) fn tie_lines(w: &World, edition: EditionId, stage: Stage) -> Vec<String> {
     let of_round = || {
         (w.fixtures_of(edition).iter())
-            .map(|f| &w.fixtures[f.index()])
-            .filter(|f| f.round == stage.round())
+            .map(|f| (*f, &w.fixtures[f.index()]))
+            .filter(|(_, f)| f.round == stage.round())
     };
     let leg_text = |f: &Fixture, first: TeamId| match &f.score {
         None => format!("le {}", short(f.date)),
@@ -145,24 +154,14 @@ fn tie_lines(w: &World, edition: EditionId, stage: Stage) -> Vec<String> {
             })
         }
     };
-    let out = |team: TeamId| {
-        (w.outcomes_of(edition).iter())
-            .map(|o| &w.outcomes[o.index()])
-            .any(|o| {
-                let here =
-                    matches!(o.reason, Reason::Eliminated { round, .. } if round == stage.round());
-                o.team == team && here
-            })
-    };
-    (of_round().filter(|f| f.leg == 1))
-        .map(|f| {
-            let mut legs = vec![leg_text(f, f.home)];
-            let back = of_round().find(|g| (g.home, g.away) == (f.away, f.home));
-            legs.extend(back.map(|g| leg_text(g, f.home)));
-            let through = match (out(f.home), out(f.away)) {
-                (true, _) => format!(" → {}", club_label(w, f.away)),
-                (_, true) => format!(" → {}", club_label(w, f.home)),
-                _ => String::new(),
+    (of_round().filter(|(_, f)| f.leg == 1))
+        .map(|(first, f)| {
+            let back = of_round().find(|(_, g)| (g.home, g.away) == (f.away, f.home));
+            let (ids, tie): (Vec<_>, Vec<_>) = [(first, f)].into_iter().chain(back).unzip();
+            let legs: Vec<String> = tie.iter().map(|g| leg_text(g, f.home)).collect();
+            let through = match tie.iter().all(|g| g.score.is_some()) {
+                true => format!(" → {}", club_label(w, tie_winner(w, &ids))),
+                false => String::new(),
             };
             let (home, away) = (club_label(w, f.home), club_label(w, f.away));
             format!("{home} – {away} : {}{through}", legs.join(", "))

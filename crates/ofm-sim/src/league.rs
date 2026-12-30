@@ -53,7 +53,7 @@ pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
         .collect();
     let start = |e: &Entry| Row {
         team: e.team.0,
-        points: -withdrawn(world, world.teams[e.team.index()].club, season),
+        points: -withdrawn(world, world.teams[e.team.index()].club(), season),
         cards: e.cards,
         ..Row::default()
     };

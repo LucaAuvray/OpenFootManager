@@ -73,8 +73,8 @@ fn check_signings(w: &World, on: Date, from: usize, tally: &mut Tally) {
                 .filter(|o| o.index() != i)
                 .map(|o| &w.contracts[o.index()])
         };
-        let club = |o: &Contract| w.teams[o.team.index()].club;
-        let own = others().any(|o| o.end >= on && o.start <= on && club(o) == team.club);
+        let club = |o: &Contract| w.teams[o.team.index()].club();
+        let own = others().any(|o| o.end >= on && o.start <= on && club(o) == team.club());
         // under a contract that goes on: one that ends today leaves him free tomorrow
         let owned = others()
             .any(|o| o.kind == ContractKind::Permanent && o.start <= on && o.end > on && !own);
@@ -83,7 +83,7 @@ fn check_signings(w: &World, on: Date, from: usize, tally: &mut Tally) {
         let window = transfer_window(w, nation, on).is_some();
         // the sanctions of today come before the market
         let banned = (w.sanctions.iter()).any(|s| {
-            s.club == team.club && matches!(s.penalty, Penalty::Embargo(until) if on <= until)
+            s.club == team.club() && matches!(s.penalty, Penalty::Embargo(until) if on <= until)
         });
         if banned && !own {
             assert!(!owned && c.fee == 0, "club interdit : {}", what());
@@ -154,7 +154,7 @@ fn check_loans(w: &World) {
             continue;
         }
         let owner = w.owner_contract(c.person, today).expect("un propriétaire");
-        let (from, to) = (w.club_of(owner), w.teams[c.team.index()].club);
+        let (from, to) = (w.club_of(owner), w.teams[c.team.index()].club());
         *between.entry((from, to)).or_default() += 1;
         if age(w, c.person, c.start) > 21 {
             *out.entry(from).or_insert(0) += 1;

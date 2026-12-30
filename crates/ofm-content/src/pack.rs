@@ -419,6 +419,7 @@ fn write_players(players: &[PlayerLine]) -> String {
         let team = match p.team {
             TeamKind::Senior => "senior",
             TeamKind::Under19 => "under19",
+            TeamKind::National => unreachable!("players come with a club"),
         };
         let foot = p.foot.and_then(|f| FEET.iter().find(|n| n.1 == f));
         let mut row = vec![

@@ -63,10 +63,14 @@ pub enum Story {
     Report,
     /// A scout is back from a mission.
     ScoutBack,
+    /// Some of his players leave for the team of their nation.
+    CalledUp,
+    /// A nation wins a competition.
+    NationTrophy,
 }
 
 impl Story {
-    pub const ALL: [Story; 28] = [
+    pub const ALL: [Story; 30] = [
         Story::BigWin,
         Story::Win,
         Story::Draw,
@@ -95,6 +99,8 @@ impl Story {
         Story::CoachIn,
         Story::Report,
         Story::ScoutBack,
+        Story::CalledUp,
+        Story::NationTrophy,
     ];
 
     /// The blanks its texts may have.
@@ -120,6 +126,8 @@ impl Story {
             Story::CoachIn => &["{joueur}", "{club}"],
             Story::Report => &["{joueur}"],
             Story::ScoutBack => &["{competition}", "{nombre}"],
+            Story::CalledUp => &["{club}", "{nombre}", "{date}"],
+            Story::NationTrophy => &["{nation}", "{competition}"],
         }
     }
 }

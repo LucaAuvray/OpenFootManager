@@ -4,6 +4,7 @@
 use crate::continental::{Confederation, from_continental_texts};
 use crate::development::Development;
 use crate::economy::{Control, Finance, Market, Registration, TransferWindow, check_windows};
+use crate::international::{COMMON, International, from_international_texts};
 use crate::life::{Life, Press};
 use crate::match_rules::MatchRules;
 use crate::news::NewsRules;
@@ -336,6 +337,9 @@ pub struct RuleSet {
     /// Continental competitions; `None` when `data/continental/` is absent.
     #[serde(default)]
     pub continental: Option<Confederation>,
+    /// Competitions between nations; `None` when `data/international/` is absent.
+    #[serde(default)]
+    pub international: Option<International>,
 }
 
 pub(crate) const RESOLVED: &str = "résolu au chargement";
@@ -808,21 +812,18 @@ impl RuleSet {
         )?;
         if dir.join("continental").is_dir() {
             let files = read_folder("continental")?;
-            let conf = files
-                .iter()
-                .find(|(f, _)| f == CONFEDERATION)
-                .ok_or_else(|| RulesError {
-                    file: CONFEDERATION.into(),
-                    key: String::new(),
-                    problem: "fichier absent".into(),
-                })?;
-            let competitions: Vec<(&str, &str)> = files
-                .iter()
-                .filter(|(f, _)| f != CONFEDERATION)
-                .map(|(f, t)| (f.trim_start_matches("continental/"), t.as_str()))
-                .collect();
+            let (conf, competitions) = split_main(&files, CONFEDERATION)?;
             rules.continental = Some(from_continental_texts(
-                &conf.1,
+                conf,
+                &competitions,
+                &rules.defaults,
+            )?);
+        }
+        if dir.join("international").is_dir() {
+            let files = read_folder("international")?;
+            let (common, competitions) = split_main(&files, COMMON)?;
+            rules.international = Some(from_international_texts(
+                common,
                 &competitions,
                 &rules.defaults,
             )?);
@@ -890,11 +891,34 @@ impl RuleSet {
             .and_then(|()| profile.check())
             .map_err(in_file(file))?;
         }
-        match &self.continental {
-            Some(conf) => conf.check(&self.defaults),
+        if let Some(conf) = &self.continental {
+            conf.check(&self.defaults)?;
+        }
+        match &self.international {
+            Some(rules) => rules.check(&self.defaults),
             None => Ok(()),
         }
     }
+}
+
+/// A file: its name, then its text.
+type Named<'a> = (&'a str, &'a str);
+
+/// The text of the file `main` of a folder, then the other files with their names in it.
+fn split_main<'a>(
+    files: &'a [(String, String)],
+    main: &str,
+) -> Result<(&'a str, Vec<Named<'a>>), RulesError> {
+    let found = files.iter().find(|(f, _)| f == main);
+    let (_, text) = found.ok_or_else(|| RulesError {
+        file: main.into(),
+        key: String::new(),
+        problem: "fichier absent".into(),
+    })?;
+    let others = (files.iter().filter(|(f, _)| f != main))
+        .map(|(f, t)| (f.rsplit('/').next().unwrap_or(f), t.as_str()))
+        .collect();
+    Ok((text, others))
 }
 
 pub(crate) fn parse<T: DeserializeOwned>(file: &str, text: &str) -> Result<T, RulesError> {
@@ -947,6 +971,7 @@ pub(crate) fn from_texts(
             .collect::<Result<_, _>>()?,
         defaults,
         continental: None,
+        international: None,
     };
     for profile in &mut rules.profiles {
         profile.inherit(&rules.defaults);
@@ -984,7 +1009,7 @@ fn is_rules_file(file: &str) -> bool {
     match file.split_once('/') {
         None => ROOT_FILES.contains(&file),
         Some((folder, name)) => {
-            ["calendars", "nations", "continental"].contains(&folder)
+            ["calendars", "nations", "continental", "international"].contains(&folder)
                 && (name.strip_suffix(".toml"))
                     .is_some_and(|stem| !stem.is_empty() && stem.chars().all(plain))
         }

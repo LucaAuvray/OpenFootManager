@@ -45,6 +45,7 @@ pub(crate) fn invent_previous_season(
         start,
         end,
         closed: true,
+        international: false,
         synthetic: true,
     });
 
@@ -106,7 +107,7 @@ pub(crate) fn invent_previous_season(
 /// reputation above the pool's lowest, so that the invented season looks like a played one; every
 /// club stays in the draw.
 fn draw_by_reputation(w: &World, rng: &mut Rng, pool: &[TeamId], count: usize) -> Vec<TeamId> {
-    let reputation = |t: &TeamId| u32::from(w.clubs[w.teams[t.index()].club.index()].reputation);
+    let reputation = |t: &TeamId| u32::from(w.clubs[w.teams[t.index()].club().index()].reputation);
     let lowest = pool.iter().map(reputation).min().unwrap_or(0);
     let weighted = (pool.iter())
         .map(|t| (*t, ((reputation(t) - lowest) / 10).pow(2) + 1))

@@ -14,8 +14,8 @@ use ofm_play::Sharing;
 use ofm_sim::Simulation;
 use ofm_view::{
     continental, current_season, edition_title, edition_under_way, find_club, find_competition,
-    find_nation, find_team, fixture_lines, honours_lines, market, matches, name_of, person,
-    season_label, table_lines, team_name,
+    find_nation, find_team, fixture_lines, honours_lines, international, market, matches, name_of,
+    person, season_label, table_lines, team_name,
 };
 use ofm_world::{ClubId, CompetitionKind, GenParams, NationId, World, WorldSize, load, save};
 
@@ -50,6 +50,7 @@ const USAGE: &str = "usage :
   ofm palmares <fichier> [--nation <nom>]
   ofm coefficients <fichier> [--clubs]
   ofm qualification <fichier> --club <nom> [--nation <nom>]
+  ofm selection <fichier> [--nation <nom>]
   ofm info <fichier>
   ofm contenu verifier <dossier ou .ofmpack>... [--donnees <dossier>]
   ofm contenu empaqueter <dossier> <fichier.ofmpack>
@@ -137,6 +138,11 @@ enum Command {
         nation: Option<String>,
     },
     Honours {
+        path: PathBuf,
+        nation: Option<String>,
+    },
+    /// The team of a nation, or the ranking of all of them.
+    Nation {
         path: PathBuf,
         nation: Option<String>,
     },
@@ -402,6 +408,15 @@ fn parse(args: &[String]) -> Result<Command, String> {
             };
             Ok(Command::Honours { path, nation })
         }
+        "selection" => {
+            let (path, options) = file_and_options("selection", rest)?;
+            let nation = match options[..] {
+                [] => None,
+                [("--nation", name)] => Some(name.to_owned()),
+                _ => return Err("selection : seule --nation <nom> est permise".into()),
+            };
+            Ok(Command::Nation { path, nation })
+        }
         "info" => match rest {
             [path] => Ok(Command::Info { path: path.into() }),
             [] => Err("info : fichier manquant".into()),
@@ -468,6 +483,7 @@ fn main() -> ExitCode {
         Command::Qualification { path, club, nation } => {
             qualification(&path, &club, nation.as_deref())
         }
+        Command::Nation { path, nation } => national_team(&path, nation.as_deref()),
         Command::Info { path } => info(&path),
         Command::Life(path, order) => life::run(&path, &order),
         Command::Content(order) => content::run(&order),
@@ -569,19 +585,26 @@ fn simulate(path: &Path, span: Span) -> Result<(), Box<dyn Error>> {
 
 fn table(path: &Path, competition: Option<&str>) -> Result<(), Box<dyn Error>> {
     let (w, named) = (load(path)?, competition.is_some());
-    let kinds = [CompetitionKind::League, CompetitionKind::Continental];
+    let kinds = [
+        CompetitionKind::League,
+        CompetitionKind::Continental,
+        CompetitionKind::International,
+    ];
     let competition = find_competition(&w, competition, &kinds)?;
     let edition = edition_under_way(&w, competition)?;
     println!("{}", edition_title(&w, edition));
-    let lines = match w.competitions[competition.index()].nation {
-        Some(_) => table_lines(&w, edition),
-        None => continental::edition_lines(&w, edition),
+    let lines = match w.competitions[competition.index()].kind {
+        CompetitionKind::International => international::edition_lines(&w, edition),
+        CompetitionKind::Continental => continental::edition_lines(&w, edition),
+        _ => table_lines(&w, edition),
     };
     for line in lines {
         println!("{line}");
     }
     if !named {
-        println!("\nautres championnats et coupes continentales : --competition <nom>");
+        println!(
+            "\nautres championnats, coupes continentales et compétitions de sélections : --competition <nom>"
+        );
     }
     Ok(())
 }
@@ -646,6 +669,7 @@ fn players(path: &Path, of: &Players) -> Result<(), Box<dyn Error>> {
                 CompetitionKind::League,
                 CompetitionKind::Cup,
                 CompetitionKind::Continental,
+                CompetitionKind::International,
             ];
             let competition = find_competition(&w, name.as_deref(), &kinds)?;
             matches::ranking_lines(&w, edition_under_way(&w, competition)?)
@@ -699,7 +723,8 @@ fn honours(path: &Path, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
         None => (0..w.nations.len()).map(NationId::from_index).collect(),
     };
     if nation.is_none() {
-        for line in continental::honours_lines(&w) {
+        let nations = international::honours_lines(&w);
+        for line in continental::honours_lines(&w).iter().chain(&nations) {
             println!("{line}");
         }
     }
@@ -711,6 +736,17 @@ fn honours(path: &Path, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
             println!("{line}");
         }
     }
+    Ok(())
+}
+
+/// The team of a nation, or the ranking of all of them.
+fn national_team(path: &Path, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let w = load(path)?;
+    let lines = match nation {
+        Some(query) => international::nation_lines(&w, find_nation(&w, query)?),
+        None => international::world_ranking_lines(&w),
+    };
+    lines.iter().for_each(|line| println!("{line}"));
     Ok(())
 }
 
@@ -952,6 +988,16 @@ pub(crate) mod tests {
                 nation: Some("Orsk".into())
             })
         );
+        for nation in [None, Some("Orsk".to_owned())] {
+            let option = nation.as_ref().map_or("", |_| "--nation Orsk");
+            assert_eq!(
+                parse(&args(&format!("selection m.ofm {option}"))),
+                Ok(Command::Nation {
+                    path: "m.ofm".into(),
+                    nation
+                })
+            );
+        }
         assert_eq!(
             parse(&args("nouveau m.ofm --donnees mods"))
                 .map(|c| matches!(c, Command::New { data, .. } if data == Path::new("mods"))),
@@ -979,6 +1025,7 @@ pub(crate) mod tests {
             "calendrier m.ofm --club Orsk --saison 2",
             "classement",
             "palmares m.ofm --nation",
+            "selection m.ofm --club Orsk",
         ] {
             assert!(parse(&args(bad)).is_err(), "{bad:?}");
         }

@@ -53,7 +53,7 @@ pub(crate) fn invent(w: &mut World, seed: u64, start: Date, elites: &[&[TeamId]]
             (1..w.nations[n].strength).fold(u64::from(conf.history.best), |v, _| v * decay / 1000);
         let mut clubs = elite.to_vec();
         clubs.sort_by_key(|t| {
-            let club = w.teams[t.index()].club;
+            let club = w.teams[t.index()].club();
             (Reverse(w.clubs[club.index()].reputation), *t)
         });
         clubs.truncate(CLUBS_PER_NATION);
@@ -94,6 +94,7 @@ pub(crate) fn invent(w: &mut World, seed: u64, start: Date, elites: &[&[TeamId]]
         start,
         end,
         closed: true,
+        international: false,
         synthetic: true,
     });
     for (competition, team) in competitions.into_iter().zip(holders) {

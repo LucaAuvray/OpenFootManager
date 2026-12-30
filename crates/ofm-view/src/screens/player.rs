@@ -122,6 +122,9 @@ pub(super) fn player(eye: &Eye, person: PersonId) -> Page {
         None => who.push(("Club", Cell::new("sans club").tone(Tone::Fair))),
     }
 
+    who.push(("Nation", eye.nation(p.nation)));
+    who.extend(super::nation::caps(eye, person).map(|c| ("Sélection", c)));
+
     let mut state = Vec::new();
     if known {
         let form = i32::from(energy_at(p, today, &w.rules) / 10);
@@ -480,8 +483,7 @@ fn leave_to_club() -> Block {
 fn career(eye: &Eye, person: PersonId) -> Block {
     let w = eye.w;
     let mut rows = BTreeMap::new();
-    for id in w.player_seasons_of(person) {
-        let s = &w.player_seasons[id.index()];
+    for s in w.club_seasons_of(person) {
         let season = &w.seasons[w.editions[s.edition.index()].season.index()];
         let row = (rows.entry((season.start, s.team)))
             .or_insert_with(|| (season_label(season), [0u32; 5]));
@@ -500,7 +502,7 @@ fn career(eye: &Eye, person: PersonId) -> Block {
             let rating = (ratings / matches.max(1)) as i32;
             vec![
                 Cell::num(start.days(), season),
-                eye.club(w.teams[team.index()].club),
+                eye.club(w.teams[team.index()].club()),
                 Cell::count(matches),
                 Cell::count(minutes),
                 Cell::count(goals),

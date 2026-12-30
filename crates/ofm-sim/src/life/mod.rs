@@ -174,7 +174,7 @@ pub(crate) fn after_matches(sim: &mut Simulation, outcomes: &[Outcome]) {
     for outcome in outcomes {
         let w = &mut sim.world;
         let f = &w.fixtures[outcome.fixture.index()];
-        let clubs = [f.home, f.away].map(|t| w.teams[t.index()].club);
+        let clubs = [f.home, f.away].map(|t| w.teams[t.index()].club());
         let score = f.score.expect("just played");
         let points = match score.home.cmp(&score.away) {
             std::cmp::Ordering::Greater => [3, 0],

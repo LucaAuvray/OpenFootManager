@@ -363,7 +363,7 @@ impl World {
     }
 
     pub fn club_of(&self, contract: ContractId) -> ClubId {
-        self.teams[self.contracts[contract.index()].team.index()].club
+        self.teams[self.contracts[contract.index()].team.index()].club()
     }
 
     pub fn senior_team(&self, club: ClubId) -> TeamId {
@@ -471,7 +471,7 @@ impl World {
     /// The clubs of a league, in the order of its entries.
     pub fn clubs_in(&self, league: EditionId) -> impl Iterator<Item = ClubId> + '_ {
         self.teams_in_edition(league)
-            .map(|t| self.teams[t.index()].club)
+            .map(|t| self.teams[t.index()].club())
     }
 
     /// Opens the accounts of a season: what each club expects, and the budgets of its board.
@@ -714,14 +714,11 @@ impl World {
         }
         for e in &self.entries {
             let competition = self.editions[e.edition.index()].competition;
-            let league = self.competitions[competition.index()].kind == CompetitionKind::League;
-            let club = self.teams[e.team.index()].club.index();
-            ensure(
-                !league || last[club].is_some(),
-                "accounts",
-                club,
-                "club sans compte",
-            )?;
+            if self.competitions[competition.index()].kind != CompetitionKind::League {
+                continue;
+            }
+            let club = self.teams[e.team.index()].club().index();
+            ensure(last[club].is_some(), "accounts", club, "club sans compte")?;
         }
         for (i, s) in self.sanctions.iter().enumerate() {
             ensure(

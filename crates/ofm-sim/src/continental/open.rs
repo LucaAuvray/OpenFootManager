@@ -40,6 +40,7 @@ pub(crate) fn open(sim: &mut Simulation, year: i32) {
         start,
         end,
         closed: false,
+        international: false,
         synthetic: false,
     });
     for id in sim.world.continental_competitions().to_vec() {

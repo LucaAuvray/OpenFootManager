@@ -482,7 +482,7 @@ pub fn question_text(w: &World, press: &Conference, q: &Question, club: ClubId) 
     let about = q.about.map_or(String::new(), |p| person_name(w, p));
     let (mut other, mut score) = (String::new(), String::new());
     if let Some(f) = press.fixture.map(|f| &w.fixtures[f.index()]) {
-        let home = w.teams[f.home.index()].club == club;
+        let home = w.teams[f.home.index()].club() == club;
         other = team_name(w, if home { f.away } else { f.home });
         score = f.score.as_ref().map_or(String::new(), score_text);
     }

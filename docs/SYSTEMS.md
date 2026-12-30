@@ -204,6 +204,8 @@ Sous-systèmes : convocations, fenêtres internationales, sélections de jeunes,
 continentaux et mondiaux, capes et buts, fatigue de voyage, blessures en sélection, retraite
 internationale.
 
+**Dans le jeu depuis le jalon 12** (SPEC §10.5), sauf les sélections de jeunes, les sélectionneurs et la fatigue de voyage.
+
 ### 3.21 Récompenses et records
 
 Sous-systèmes : trophées individuels (meilleur joueur, buteur, gardien), équipes types de la
@@ -272,7 +274,7 @@ calendrier, match, tactique, actualités, interface de base, sauvegarde.
 
 **Important (v2)** : entraînement, blessures, progression, morale, board, médias, recrutement.
 
-**Confort (v3)** : récompenses, records, sélections nationales, multijoueur, atelier.
+**Confort (v3)** : récompenses, records, sélections nationales (faites, jalon 12), multijoueur (fait, jalon 8), atelier (fait, jalon 7).
 
 **Optionnel (v4)** : vue 3D, commentaires audio, réseaux sociaux fictifs, mode défi.
 

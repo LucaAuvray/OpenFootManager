@@ -187,7 +187,7 @@ fn given_players_take_the_place_of_invented_ones() {
 
     let squad = |club, kind| {
         let team =
-            (0..w.teams.len()).find(|t| (w.teams[*t].club, w.teams[*t].kind) == (club, kind));
+            (0..w.teams.len()).find(|t| (w.teams[*t].club(), w.teams[*t].kind) == (club, kind));
         let team = ofm_world::TeamId::from_index(team.unwrap());
         let of = w.squad_at(team, params.start);
         let players: Vec<_> = (of.into_iter())

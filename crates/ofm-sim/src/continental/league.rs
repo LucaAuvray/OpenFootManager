@@ -278,7 +278,7 @@ mod tests {
                     Some((a, *b))
                 })
                 .unwrap();
-            let club = |t: TeamId| sim.world.teams[t.index()].club.index();
+            let club = |t: TeamId| sim.world.teams[t.index()].club().index();
             let (a, b) = (club(pair.0), club(pair.1));
             sim.world.clubs[b].city = sim.world.clubs[a].city;
             neighbours.push((e, pair));

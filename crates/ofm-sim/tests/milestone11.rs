@@ -32,7 +32,7 @@ struct Tally {
 /// The contracts of a player before this one, and whether he was already at the club.
 fn stays(w: &World, p: PersonId, i: usize, since: Date) -> bool {
     let of = |i: usize| -> &Contract { &w.contracts[w.contracts_of_person(p)[i].index()] };
-    let club = |c: &Contract| w.teams[c.team.index()].club;
+    let club = |c: &Contract| w.teams[c.team.index()].club();
     (0..i).any(|j| club(of(j)) == club(of(i)) && of(j).end >= since)
 }
 

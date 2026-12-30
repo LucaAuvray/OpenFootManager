@@ -11,7 +11,7 @@ use super::{
 
 pub(super) fn pay(w: &mut World, edition: EditionId, stage: Stage) {
     for (team, amount) in owed(w, edition, stage) {
-        w.book(w.teams[team.index()].club, Line::Prizes, amount);
+        w.book(w.teams[team.index()].club(), Line::Prizes, amount);
     }
 }
 
@@ -108,7 +108,7 @@ mod tests {
                 (expected - clubs..=expected).contains(&total),
                 "{total} pour {expected}"
             );
-            let club = |t: TeamId| w.teams[t.index()].club;
+            let club = |t: TeamId| w.teams[t.index()].club();
             // a club on the calendar year has opened another account since December
             let earned = |c: ClubId| -> i64 {
                 let accounts = w.accounts_of(c).iter().map(|a| &w.accounts[a.index()]);
@@ -126,11 +126,11 @@ mod tests {
         let mut earned = std::collections::BTreeMap::<ClubId, i64>::new();
         for stage in Stage::ALL.into_iter().filter(|s| *s > Stage::League) {
             for (t, amount) in owed(w, e, stage) {
-                *earned.entry(w.teams[t.index()].club).or_default() += amount;
+                *earned.entry(w.teams[t.index()].club()).or_default() += amount;
             }
         }
         let best = earned.iter().max_by_key(|(_, amount)| **amount).unwrap();
-        assert_eq!(*best.0, w.teams[winner(w, e).unwrap().index()].club);
+        assert_eq!(*best.0, w.teams[winner(w, e).unwrap().index()].club());
         let p = &rules_of(w, e).prizes;
         let all: u32 = p.rounds[1..].iter().sum::<u32>() + p.winner;
         assert!([i64::from(all), i64::from(all + p.rounds[0])].contains(best.1));

@@ -1,0 +1,39 @@
+# Ligue des sélections, par divisions, tous les deux ans : groupes en aller-retour à l'automne ; les deux premiers de
+# chaque groupe de la première division jouent les quarts en mars, le dernier carré en juin chez l'un des quatre. Les
+# premiers montent, les derniers descendent. Dates : année de l'automne, `year = 1` pour la suivante.
+name = "Série des Nations"
+order = 1
+first = 2026
+every = 2
+open = { month = 8, day = 1 }
+format = "divisions"
+# Importance d'un match au classement des nations : groupes, puis tours suivants.
+weight = [14, 22]
+tie_breakers = ["head_to_head_points", "head_to_head_goal_difference", "head_to_head_goals_for", "goal_difference", "goals_for", "wins", "discipline", "coefficient"]
+
+# Chaque journée s'étale sur trois jours, trois jours après la précédente : un groupe joue toujours le même jour.
+[[stages]]
+stage = "league"
+legs = [
+  { start = { month = 9, day = 18, weekday = "thu" }, days = 3 },
+  { start = { month = 9, day = 21, weekday = "sun" }, days = 3 },
+  { start = { month = 9, day = 24, weekday = "wed" }, days = 3 },
+  { start = { month = 9, day = 27, weekday = "sat" }, days = 3 },
+  { start = { month = 11, day = 6, weekday = "thu" }, days = 3 },
+  { start = { month = 11, day = 9, weekday = "sun" }, days = 3 },
+]
+
+[[stages]]
+stage = "quarter"
+legs = [
+  { start = { year = 1, month = 3, day = 19, weekday = "thu" }, days = 2 },
+  { start = { year = 1, month = 3, day = 22, weekday = "sun" }, days = 2 },
+]
+
+[[stages]]
+stage = "semi"
+legs = [{ start = { year = 1, month = 6, day = 3, weekday = "wed" }, days = 2 }]
+
+[[stages]]
+stage = "final"
+legs = [{ start = { year = 1, month = 6, day = 7, weekday = "sun" }, days = 1 }]

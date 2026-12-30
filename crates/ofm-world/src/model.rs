@@ -44,13 +44,38 @@ pub struct Club {
 pub enum TeamKind {
     Senior,
     Under19,
+    National,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Owner {
+    Club(ClubId),
+    Nation(NationId),
 }
 
 /// League membership is dated: see `World::league_at`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Team {
-    pub club: ClubId,
+    pub owner: Owner,
     pub kind: TeamKind,
+}
+
+impl Team {
+    /// Panics for the team of a nation.
+    #[track_caller]
+    pub fn club(&self) -> ClubId {
+        match self.owner {
+            Owner::Club(club) => club,
+            Owner::Nation(_) => panic!("the team of a nation has no club"),
+        }
+    }
+
+    pub fn nation(&self) -> Option<NationId> {
+        match self.owner {
+            Owner::Club(_) => None,
+            Owner::Nation(nation) => Some(nation),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,9 +89,20 @@ pub enum CompetitionKind {
     Continental,
     /// One match between the winners of the first two continental competitions.
     ContinentalSupercup,
+    /// Between nations.
+    International,
+    /// The matches nations play for nothing.
+    Friendly,
 }
 
 impl CompetitionKind {
+    pub fn is_international(self) -> bool {
+        matches!(
+            self,
+            CompetitionKind::International | CompetitionKind::Friendly
+        )
+    }
+
     pub fn is_continental(self) -> bool {
         matches!(
             self,
@@ -78,21 +114,24 @@ impl CompetitionKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Competition {
     pub name: NameId,
-    /// `None` for a continental competition.
+    /// `None` for a continental competition, or between nations.
     pub nation: Option<NationId>,
     pub kind: CompetitionKind,
-    /// Division (1 = top) for a league, top division involved for a play-off, 0 otherwise.
+    /// Division (1 = top) for a league, top division involved for a play-off, order in the rules for a
+    /// continental competition or one between nations, 0 otherwise.
     pub tier: u8,
 }
 
 /// One national season; rows are kept forever, so past seasons stay queryable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Season {
-    /// `None` for a continental season.
+    /// `None` for a continental season, or one between nations.
     pub nation: Option<NationId>,
     pub start: Date,
     pub end: Date,
     pub closed: bool,
+    /// Of a competition between nations: it holds a single edition.
+    pub international: bool,
     /// Generated history rather than simulated play.
     pub synthetic: bool,
 }

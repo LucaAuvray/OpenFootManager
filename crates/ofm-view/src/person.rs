@@ -9,6 +9,7 @@ use ofm_sim::{
 };
 use ofm_world::{ClubId, ContractKind, Foot, NationId, PersonId, World};
 
+use crate::international::career_text;
 use crate::life::mind_lines;
 use crate::market::money;
 use crate::matches::{absence, hundredths, person_name, position_text};
@@ -193,8 +194,7 @@ fn count(n: u32, one: &str) -> String {
 /// Matches, goals, assists and mean rating of each season, club by club.
 fn career_lines(w: &World, person: PersonId) -> Vec<String> {
     let mut rows = BTreeMap::new();
-    for id in w.player_seasons_of(person) {
-        let s = &w.player_seasons[id.index()];
+    for s in w.club_seasons_of(person) {
         let season = &w.seasons[w.editions[s.edition.index()].season.index()];
         let row = (rows.entry((season.start, s.team)))
             .or_insert_with(|| (season_label(season), [0u32; 5]));
@@ -221,6 +221,7 @@ fn career_lines(w: &World, person: PersonId) -> Vec<String> {
             hundredths((ratings / matches.max(1)) as i32)
         ));
     }
+    lines.extend(career_text(w, person).map(|text| format!("  sélection  {text}")));
     lines
 }
 

@@ -458,7 +458,7 @@ const LEAST_WAGE: i64 = 20;
 pub(crate) fn settle_wages(w: &mut World) {
     let mut bills = vec![0i64; w.clubs.len()];
     for c in &w.contracts {
-        bills[w.teams[c.team.index()].club.index()] += i64::from(c.weekly_wage);
+        bills[w.teams[c.team.index()].club().index()] += i64::from(c.weekly_wage);
     }
     for i in 0..w.contracts.len() {
         let club = w.club_of(ContractId::from_index(i));
@@ -677,6 +677,9 @@ mod tests {
         let w = generate(&small(), &test_rules(), 7);
         let start = small().start;
         for (i, team) in w.teams.iter().enumerate() {
+            if team.nation().is_some() {
+                continue; // called up later
+            }
             let mut shape = [0u8; Position::COUNT];
             for p in w.squad_at(TeamId::from_index(i), start) {
                 let p = &w.persons[p.index()];
@@ -686,7 +689,7 @@ mod tests {
             }
             let tactics = &w.rules.tactics;
             let expected = if team.kind == TeamKind::Senior {
-                tactics.formations[w.system_of(team.club, start)].squad(3, 22)
+                tactics.formations[w.system_of(team.club(), start)].squad(3, 22)
             } else {
                 tactics.common_squad(2, 16)
             };
@@ -879,7 +882,7 @@ mod tests {
         let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
         let is_player = |c: &Contract| w.persons[c.person.index()].role == Role::Player;
         let club_nation = |c: &Contract| {
-            w.cities[w.clubs[w.teams[c.team.index()].club.index()].city.index()].nation
+            w.cities[w.clubs[w.teams[c.team.index()].club().index()].city.index()].nation
         };
         let players = w.contracts.iter().filter(|c| is_player(c)).count();
         let local = w

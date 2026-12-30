@@ -51,8 +51,8 @@ pub(crate) struct Setting {
 impl Setting {
     pub(crate) fn of(w: &World, team: TeamId, on: Date) -> Setting {
         let t = &w.teams[team.index()];
-        let (senior, academy) = (w.senior_team(t.club), t.kind == TeamKind::Under19);
-        let skills = staff(w, t.club).map(|s| w.rules.development.factors.staff.at(s));
+        let (senior, academy) = (w.senior_team(t.club()), t.kind == TeamKind::Under19);
+        let skills = staff(w, t.club()).map(|s| w.rules.development.factors.staff.at(s));
         let of = |job: Job| skills[job as usize];
         let by_family = |family| match family {
             _ if academy => of(Job::YouthCoach),
@@ -68,7 +68,7 @@ impl Setting {
             // boys train at the rhythm of their club
             training: gains(w, senior, on),
             staff: Family::ALL.map(by_family),
-            focus: (w.manager_of(t.club)).map_or_else(Vec::new, |m| w.managers[m].focus.clone()),
+            focus: (w.manager_of(t.club())).map_or_else(Vec::new, |m| w.managers[m].focus.clone()),
             level: squad.iter().sum::<i64>() / squad.len().max(1) as i64,
             matches: season_so_far(w, team, on).0,
             academy,
@@ -148,8 +148,7 @@ fn body_age(w: &World, p: &Person, who: &Character, on: Date) -> i64 {
 /// `matches`; until it has played enough, that of the season before counts too.
 pub(crate) fn playing_share(w: &World, person: PersonId, on: Date, matches: i64) -> i64 {
     let (mut now, mut before, mut known) = (0, 0, false);
-    for id in w.player_seasons_of(person).iter() {
-        let row = &w.player_seasons[id.index()];
+    for row in w.club_seasons_of(person) {
         let season = w.editions[row.edition.index()].season;
         if row.detail.is_some() {
             now += i64::from(row.minutes); // the detail is gone once a season is closed
@@ -359,7 +358,10 @@ pub(crate) fn review(sim: &mut Simulation) {
         sim.threads,
         w.teams.len(),
         || (),
-        |(), t| Setting::of(w, TeamId::from_index(t), on),
+        |(), t| {
+            let club = w.teams[t].nation().is_none();
+            club.then(|| Setting::of(w, TeamId::from_index(t), on))
+        },
     );
     let batches = w.persons.len().div_ceil(BATCH);
     let changes = in_parallel(
@@ -371,7 +373,7 @@ pub(crate) fn review(sim: &mut Simulation) {
             for i in b * BATCH..((b + 1) * BATCH).min(w.persons.len()) {
                 let person = PersonId::from_index(i);
                 if w.persons[i].is_player() {
-                    let setting = team_of(w, person, on).map(|t| &settings[t.index()]);
+                    let setting = team_of(w, person, on).and_then(|t| settings[t.index()].as_ref());
                     let found = evolve(w, person, on, setting);
                     draw(w, person, on, &found, &mut out);
                 }

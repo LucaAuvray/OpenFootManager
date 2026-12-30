@@ -4,6 +4,7 @@ mod club;
 mod home;
 mod live;
 mod market;
+mod nation;
 mod play;
 mod player;
 mod scouts;
@@ -65,6 +66,10 @@ impl<'a> Eye<'a> {
         Cell::new(club_name(self.w, club))
             .tone(tone)
             .open(Screen::Club(club))
+    }
+
+    fn nation(&self, nation: NationId) -> Cell {
+        Cell::new(self.nation_name(nation)).open(Screen::Nation(nation))
     }
 
     fn nation_of(&self, club: ClubId) -> NationId {
@@ -174,7 +179,7 @@ fn exists(w: &World, screen: &Screen) -> bool {
         Screen::Player(p) => p.index() < w.persons.len(),
         Screen::Match(f) => f.index() < w.fixtures.len(),
         Screen::Edition(e) => e.index() < w.editions.len(),
-        Screen::Clubs(Some(n)) => n.index() < w.nations.len(),
+        Screen::Clubs(Some(n)) | Screen::Nation(n) => n.index() < w.nations.len(),
         Screen::Scouts(Some(b)) => b.competition.index() < w.competitions.len(),
         _ => true,
     }
@@ -202,6 +207,7 @@ pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
         (Screen::Club(club), ..) => club::club(&eye, *club),
         (Screen::Staff(club), ..) => club::staff(&eye, *club),
         (Screen::Clubs(nation), ..) => club::clubs(&eye, *nation),
+        (Screen::Nation(nation), ..) => nation::nation(&eye, *nation),
         (Screen::Plugin { pack, id, .. }, ..) => {
             let say = format!("Le greffon {pack}/{id} n'est pas installé.");
             Page::new("Greffon", "", vec![lines([say])])

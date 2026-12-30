@@ -17,6 +17,7 @@ impl World {
         let id = SeasonId::from_index(self.seasons.len());
         match s.nation {
             Some(nation) => self.index.seasons_by_nation[nation.index()].push(id),
+            None if s.international => self.index.international_seasons.push(id),
             None => self.index.continental_seasons.push(id),
         }
         self.index.editions_by_season.push(Vec::new());
@@ -136,15 +137,24 @@ impl World {
     }
 
     pub fn home_stadium(&self, team: TeamId) -> StadiumId {
-        self.clubs[self.teams[team.index()].club.index()].stadium
+        match self.teams[team.index()].owner {
+            Owner::Club(club) => self.clubs[club.index()].stadium,
+            Owner::Nation(nation) => self.national_stadium(nation),
+        }
     }
 
     pub fn city_of_team(&self, team: TeamId) -> CityId {
-        self.clubs[self.teams[team.index()].club.index()].city
+        match self.teams[team.index()].owner {
+            Owner::Club(club) => self.clubs[club.index()].city,
+            Owner::Nation(nation) => self.stadiums[self.national_stadium(nation).index()].city,
+        }
     }
 
     pub fn nation_of_team(&self, team: TeamId) -> NationId {
-        self.cities[self.city_of_team(team).index()].nation
+        match self.teams[team.index()].owner {
+            Owner::Club(club) => self.cities[self.clubs[club.index()].city.index()].nation,
+            Owner::Nation(nation) => nation,
+        }
     }
 
     /// Opens the season of `nation` starting in `year`: one edition per competition, in the order
@@ -176,6 +186,7 @@ impl World {
             start,
             end,
             closed: false,
+            international: false,
             synthetic: false,
         });
         for competition in self.competitions_of(nation).to_vec() {
@@ -316,6 +327,7 @@ mod tests {
             start,
             end,
             closed: false,
+            international: false,
             synthetic: false,
         })
     }
@@ -459,7 +471,7 @@ mod tests {
         ] {
             let mut w = tiny_world();
             w.teams.push(Team {
-                club: ClubId(0),
+                owner: Owner::Club(ClubId(0)),
                 kind: TeamKind::Under19,
             });
             w.rebuild_indexes();
@@ -472,7 +484,7 @@ mod tests {
     fn detects_team_outside_the_edition() {
         let mut w = tiny_world();
         w.teams.push(Team {
-            club: ClubId(0),
+            owner: Owner::Club(ClubId(0)),
             kind: TeamKind::Under19,
         });
         w.rebuild_indexes();

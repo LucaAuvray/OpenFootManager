@@ -9,7 +9,7 @@ use crate::life::exit_text;
 use crate::market::{club_name, end_text, money, penalty_text};
 use crate::matches::{ban_text, person_name};
 use crate::view::{Screen, Tone};
-use crate::{competition_of, name_of, score_text, short, team_name};
+use crate::{competition_of, international, name_of, score_text, short, team_name};
 
 pub fn group_text(group: Group) -> &'static str {
     match group {
@@ -42,7 +42,7 @@ pub fn news_text(w: &World, n: &News) -> String {
         let f = &w.fixtures[n.fixture?.index()];
         // the goals of the home team come first
         let score = f.score.as_ref()?;
-        let away = w.teams[f.away.index()].club == n.club;
+        let away = w.teams[f.away.index()].club() == n.club;
         Some(score_text(score) + if away { " à l'extérieur" } else { "" })
     });
     fill("{montant}", &|| {
@@ -55,8 +55,15 @@ pub fn news_text(w: &World, n: &News) -> String {
     fill("{date}", &|| n.until.map(short));
     fill("{nombre}", &|| Some(n.number.to_string()));
     fill("{competition}", &|| {
-        let c = competition_of(w, n.edition?);
-        Some(name_of(w, c.name).to_owned())
+        let name = || {
+            name_of(w, competition_of(w, n.edition?).name)
+                .to_owned()
+                .into()
+        };
+        international::title(w, n.edition?).or_else(name)
+    });
+    fill("{nation}", &|| {
+        Some(international::nation_name(w, n.nation?).to_owned())
     });
     fill("{motif}", &|| match n.why {
         Some(Why::Ban(reason)) => Some(ban_text(reason)),
@@ -95,7 +102,7 @@ pub(crate) fn news_screen(n: &News) -> Screen {
         Story::BigWin | Story::Win | Story::Draw | Story::Defeat | Story::HeavyDefeat => {
             n.fixture.map_or(Screen::News(None), Screen::Match)
         }
-        Story::Round | Story::Trophy | Story::Promoted | Story::Relegated => {
+        Story::Round | Story::Trophy | Story::Promoted | Story::Relegated | Story::NationTrophy => {
             n.edition.map_or(Screen::Competitions, Screen::Edition)
         }
         Story::Offer => Screen::Market,
@@ -109,7 +116,7 @@ pub(crate) fn news_screen(n: &News) -> Screen {
         | Story::PromiseKept
         | Story::PromiseBroken => n.person.map_or(Screen::Squad(n.club), Screen::Player),
         Story::Youth => Screen::Academy(n.club),
-        Story::Expiry => Screen::Squad(n.club),
+        Story::Expiry | Story::CalledUp => Screen::Squad(n.club),
         Story::Press => Screen::Press,
         Story::Ultimatum => Screen::Board,
         Story::Sanction => Screen::Finances(n.club),

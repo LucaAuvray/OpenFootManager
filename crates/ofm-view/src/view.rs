@@ -43,6 +43,8 @@ pub enum Screen {
         /// What the script asked to be given back.
         arg: String,
     },
+    /// The team of a nation.
+    Nation(NationId),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

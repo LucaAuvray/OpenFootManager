@@ -37,7 +37,7 @@ pub(crate) fn standings(w: &World, league: EditionId) -> Vec<(ClubId, Standing)>
                 played: row.played.into(),
                 total: (clubs - 1) * legs,
             };
-            (w.teams[row.team as usize].club, standing)
+            (w.teams[row.team as usize].club(), standing)
         })
         .collect()
 }

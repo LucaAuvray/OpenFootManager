@@ -7,9 +7,10 @@ use ofm_core::Date;
 use ofm_rules::Story;
 use ofm_world::{
     BanReason, Cause, ClubId, CompetitionKind, ContractId, ContractKind, EditionId, Exit,
-    FixtureId, Penalty, PersonId, Reason, SeasonId, TalkEnd, TeamKind, World,
+    FixtureId, NationId, Penalty, PersonId, Reason, SeasonId, TalkEnd, TeamKind, World,
 };
 
+use crate::international::nations_winner;
 use crate::life::ONE_SIDED;
 use crate::scouting;
 
@@ -32,6 +33,7 @@ pub struct News {
     /// The opponent, the buyer, the bidder.
     pub other: Option<ClubId>,
     pub person: Option<PersonId>,
+    pub nation: Option<NationId>,
     pub edition: Option<EditionId>,
     pub fixture: Option<FixtureId>,
     /// Money, matches, players or points, as the story goes.
@@ -48,6 +50,7 @@ impl News {
             club,
             other: None,
             person: None,
+            nation: None,
             edition: None,
             fixture: None,
             number: 0,
@@ -64,6 +67,7 @@ pub fn news(w: &World, club: ClubId) -> Vec<News> {
     let mut out = Vec::new();
     matches(w, club, first, &mut out);
     trophies(w, club, &mut out);
+    nations(w, club, first, &mut out);
     moves(w, club, first, &mut out);
     answers(w, club, first, &mut out);
     squad(w, club, &mut out);
@@ -108,7 +112,7 @@ fn matches(w: &World, club: ClubId, first: Date, out: &mut Vec<News>) {
         };
         let other = if f.home == team { f.away } else { f.home };
         out.push(News {
-            other: Some(w.teams[other.index()].club),
+            other: Some(w.teams[other.index()].club()),
             edition: Some(f.edition),
             fixture: Some(id),
             ..News::new(f.date, story, club)
@@ -149,7 +153,7 @@ fn trophies(w: &World, club: ClubId, out: &mut Vec<News>) {
                 let won = matches!(o.reason, Reason::Won { .. });
                 let edition = Some(e);
                 if o.position == 1 && !playoff {
-                    let winner = w.teams[o.team.index()].club;
+                    let winner = w.teams[o.team.index()].club();
                     out.push(News {
                         edition,
                         ..News::new(on, Story::Trophy, winner)
@@ -176,6 +180,33 @@ fn trophies(w: &World, club: ClubId, out: &mut Vec<News>) {
             }
         }
     }
+}
+
+/// Which nation won what, and who of his players is with his own.
+fn nations(w: &World, club: ClubId, first: Date, out: &mut Vec<News>) {
+    // an edition ends within a year of its opening: at most two others and two years of friendlies are opened since
+    let last = w.international_seasons().iter().rev().take(4);
+    for &e in last.flat_map(|s| w.editions_of_season(*s)) {
+        let season = &w.seasons[w.editions[e.index()].season.index()];
+        if let Some(nation) = nations_winner(w, e).filter(|_| season.end >= first) {
+            out.push(News {
+                nation: Some(nation),
+                edition: Some(e),
+                ..News::new(season.end, Story::NationTrophy, club)
+            });
+        }
+    }
+    let squad = w.squad_at(w.senior_team(club), w.meta.today);
+    let mut gone: BTreeMap<Date, (i64, Date)> = BTreeMap::new();
+    for c in squad.filter_map(|p| w.call_up_of(p)) {
+        let (count, until) = gone.entry(c.from).or_insert((0, c.until));
+        (*count, *until) = (*count + 1, c.until.max(*until));
+    }
+    out.extend(gone.into_iter().map(|(on, (number, until))| News {
+        number,
+        until: Some(until),
+        ..News::new(on, Story::CalledUp, club)
+    }));
 }
 
 /// Who came, who left, and the dearest moves between the other clubs of his nation.

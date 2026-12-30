@@ -421,7 +421,7 @@ pub fn top_lines(w: &World, nation: Option<NationId>) -> Vec<String> {
         money(total)
     )];
     for c in bought.into_iter().take(TOP) {
-        let club = w.teams[c.team.index()].club;
+        let club = w.teams[c.team.index()].club();
         let from = origin(w, c).map_or("", |o| club_name(w, o));
         lines.push(format!(
             "  {:>8}  {} ({}, {} ans) : de {from} à {}",
@@ -469,7 +469,7 @@ mod tests {
             .max_by_key(|c| (c.fee, Reverse(c.person)))
             .expect("a transfer in eight months");
         let (name, fee) = (person_name(&w, bought.person), money(bought.fee.into()));
-        let club = w.teams[bought.team.index()].club;
+        let club = w.teams[bought.team.index()].club();
         let seller = origin(&w, bought).unwrap();
         let shown = |lines: Vec<String>| {
             let found = lines.iter().any(|l| l.contains(&name) && l.contains(&fee));

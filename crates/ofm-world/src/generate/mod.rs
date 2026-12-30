@@ -1,6 +1,7 @@
 //! Fictional world generator. Integers only, one random stream per nation and per club.
 
 mod continental;
+mod international;
 mod naming;
 mod people;
 mod seasons;
@@ -304,6 +305,7 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
     people::settle_wages(&mut w);
     let elites: Vec<&[TeamId]> = divisions.iter().map(|tiers| tiers[0].as_slice()).collect();
     continental::invent(&mut w, seed, params.start, &elites);
+    international::add(&mut w);
     w
 }
 
@@ -481,11 +483,11 @@ fn add_club(w: &mut World, rng: &mut Rng, new: &NewClub, taken: &mut HashSet<Str
         colors,
     });
     w.teams.push(Team {
-        club,
+        owner: Owner::Club(club),
         kind: TeamKind::Senior,
     });
     w.teams.push(Team {
-        club,
+        owner: Owner::Club(club),
         kind: TeamKind::Under19,
     });
     club
@@ -552,10 +554,12 @@ mod tests {
         let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
         assert_eq!(
             (w.nations.len(), w.clubs.len(), w.teams.len()),
-            (8, 500, 1_000)
+            (8, 500, 1_008)
         );
         for (i, t) in w.teams.iter().enumerate() {
-            assert_eq!(t.club.index(), i / 2);
+            if t.nation().is_none() {
+                assert_eq!(t.club().index(), i / 2);
+            }
         }
         for (n, nation) in w.nations.iter().enumerate() {
             let profile = usize::from(nation.profile);
@@ -656,7 +660,7 @@ mod tests {
             for n in 0..w.nations.len() {
                 let previous = w.seasons_of(NationId::from_index(n))[0];
                 let league = w.editions_of_season(previous)[0];
-                let reputation = |t: TeamId| w.clubs[w.teams[t.index()].club.index()].reputation;
+                let reputation = |t: TeamId| w.clubs[w.teams[t.index()].club().index()].reputation;
                 let champion = w.outcomes[w.outcomes_of(league)[0].index()].team;
                 let above = (w.teams_in_edition(league))
                     .filter(|&t| reputation(t) > reputation(champion))
@@ -689,7 +693,7 @@ mod tests {
                 .filter(|&level| level > 0)
                 .collect();
             let reputation: u32 = (teams.iter())
-                .map(|t| u32::from(w.clubs[w.teams[t.index()].club.index()].reputation))
+                .map(|t| u32::from(w.clubs[w.teams[t.index()].club().index()].reputation))
                 .sum();
             (
                 levels.iter().sum::<u32>() * 100 / levels.len() as u32,
@@ -774,7 +778,7 @@ mod tests {
                     let teams: Vec<TeamId> = w.teams_in_edition(e).collect();
                     teams
                         .iter()
-                        .map(|t| u32::from(w.clubs[w.teams[t.index()].club.index()].reputation))
+                        .map(|t| u32::from(w.clubs[w.teams[t.index()].club().index()].reputation))
                         .sum::<u32>()
                         / teams.len() as u32
                 })

@@ -447,3 +447,48 @@ fn the_worst_script_is_stopped_in_time() {
         assert!(time.as_millis() < 1_500, "{body} : {time:?}");
     }
 }
+
+/// The matches between nations are matches like the others, of teams that belong to no club.
+#[test]
+fn a_script_reads_the_competitions_between_nations() {
+    let data: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let params = GenParams {
+        nations: 8,
+        clubs: 96,
+        persons: 96 * ofm_world::generate::PERSONS_PER_CLUB,
+        ..GenParams::preset(WorldSize::Demo)
+    };
+    let mut sim = new_game(&params, RuleSet::load_dir(&data).unwrap(), 11).unwrap();
+    let me = sim.take_charge(ClubId(3), ("Ada", "Lune"), None).unwrap();
+    sim.advance_until(ofm_core::Date::from_ymd(2026, 9, 28).unwrap());
+    let v = shown(
+        &mut sim,
+        me,
+        r##"
+        let between = competitions().filter(|c| c.kind == "international");
+        let c = between[0];
+        let played = matches(c.id).filter(|m| m.played);
+        let m = played[0];
+        let s = stats(c.id)[0];
+        let p = player(s.player);
+        [#{ lines: [
+            c.name,
+            "" + (m.home == ()) + " " + (m.home_name != ""),
+            "" + (s.club == ()) + " " + s.club_name,
+            "" + (p.caps >= s.matches),
+            "" + table(c.id).len(),
+        ] }]
+        "##,
+    );
+    assert_eq!(failure(&v), None);
+    let Block::Lines(lines) = &v.blocks[0] else {
+        panic!("{:?}", v.blocks);
+    };
+    let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+    assert_eq!((texts[0], texts[1]), ("Série des Nations", "true true"));
+    assert!(
+        texts[2].starts_with("true ") && texts[2].len() > 5,
+        "{texts:?}"
+    );
+    assert_eq!((texts[3], texts[4]), ("true", "0"));
+}

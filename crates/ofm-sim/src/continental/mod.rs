@@ -119,14 +119,18 @@ fn has_draw(w: &World, edition: EditionId, stage: Stage) -> bool {
 }
 
 /// The matches of a round, in creation order; none before its draw.
-fn matches_of(w: &World, edition: EditionId, stage: Stage) -> impl Iterator<Item = &Fixture> {
+pub(crate) fn matches_of(
+    w: &World,
+    edition: EditionId,
+    stage: Stage,
+) -> impl Iterator<Item = &Fixture> {
     (w.fixtures_of(edition).iter())
         .map(|f| &w.fixtures[f.index()])
         .filter(move |f| f.round == stage.round())
 }
 
 /// The legs of each tie of a round, in creation order: every first leg, then every return.
-fn legs_of(w: &World, edition: EditionId, stage: Stage) -> Vec<Vec<FixtureId>> {
+pub(crate) fn legs_of(w: &World, edition: EditionId, stage: Stage) -> Vec<Vec<FixtureId>> {
     let ids: Vec<FixtureId> = (w.fixtures_of(edition).iter().copied())
         .filter(|f| w.fixtures[f.index()].round == stage.round())
         .collect();
@@ -137,7 +141,7 @@ fn legs_of(w: &World, edition: EditionId, stage: Stage) -> Vec<Vec<FixtureId>> {
 }
 
 /// The loser of each tie of a round that has been played, with its last match.
-fn losers(w: &World, edition: EditionId, stage: Stage) -> Vec<(TeamId, FixtureId)> {
+pub(crate) fn losers(w: &World, edition: EditionId, stage: Stage) -> Vec<(TeamId, FixtureId)> {
     (legs_of(w, edition, stage).into_iter())
         .map(|legs| {
             let last = *legs.last().expect("a tie has legs");
@@ -147,7 +151,7 @@ fn losers(w: &World, edition: EditionId, stage: Stage) -> Vec<(TeamId, FixtureId
         .collect()
 }
 
-fn shuffle<T>(items: &mut [T], rng: &mut Rng) {
+pub(crate) fn shuffle<T>(items: &mut [T], rng: &mut Rng) {
     for i in (1..items.len()).rev() {
         items.swap(i, rng.below(i as u32 + 1) as usize);
     }

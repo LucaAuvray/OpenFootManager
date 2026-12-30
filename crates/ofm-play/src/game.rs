@@ -556,7 +556,7 @@ mod tests {
         let first = next_fixture(w, w.senior_team(ClubId(3))).unwrap();
         let fx = &w.fixtures[first.index()];
         // they meet on the first day
-        let clubs = [fx.home, fx.away].map(|t| w.teams[t.index()].club);
+        let clubs = [fx.home, fx.away].map(|t| w.teams[t.index()].club());
         for (name, club) in ["Ada Lune", "Bob Vent"].into_iter().zip(clubs) {
             sit(&mut game, name, club);
         }

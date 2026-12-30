@@ -16,7 +16,7 @@ use crate::Ask;
 
 /// Raised with every change of `Ask`, `Answer`, `Hello`, `Welcome` or of what they are made of: two different games do not
 /// understand each other.
-pub const PROTOCOL: u16 = 2;
+pub const PROTOCOL: u16 = 3;
 
 const NOISE: &str = "Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s";
 /// Bytes of a frame, its seal included.

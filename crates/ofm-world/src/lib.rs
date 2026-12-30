@@ -5,6 +5,7 @@ mod continental;
 mod economy;
 pub mod generate;
 mod ids;
+mod international;
 mod life;
 mod matches;
 mod model;
@@ -19,6 +20,7 @@ pub use economy::{
 };
 pub use generate::{GenParams, WorldSize, generate};
 pub use ids::*;
+pub use international::CallUp;
 pub use life::{
     Appointment, Bid, BoardMarks, Brief, Cause, Conference, Departure, Episode, Exit, Focus, Hurt,
     Listing, Manager, Mission, NEUTRAL, Notice, Plan, Pledge, Promise, QUESTIONS, Question, Regime,

@@ -95,7 +95,7 @@ impl<'a> Judge<'a> {
         let place = match contract.map(|c| w.contracts[c.index()].team) {
             None => rules.free,
             Some(team) => {
-                let senior = w.senior_team(w.teams[team.index()].club);
+                let senior = w.senior_team(w.teams[team.index()].club());
                 let near = self.nation == Some(w.nation_of_team(senior));
                 let place = if near && self.league == w.league_at(senior, today) {
                     rules.division
@@ -105,8 +105,8 @@ impl<'a> Judge<'a> {
                     rules.abroad
                 };
                 match w.teams[team.index()].kind {
-                    TeamKind::Senior => place,
                     TeamKind::Under19 => share(place.into(), rules.academy) as u16,
+                    _ => place,
                 }
             }
         };
@@ -763,7 +763,7 @@ mod tests {
                 let c = w.owner_contract(*p, w.meta.today);
                 c.is_some_and(|c| {
                     let team = &w.teams[w.contracts[c.index()].team.index()];
-                    team.kind == TeamKind::Under19 && team.club != CLUB
+                    team.kind == TeamKind::Under19 && team.club() != CLUB
                 })
             })
             .unwrap();

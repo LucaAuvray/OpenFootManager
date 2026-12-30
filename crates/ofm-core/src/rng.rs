@@ -27,6 +27,7 @@ pub enum Stream {
     People = 14,
     Scouting = 15,
     Taste = 16,
+    Nations = 17,
 }
 
 /// Deterministic SplitMix64 generator: same seed, same sequence, on every platform.

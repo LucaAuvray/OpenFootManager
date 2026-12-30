@@ -1,4 +1,5 @@
-//! Pictures of the screens, drawn without a window: `captures <folder> [days]`.
+//! Pictures of the screens, drawn without a window: `captures <folder> [days] [game]`. With a game of eight nations
+//! or more, those about the nations of that game only.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -52,6 +53,9 @@ fn main() {
             .expect("the picture is written");
     };
     h.step();
+    if let Some(game) = args.next() {
+        return nations(&mut h, game.into(), &shoot);
+    }
     shoot(&mut h, "accueil");
     click(&mut h, "Ouvrir l'atelier");
     shoot(&mut h, "atelier");
@@ -195,6 +199,36 @@ fn main() {
     settle(&mut h);
     shoot(&mut h, "direct");
     shared(&mut h, &shoot);
+}
+
+/// What is only seen in a world whose nations play.
+fn nations(h: &mut Harness<App>, game: PathBuf, shoot: &dyn Fn(&mut Harness<App>, &str)) {
+    h.state_mut().order(Order::Load(game));
+    settle(h);
+    let mut show = |screen: Screen, name: &str| {
+        h.state_mut().open(screen);
+        settle(h);
+        shoot(h, name);
+        h.state().view().expect("a screen").clone()
+    };
+    let v = show(Screen::Competitions, "nations-competitions");
+    let of_nations = |s: &&Screen| matches!(s, Screen::Nation(_));
+    let nation = v.links().iter().find(of_nations).cloned();
+    let v = show(nation.expect("a nation"), "nations-selection");
+    let first = |pick: fn(&&Screen) -> bool| v.links().iter().find(pick).cloned();
+    let player = first(|s| matches!(s, Screen::Player(_)));
+    let game = first(|s| matches!(s, Screen::Match(_)));
+    let mut editions = v.links();
+    editions.retain(|s| matches!(s, Screen::Edition(_)));
+    let mut seen = Vec::new();
+    show(player.expect("a player"), "nations-joueur");
+    show(game.expect("a match"), "nations-match");
+    for s in editions {
+        if !seen.contains(&s) {
+            show(s.clone(), &format!("nations-edition-{}", seen.len() + 1));
+            seen.push(s);
+        }
+    }
 }
 
 /// The same game with someone else in it.

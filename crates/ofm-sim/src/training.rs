@@ -62,7 +62,7 @@ pub fn week_plan(w: &World, team: TeamId, day: Date) -> (WeekKind, WeekPlan) {
     let usual = *w.rules.development.training.week(kind);
     let own = || {
         let place = WeekKind::PLANNED.iter().position(|k| *k == kind)?;
-        let manager = w.manager_of(w.teams[team.index()].club)?;
+        let manager = w.manager_of(w.teams[team.index()].club())?;
         let regimes = &w.managers[manager].regimes;
         let regime = regimes.iter().rfind(|r| r.from <= day)?;
         Some(regime.weeks?[place])
@@ -147,7 +147,7 @@ mod tests {
         let mondays = d(2026, 9, 7);
         let days: Vec<Date> = (0..12).map(|i| mondays.add_days(5 + 7 * i)).collect();
         let (mut w, team) = playing(&days);
-        let club = w.teams[team.index()].club;
+        let club = w.teams[team.index()].club();
         w.meta.today = mondays.add_days(30); // a Wednesday
         let (coach, _) = w.head_coach(club, w.meta.today).unwrap();
         w.managers.push(ofm_world::Manager::new(coach));

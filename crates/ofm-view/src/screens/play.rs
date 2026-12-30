@@ -1,30 +1,43 @@
 //! Matches and competitions.
 
 use ofm_match::Report;
-use ofm_sim::{league_ranking, replay};
+use ofm_rules::Ranking;
+use ofm_sim::{league_ranking, replay, world_ranking};
 use ofm_world::{
-    ClubId, CompetitionKind, EditionId, FixtureId, MatchSheet, PlayerSeason, TeamId, TeamKind,
+    ClubId, CompetitionKind, EditionId, FixtureId, MatchSheet, Owner, PlayerSeason, TeamId,
+    TeamKind, World,
 };
 
 use super::team::club_tabs;
-use super::{Eye, Page, day_cell, grade, heading, lines};
+use super::{Eye, Page, day_cell, grade, heading, lines, nation};
 use crate::film::film;
 use crate::matches::{
     best_of, deeds, figures, hundredths, mean_rating, position_text, slot_position, story, whys,
 };
 use crate::view::{Act, Block, Cell, Column, Screen, Table, Tone};
 use crate::{
-    competition_of, continental, edition_title, name_of, ranking_notes, score_text,
+    competition_of, continental, edition_title, international, name_of, ranking_notes, score_text,
     season_fixtures, team_name,
 };
 
 fn team_cell(eye: &Eye, team: TeamId) -> Cell {
-    let t = &eye.w.teams[team.index()];
-    let cell = eye.club(t.club);
+    let cell = match eye.w.teams[team.index()].owner {
+        Owner::Club(c) => eye.club(c),
+        Owner::Nation(n) => eye.nation(n),
+    };
     Cell {
         text: team_name(eye.w, team),
         ..cell
     }
+}
+
+/// The page of a team.
+fn team_act(w: &World, team: TeamId) -> Act {
+    let screen = match w.teams[team.index()].owner {
+        Owner::Club(c) => Screen::Club(c),
+        Owner::Nation(n) => Screen::Nation(n),
+    };
+    Act::open(team_name(w, team), screen)
 }
 
 /// A match as a row: date, competition, teams and score.
@@ -129,14 +142,8 @@ pub(super) fn one_match(eye: &Eye, id: FixtureId) -> Page {
         day_cell(f.date).text
     );
     let links = vec![
-        Act::open(
-            team_name(w, f.home),
-            Screen::Club(w.teams[f.home.index()].club),
-        ),
-        Act::open(
-            team_name(w, f.away),
-            Screen::Club(w.teams[f.away.index()].club),
-        ),
+        team_act(w, f.home),
+        team_act(w, f.away),
         Act::open("Compétition", Screen::Edition(f.edition)),
     ];
     let (Some(sheet), Some(again)) = (w.sheet_of(id), replay(w, id)) else {
@@ -252,6 +259,15 @@ pub(super) fn competitions(eye: &Eye) -> Page {
     if let Some(&season) = w.continental_seasons().last() {
         blocks.extend([heading("Continent"), row(w.editions_of_season(season))]);
     }
+    let between = international::latest(w);
+    if !between.is_empty() {
+        let acts =
+            (between.into_iter()).map(|e| Act::open(edition_title(w, e), Screen::Edition(e)));
+        let mut acts: Vec<Act> = acts.collect();
+        let first = home.or_else(|| Some(world_ranking(w, eye.today).first()?.0));
+        acts.extend(first.map(|n| Act::open("Classement des nations", Screen::Nation(n))));
+        blocks.extend([heading("Sélections"), Block::Acts(acts)]);
+    }
     for nation in nations {
         let Some(season) = crate::current_season(w, nation) else {
             continue;
@@ -269,56 +285,67 @@ pub(super) fn competitions(eye: &Eye) -> Page {
     Page::new("Compétitions", "Saison en cours", blocks)
 }
 
+/// A table of teams, the own club of the reader marked.
+pub(super) fn standings(
+    eye: &Eye,
+    ranking: &Ranking,
+    name: &'static str,
+    team: &'static str,
+) -> Block {
+    let mut marked = Vec::new();
+    let rows = ranking.rows.iter().enumerate().map(|(i, r)| {
+        let team = TeamId(r.team);
+        if matches!(eye.w.teams[team.index()].owner, Owner::Club(c) if eye.owns(c)) {
+            marked.push(i);
+        }
+        let diff = i32::from(r.goals_for) - i32::from(r.goals_against);
+        vec![
+            Cell::count(i as i64 + 1),
+            team_cell(eye, team),
+            Cell::count(r.played),
+            Cell::count(r.won),
+            Cell::count(r.drawn),
+            Cell::count(r.lost),
+            Cell::count(r.goals_for),
+            Cell::count(r.goals_against),
+            Cell::num(diff, crate::signed(diff)),
+            Cell::count(r.points).tone(Tone::Accent),
+        ]
+    });
+    Block::Table(Table {
+        name: name.into(),
+        rows: rows.collect(),
+        columns: vec![
+            Column::number("#"),
+            Column::text(team),
+            Column::number("J").hint("Matchs joués"),
+            Column::number("G").hint("Gagnés"),
+            Column::number("N").hint("Nuls"),
+            Column::number("P").hint("Perdus"),
+            Column::number("BP").hint("Buts marqués"),
+            Column::number("BC").hint("Buts encaissés"),
+            Column::number("Diff"),
+            Column::number("Pts"),
+        ],
+        marked,
+    })
+}
+
 pub(super) fn edition(eye: &Eye, id: EditionId) -> Page {
     let w = eye.w;
     let c = competition_of(w, id);
+    let of_nations = w.seasons[w.editions[id.index()].season.index()].international;
     let mut left = Vec::new();
     match c.kind {
         CompetitionKind::League => {
             let ranking = league_ranking(w, id);
-            let mut marked = Vec::new();
-            let rows = ranking.rows.iter().enumerate().map(|(i, r)| {
-                let team = TeamId(r.team);
-                if eye.owns(w.teams[team.index()].club) {
-                    marked.push(i);
-                }
-                let diff = i32::from(r.goals_for) - i32::from(r.goals_against);
-                vec![
-                    Cell::count(i as i64 + 1),
-                    team_cell(eye, team),
-                    Cell::count(r.played),
-                    Cell::count(r.won),
-                    Cell::count(r.drawn),
-                    Cell::count(r.lost),
-                    Cell::count(r.goals_for),
-                    Cell::count(r.goals_against),
-                    Cell::num(diff, crate::signed(diff)),
-                    Cell::count(r.points).tone(Tone::Accent),
-                ]
-            });
-            let table = Table {
-                name: "table".into(),
-                rows: rows.collect(),
-                columns: vec![
-                    Column::number("#"),
-                    Column::text("Club"),
-                    Column::number("J").hint("Matchs joués"),
-                    Column::number("G").hint("Gagnés"),
-                    Column::number("N").hint("Nuls"),
-                    Column::number("P").hint("Perdus"),
-                    Column::number("BP").hint("Buts marqués"),
-                    Column::number("BC").hint("Buts encaissés"),
-                    Column::number("Diff"),
-                    Column::number("Pts"),
-                ],
-                marked,
-            };
-            left.push(Block::Table(table));
+            left.push(standings(eye, &ranking, "table", "Club"));
             left.push(lines(ranking_notes(w, id, &ranking)));
         }
         CompetitionKind::Continental => {
             left.push(Block::Listing(continental::edition_lines(w, id)));
         }
+        CompetitionKind::International => left = nation::edition(eye, id),
         _ => {}
     }
     let mut all = w.fixtures_of(id).to_vec();
@@ -326,10 +353,19 @@ pub(super) fn edition(eye: &Eye, id: EditionId) -> Page {
     // what was just played and what comes next, whatever the length of the season
     let next = all.partition_point(|f| w.fixtures[f.index()].score.is_some());
     let around = &all[next.saturating_sub(20)..all.len().min(next + 20)];
+    // the page already says which competition: its round is enough
+    let row = |f: FixtureId| {
+        let mut row = fixture_row(eye, f, None);
+        let round = row[1].text.strip_prefix(name_of(w, c.name));
+        if let Some(round) = round.and_then(|r| r.strip_prefix(", ")) {
+            row[1].text = round.to_owned();
+        }
+        row
+    };
     let table = Table {
         name: "around".into(),
         columns: fixture_columns(),
-        rows: around.iter().map(|f| fixture_row(eye, *f, None)).collect(),
+        rows: around.iter().map(|f| row(*f)).collect(),
         marked: Vec::new(),
     };
     let matches = vec![heading("Matchs"), Block::Table(table)];
@@ -355,7 +391,7 @@ pub(super) fn edition(eye: &Eye, id: EditionId) -> Page {
             columns: vec![
                 Column::number(""),
                 Column::text("Joueur"),
-                Column::text("Club"),
+                Column::text(if of_nations { "Sélection" } else { "Club" }),
                 Column::number("Matchs"),
             ],
             rows: rows.collect(),
@@ -399,11 +435,25 @@ pub(super) fn edition(eye: &Eye, id: EditionId) -> Page {
         blocks.push(Block::Columns(best));
     }
     let season = w.editions[id.index()].season;
+    let teams = |kind| {
+        w.teams_in_edition(id)
+            .filter(|t| w.teams[t.index()].kind == kind)
+            .count()
+    };
+    if of_nations {
+        let mut same: Vec<_> =
+            international::played(w, w.editions[id.index()].competition).collect();
+        same.reverse();
+        let tabs =
+            (same.into_iter().take(6)).map(|e| Act::open(edition_title(w, e), Screen::Edition(e)));
+        let note = match teams(TeamKind::National) {
+            0 => "Entre deux compétitions".to_owned(),
+            n => format!("{n} sélections"),
+        };
+        return Page::new(edition_title(w, id), note, blocks).tabs(tabs.collect());
+    }
     let tabs = (w.editions_of_season(season).iter())
         .map(|&e| Act::open(name_of(w, competition_of(w, e).name), Screen::Edition(e)));
-    let clubs = w
-        .teams_in_edition(id)
-        .filter(|t| w.teams[t.index()].kind == TeamKind::Senior);
-    let note = format!("{} clubs", clubs.count());
+    let note = format!("{} clubs", teams(TeamKind::Senior));
     Page::new(edition_title(w, id), note, blocks).tabs(tabs.collect())
 }

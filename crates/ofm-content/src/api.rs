@@ -11,7 +11,7 @@ use ofm_view::matches::{absence, person_name, position_text};
 use ofm_view::news::news_text;
 use ofm_view::{competition_of, edition_under_way, name_of, season_fixtures, short, team_name};
 use ofm_world::{
-    Attr, ClubId, CompetitionId, CompetitionKind, EditionId, FixtureId, NationId, PersonId,
+    Attr, ClubId, CompetitionId, CompetitionKind, EditionId, FixtureId, NationId, Owner, PersonId,
     PlayerSeason, TeamId, TeamKind, World,
 };
 use rhai::{Array, Dynamic, Engine, EvalAltResult, ImmutableString, Map};
@@ -54,6 +54,14 @@ fn maybe<T: Into<Dynamic>>(value: Option<T>) -> Dynamic {
 
 fn id(index: usize) -> Dynamic {
     (index as i64).into()
+}
+
+/// The club of a team; nothing for a nation.
+fn club_id(w: &World, team: TeamId) -> Dynamic {
+    maybe(match w.teams[team.index()].owner {
+        Owner::Club(c) => Some(c.index() as i64),
+        Owner::Nation(_) => None,
+    })
 }
 
 fn iso(day: Date) -> Dynamic {
@@ -184,7 +192,7 @@ pub(crate) fn register(engine: &mut Engine, desk: &Shared) {
             let mut map = map! {
                 player: id(l.person.index()),
                 name: person_name(&w, l.person),
-                club: id(w.teams[l.team.index()].club.index()),
+                club: club_id(&w, l.team),
                 club_name: team_name(&w, l.team),
             };
             map.extend(sums([l].into_iter()));
@@ -318,6 +326,7 @@ fn player_map(w: &World, judge: &Judge, person: PersonId) -> Map {
     let owner = w.owner_contract(person, today);
     let nation = &w.nations[p.nation.index()];
     let of = |c: ClubId| c.index() as i64;
+    let (caps, caps_goals) = w.caps_of(person);
     let mut map = map! {
         id: id(person.index()),
         name: person_name(w, person),
@@ -339,15 +348,14 @@ fn player_map(w: &World, judge: &Judge, person: PersonId) -> Map {
         wage: maybe(owner.map(|c| seen.amount(w.contracts[c.index()].weekly_wage.into()))),
         contract_end: maybe(owner.map(|c| iso(w.contracts[c.index()].end))),
         absence: absence(w, person),
+        caps: i64::from(caps),
+        caps_goals: i64::from(caps_goals),
     };
     let now = |l: &&PlayerSeason| {
         let s = &w.seasons[w.editions[l.edition.index()].season.index()];
         (s.start..=s.end).contains(&today)
     };
-    let lines = w.player_seasons_of(person).iter();
-    map.extend(sums(
-        lines.map(|l| &w.player_seasons[l.index()]).filter(now),
-    ));
+    map.extend(sums(w.club_seasons_of(person).filter(now)));
     map
 }
 
@@ -361,6 +369,8 @@ fn competition_map(w: &World, e: EditionId) -> Map {
         CompetitionKind::Decider => "decider",
         CompetitionKind::Continental => "continental",
         CompetitionKind::ContinentalSupercup => "continental_supercup",
+        CompetitionKind::International => "international",
+        CompetitionKind::Friendly => "friendly",
     };
     map! {
         id: id(e.index()),
@@ -383,7 +393,7 @@ fn table(w: &World, e: EditionId) -> Array {
         let team = TeamId(r.team);
         map! {
             rank: i as i64 + 1,
-            club: id(w.teams[team.index()].club.index()),
+            club: club_id(w, team),
             name: team_name(w, team),
             played: i64::from(r.played),
             won: i64::from(r.won),
@@ -398,7 +408,7 @@ fn table(w: &World, e: EditionId) -> Array {
 
 fn match_map(w: &World, f: FixtureId) -> Map {
     let fx = &w.fixtures[f.index()];
-    let of = |t: TeamId| id(w.teams[t.index()].club.index());
+    let of = |t: TeamId| club_id(w, t);
     let score = fx.score.as_ref();
     let goals = score.map(|s| s.total());
     let shootout = score.and_then(|s| s.penalties);

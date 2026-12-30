@@ -1,0 +1,50 @@
+# Championnat du continent, tous les quatre ans : groupes éliminatoires en aller-retour à l'automne, vainqueurs
+# qualifiés, barrages en mars, phase finale en juin et juillet dans un pays tiré au sort, qualifié d'office.
+name = "Championnat des Nations"
+order = 2
+first = 2027
+every = 4
+open = { month = 7, day = 1 }
+format = "qualified"
+# Importance d'un match au classement des nations : éliminatoires et barrages, puis phase finale.
+weight = [22, 34]
+tie_breakers = ["head_to_head_points", "head_to_head_goal_difference", "head_to_head_goals_for", "goal_difference", "goals_for", "wins", "discipline", "coefficient"]
+
+[[stages]]
+stage = "q1"
+legs = [
+  { start = { month = 9, day = 18, weekday = "thu" }, days = 3 },
+  { start = { month = 9, day = 21, weekday = "sun" }, days = 3 },
+  { start = { month = 9, day = 24, weekday = "wed" }, days = 3 },
+  { start = { month = 9, day = 27, weekday = "sat" }, days = 3 },
+  { start = { month = 11, day = 6, weekday = "thu" }, days = 3 },
+  { start = { month = 11, day = 9, weekday = "sun" }, days = 3 },
+]
+
+[[stages]]
+stage = "playoff"
+legs = [
+  { start = { year = 1, month = 3, day = 19, weekday = "thu" }, days = 2 },
+  { start = { year = 1, month = 3, day = 22, weekday = "sun" }, days = 2 },
+]
+
+# La phase finale commence quatre jours après la fenêtre de juin : un groupe par jour.
+[[stages]]
+stage = "league"
+legs = [
+  { start = { year = 1, month = 6, day = 12, weekday = "fri" }, days = 4 },
+  { start = { year = 1, month = 6, day = 16, weekday = "tue" }, days = 4 },
+  { start = { year = 1, month = 6, day = 20, weekday = "sat" }, days = 4 },
+]
+
+[[stages]]
+stage = "quarter"
+legs = [{ start = { year = 1, month = 6, day = 26, weekday = "fri" }, days = 2 }]
+
+[[stages]]
+stage = "semi"
+legs = [{ start = { year = 1, month = 6, day = 30, weekday = "tue" }, days = 2 }]
+
+[[stages]]
+stage = "final"
+legs = [{ start = { year = 1, month = 7, day = 5, weekday = "sun" }, days = 1 }]

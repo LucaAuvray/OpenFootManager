@@ -169,10 +169,9 @@ pub(crate) fn clubs_since(w: &World, person: PersonId, start: Date) -> (Vec<Club
         .collect();
     held.sort_unstable();
     held.dedup();
-    let mut played: Vec<ClubId> = (w.player_seasons_of(person).iter())
-        .map(|r| &w.player_seasons[r.index()])
+    let mut played: Vec<ClubId> = (w.club_seasons_of(person))
         .filter(|r| r.detail.is_some())
-        .map(|r| w.teams[r.team.index()].club)
+        .map(|r| w.teams[r.team.index()].club())
         .collect();
     played.sort_unstable();
     played.dedup();

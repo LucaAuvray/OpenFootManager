@@ -42,7 +42,7 @@ fn wages(w: &World, first: Date, last: Date) -> Vec<i64> {
         }
         let days = i64::from(to.days() - from.days() + 1);
         let cost = i64::from(c.weekly_wage) * days / 7;
-        bills[w.teams[c.team.index()].club.index()] += cost;
+        bills[w.teams[c.team.index()].club().index()] += cost;
         if c.kind == ContractKind::Loan {
             let owner = w
                 .owner_contract(c.person, from)
@@ -92,11 +92,11 @@ pub(crate) fn payday(w: &mut World) {
 /// Spectators a match draws: more for a club better known than those of the home league.
 fn attendance(w: &World, fixture: FixtureId, league: EditionId) -> (i64, i64) {
     let f = &w.fixtures[fixture.index()];
-    let home = w.teams[f.home.index()].club;
+    let home = w.teams[f.home.index()].club();
     let fame = |c: ClubId| i64::from(w.clubs[c.index()].reputation);
     let clubs = w.entries_of(league).len() as i64;
     let mean = w.clubs_in(league).map(fame).sum::<i64>() / clubs;
-    let appeal = 1_000 + (fame(w.teams[f.away.index()].club) - mean) / 5;
+    let appeal = 1_000 + (fame(w.teams[f.away.index()].club()) - mean) / 5;
     let forecast = w.forecast_of(league, home);
     let stadium = &w.stadiums[f.venue.index()];
     let crowd = share(forecast.crowd, appeal.clamp(600, 1_400));
@@ -118,7 +118,7 @@ pub(crate) fn gate(w: &mut World, fixture: FixtureId) {
     let league = w.league_at(home, on).expect("a club plays in a league");
     let (crowd, price) = attendance(w, fixture, league);
     w.book(
-        w.teams[home.index()].club,
+        w.teams[home.index()].club(),
         Line::Tickets,
         crowd * price / 100,
     );
@@ -164,7 +164,7 @@ pub(crate) fn close(w: &mut World, season: SeasonId) {
     }
     let (owner, cash_cap) = (rules.owner, rules.cash_cap);
     for (team, line, amount) in paid {
-        w.book(w.teams[team.index()].club, line, amount);
+        w.book(w.teams[team.index()].club(), line, amount);
     }
     for league in leagues {
         for club in w.clubs_in(league).collect::<Vec<_>>() {
@@ -301,7 +301,7 @@ mod tests {
             .collect();
         by_rank.sort_by_key(|o| o.position);
         let merit = |i: usize| {
-            let club = w.teams[by_rank[i].team.index()].club;
+            let club = w.teams[by_rank[i].team.index()].club();
             let a = &w.accounts[w.accounts_of(club)[0].index()];
             a.line(Line::Broadcasting) - plan(a).broadcasting
         };

@@ -6,7 +6,7 @@ use ofm_world::{Fixture, MatchSheet, World};
 
 use crate::matches::{minute_text, turning_point};
 use crate::view::{Film, Frame};
-use crate::{name_of, team_name};
+use crate::{colors_of, name_of, team_name};
 
 /// Size of the pitch, in half-metres.
 pub const PITCH: (u8, u8) = (210, 136);
@@ -38,14 +38,13 @@ pub fn film(
     let periods = (again.trace.events().iter()).filter(|e| e.kind == Kind::PeriodEnd);
     let periods = periods.count() as u16;
     let teams = [f.home, f.away].map(|t| team_name(w, t));
-    let club = |t: ofm_world::TeamId| &w.clubs[w.teams[t.index()].club.index()];
-    let mut colors = [club(f.home).colors[0], club(f.away).colors[0]];
+    let mut colors = [f.home, f.away].map(|t| colors_of(w, t)[0]);
     let near = |a: [u8; 3], b: [u8; 3]| {
         let gap: u32 = a.iter().zip(b).map(|(a, b)| u32::from(a.abs_diff(b))).sum();
         gap < 120
     };
     if near(colors[0], colors[1]) {
-        colors[1] = club(f.away).colors[1];
+        colors[1] = colors_of(w, f.away)[1];
     }
     let places = [0, 1].map(|side| {
         let formation = &w.rules.tactics.formations[usize::from(sheet.teams[side].formation)];

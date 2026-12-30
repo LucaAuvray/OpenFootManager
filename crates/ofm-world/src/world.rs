@@ -9,6 +9,7 @@ use crate::content::PackRef;
 use crate::continental::*;
 use crate::economy::{Account, Clause, Payment, Sanction, Talk};
 use crate::ids::*;
+use crate::international::CallUp;
 use crate::life::{Departure, Episode, Manager, Promise, Seat};
 use crate::matches::{Ban, Change, MatchSheet, PlayerSeason};
 use crate::model::*;
@@ -73,6 +74,8 @@ pub struct World {
     /// The coaches who left over the last year, by day.
     pub departures: Vec<Departure>,
     pub managers: Vec<Manager>,
+    /// The last players each nation called up, by player.
+    pub call_ups: Vec<CallUp>,
     /// The community contents it was made with, in the order they were laid.
     pub packs: Vec<PackRef>,
     pub(crate) index: Indexes,
@@ -98,6 +101,9 @@ pub(crate) struct Indexes {
     pub(crate) fixtures_by_team: Vec<Vec<FixtureId>>,
     pub(crate) continental_competitions: Vec<CompetitionId>,
     pub(crate) continental_seasons: Vec<SeasonId>,
+    pub(crate) international_seasons: Vec<SeasonId>,
+    /// By nation.
+    pub(crate) national_teams: Vec<Option<TeamId>>,
     // Rows of the continental tables.
     pub(crate) qualification_by_entry: BTreeMap<EntryId, usize>,
     pub(crate) continental_by_edition: BTreeMap<EditionId, usize>,
@@ -120,13 +126,28 @@ impl World {
     /// Panics on an out-of-range reference: run `validate()` first on untrusted data.
     pub fn rebuild_indexes(&mut self) {
         let contracts = self.contracts.iter().enumerate();
+        let mut national_teams = vec![None; self.nations.len()];
+        for (i, t) in self.teams.iter().enumerate() {
+            if let Some(nation) = t.nation() {
+                national_teams[nation.index()] = Some(TeamId::from_index(i));
+            }
+        }
+        let seasons_between = |international: bool| {
+            (self.seasons.iter().enumerate())
+                .filter(|(_, s)| s.nation.is_none() && s.international == international)
+                .map(|(i, _)| SeasonId::from_index(i))
+                .collect()
+        };
         self.index = Indexes {
             teams_by_club: GroupIndex::build(
                 self.clubs.len(),
                 self.teams
                     .iter()
                     .enumerate()
-                    .map(|(i, t)| (t.club.index(), TeamId::from_index(i))),
+                    .filter_map(|(i, t)| match t.owner {
+                        Owner::Club(club) => Some((club.index(), TeamId::from_index(i))),
+                        Owner::Nation(_) => None,
+                    }),
             ),
             contracts_by_team: group(
                 self.teams.len(),
@@ -209,13 +230,12 @@ impl World {
                 }),
             ),
             continental_competitions: (self.competitions.iter().enumerate())
-                .filter(|(_, c)| c.nation.is_none())
+                .filter(|(_, c)| c.kind.is_continental())
                 .map(|(i, _)| CompetitionId::from_index(i))
                 .collect(),
-            continental_seasons: (self.seasons.iter().enumerate())
-                .filter(|(_, s)| s.nation.is_none())
-                .map(|(i, _)| SeasonId::from_index(i))
-                .collect(),
+            continental_seasons: seasons_between(false),
+            international_seasons: seasons_between(true),
+            national_teams,
             qualification_by_entry: (self.qualifications.iter().enumerate())
                 .map(|(i, q)| (q.entry, i))
                 .collect(),
@@ -271,14 +291,23 @@ impl World {
             .filter(move |c| self.contract_runs(*c, on))
     }
 
-    /// Who can play for the team: its players on loan elsewhere are out, those it borrowed are in.
+    /// Who can play for the team: its players on loan elsewhere are out, those it borrowed are in. Of a nation,
+    /// those it called up.
     pub fn squad_at(&self, team: TeamId, on: Date) -> impl Iterator<Item = PersonId> + '_ {
+        let called = match self.teams[team.index()].owner {
+            Owner::Club(_) => &[],
+            Owner::Nation(_) => &self.call_ups[..],
+        };
+        let with_nation = (called.iter())
+            .filter(move |c| c.team == team && c.from <= on && on <= c.until)
+            .map(|c| c.person);
         self.contracts_of_team(team)
             .iter()
             .filter(move |c| self.contract_runs(**c, on))
             .map(|c| &self.contracts[c.index()])
             .filter(move |c| c.kind == ContractKind::Loan || self.loan_of(c.person, on).is_none())
             .map(|c| c.person)
+            .chain(with_nation)
     }
 
     fn contract_runs(&self, id: ContractId, on: Date) -> bool {
@@ -321,6 +350,9 @@ impl World {
             + table(&self.promises)
             + table(&self.departures)
             + table(&self.managers)
+            + table(&self.call_ups)
+            + table(&i.international_seasons)
+            + table(&i.national_teams)
             + groups(&i.accounts_by_club)
             + groups(&i.player_seasons_by_person)
             + groups(&i.player_seasons_by_edition)
@@ -488,11 +520,16 @@ impl World {
             )?;
         }
         for (i, t) in self.teams.iter().enumerate() {
+            let known = match t.owner {
+                Owner::Club(club) => club.index() < self.clubs.len(),
+                Owner::Nation(nation) => nation.index() < self.nations.len(),
+            };
+            ensure(known, "teams", i, "club ou nation inconnue")?;
             ensure(
-                t.club.index() < self.clubs.len(),
+                t.nation().is_some() == (t.kind == TeamKind::National),
                 "teams",
                 i,
-                "club inconnu",
+                "équipe de club ou de nation",
             )?;
         }
         for (i, c) in self.competitions.iter().enumerate() {
@@ -504,16 +541,19 @@ impl World {
                 "nation inconnue",
             )?;
             ensure(
-                c.nation.is_none() == c.kind.is_continental(),
+                c.nation.is_none() == (c.kind.is_continental() || c.kind.is_international()),
                 "competitions",
                 i,
-                "nation d'une compétition continentale",
+                "nation d'une compétition continentale ou entre nations",
             )?;
             let tiers = (self.rules.continental.as_ref()).map_or(0, |conf| conf.competitions.len());
+            let between = (self.rules.international.as_ref()).map_or(0, |r| r.competitions.len());
             ensure(
                 match c.kind {
                     CompetitionKind::Continental => (1..=tiers).contains(&usize::from(c.tier)),
                     CompetitionKind::ContinentalSupercup => tiers > 0,
+                    CompetitionKind::International => (1..=between).contains(&usize::from(c.tier)),
+                    CompetitionKind::Friendly => between > 0,
                     _ => true,
                 },
                 "competitions",
@@ -594,16 +634,19 @@ impl World {
                 i,
                 "personne inconnue",
             )?;
+            let team = self.teams.get(c.team.index());
+            ensure(team.is_some(), "contracts", i, "équipe inconnue")?;
             ensure(
-                c.team.index() < self.teams.len(),
+                team.is_some_and(|t| t.nation().is_none()),
                 "contracts",
                 i,
-                "équipe inconnue",
+                "contrat avec une nation",
             )?;
             ensure(c.start <= c.end, "contracts", i, "fin avant le début")?;
         }
         self.validate_competitions()?;
         self.validate_continental()?;
+        self.validate_international()?;
         self.validate_economy()?;
         self.validate_life()?;
         self.validate_matches()
@@ -633,10 +676,24 @@ impl World {
                 i,
                 "nation différente",
             )?;
+            ensure(
+                competition.map(|c| c.kind.is_international()) == season.map(|s| s.international),
+                "editions",
+                i,
+                "compétition entre nations dans une saison de clubs, ou l'inverse",
+            )?;
         }
         for (i, e) in self.entries.iter().enumerate() {
             ensure(team(e.team), "entries", i, "équipe inconnue")?;
             ensure(edition(e.edition), "entries", i, "édition inconnue")?;
+            let season = self.editions[e.edition.index()].season;
+            ensure(
+                self.teams[e.team.index()].nation().is_some()
+                    == self.seasons[season.index()].international,
+                "entries",
+                i,
+                "nation dans une compétition de clubs, ou l'inverse",
+            )?;
         }
         // Sorted (edition, team) pairs: fixtures may only involve teams entered in their edition.
         let mut entered: Vec<(EditionId, TeamId)> =
@@ -839,7 +896,7 @@ pub(crate) fn tiny_world() -> World {
             colors: [[200, 0, 0], [255, 255, 255]],
         }],
         teams: vec![Team {
-            club: ClubId(0),
+            owner: Owner::Club(ClubId(0)),
             kind: TeamKind::Senior,
         }],
         competitions: vec![Competition {
@@ -875,7 +932,7 @@ pub(crate) fn played_world() -> World {
     let mut w = tiny_world();
     let start = w.meta.today;
     w.teams.push(Team {
-        club: ClubId(0),
+        owner: Owner::Club(ClubId(0)),
         kind: TeamKind::Under19,
     });
     w.persons.push(w.persons[0].clone());
@@ -891,6 +948,7 @@ pub(crate) fn played_world() -> World {
         start,
         end: start.add_days(364),
         closed: false,
+        international: false,
         synthetic: false,
     });
     let edition = w.add_edition(Edition {
@@ -1040,7 +1098,7 @@ mod tests {
     fn answers_where_did_he_play_on_a_date() {
         let mut w = tiny_world();
         w.teams.push(Team {
-            club: ClubId(0),
+            owner: Owner::Club(ClubId(0)),
             kind: TeamKind::Under19,
         }); // TeamId(1)
         w.contracts[0].start = d(2026, 7, 1);
@@ -1067,7 +1125,7 @@ mod tests {
     fn concurrent_contracts_are_all_returned() {
         let mut w = tiny_world();
         w.teams.push(Team {
-            club: ClubId(0),
+            owner: Owner::Club(ClubId(0)),
             kind: TeamKind::Under19,
         });
         let c = w.contracts[0].clone();

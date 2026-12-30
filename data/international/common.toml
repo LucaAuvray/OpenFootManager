@@ -1,0 +1,49 @@
+# Sélections nationales : ce que toutes leurs compétitions ont en commun. Une compétition par autre fichier du
+# dossier. Sous `min_nations` nations dans le monde, aucune n'est jouée.
+min_nations = 8
+# Nations par groupe, au plus ; nations par division de la ligue (la moitié quand le monde n'en a pas autant).
+group = 4
+division = 16
+# Places en phase finale d'un tournoi, pays hôte compris : [à partir de tant de nations, places].
+places = [[8, 4], [16, 8], [32, 16]]
+# Dans une fenêtre internationale, une nation sans match officiel joue un amical, fixé tant de jours avant.
+friendlies = "Matchs amicaux"
+friendly_notice = 30
+# Douze remplaçants sur la feuille. Un match de suspension tous les deux jaunes, remis à zéro avant la phase finale
+# puis avant les demi-finales.
+squad = { bench = 12, substitutions = 5, windows = 3, extra_time_substitutions = 1 }
+discipline = { first = 2, step = 2, second_yellow = 1, red = [1, 3], points = [1, 3] }
+
+# Classement des nations. Au premier jour, la nation la plus forte a `best` points et chacune des suivantes `step` de
+# moins. Un match fait passer d'un camp à l'autre l'importance du match fois (résultat - résultat attendu) ; `expected` :
+# écart de points -> résultat attendu, en millièmes (une victoire vaut 1 000, un nul 500).
+[ranking]
+best = 1840
+step = 11
+friendly = 8
+expected = [[-900, 20], [-600, 90], [-400, 180], [-200, 320], [0, 500], [200, 680], [400, 820], [600, 910], [900, 980]]
+
+# La liste, le premier jour d'une fenêtre : tant de joueurs par poste. Au niveau (en dixièmes) s'ajoutent jusqu'à
+# `playing` pour qui joue tous les matchs de son club et `experience` pour qui a `veteran` sélections. À partir de
+# `retire_from` ans, un joueur quitte sa sélection après un tournoi d'été : `retire` chances sur mille à cet âge, autant
+# de plus chaque année.
+[call_up]
+places = [
+  ["goalkeeper", 3], ["centre_back", 5], ["full_back", 4], ["defensive_mid", 2], ["central_mid", 3],
+  ["wide_mid", 1], ["attacking_mid", 2], ["winger", 3], ["striker", 3],
+]
+playing = 12
+experience = 5
+veteran = 40
+retire_from = 31
+retire = 90
+
+# Sélections inventées des internationaux du premier jour : depuis l'âge `debut`, de `per_year[0]` à `per_year[1]`
+# matchs par an, et des buts par millier de matchs selon le poste.
+[past]
+debut = 21
+per_year = [3, 9]
+goals = [
+  ["goalkeeper", 0], ["centre_back", 40], ["full_back", 25], ["defensive_mid", 40], ["central_mid", 80],
+  ["wide_mid", 120], ["attacking_mid", 170], ["winger", 200], ["striker", 380],
+]

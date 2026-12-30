@@ -24,7 +24,7 @@ pub(super) fn club(eye: &Eye, club: ClubId) -> Page {
             "Ville",
             format!("{} ({} habitants)", name_of(w, city.name), city.population).into(),
         ),
-        ("Nation", eye.nation_name(city.nation).into()),
+        ("Nation", eye.nation(city.nation)),
         (
             "Stade",
             format!("{}, {} places", name_of(w, stadium.name), stadium.capacity).into(),
@@ -368,6 +368,7 @@ pub(super) fn staff(eye: &Eye, club: ClubId) -> Page {
             let of = match w.teams[team.index()].kind {
                 TeamKind::Senior => "équipe première",
                 TeamKind::Under19 => "jeunes",
+                TeamKind::National => "sélection",
             };
             rows.push(vec![
                 Cell::num(job as i64, what).hint(why),

@@ -96,7 +96,7 @@ regroupement se font sur les identifiants et les index, jamais sur les chaînes.
   une nation sur l'année civile est déjà en pleine saison.
 - Les **pauses internationales** sont communes au monde, sur le modèle du calendrier
   international réel : quatre fenêtres par an (mars, juin, fin septembre-début octobre,
-  novembre). Aucune rencontre de club ne s'y joue.
+  novembre). Aucune rencontre de club ne s'y joue ; les sélections nationales y jouent (§10.5).
 - Le calendrier d'une saison est **généré** à partir de son modèle, décrit en données (dates de
   la saison et du championnat, trêve, jours du week-end sur lesquels se répartit une journée,
   soir de semaine, journées de fête, dates de coupe, de supercoupe, de match d'appui et de
@@ -369,6 +369,33 @@ du championnat ou se rééquilibre dans la compétition.
 
 Une rencontre porte un enjeu calculé ( titre, maintien, qualification, derby, revanche). Cet
 enjeu alimente la motivation des joueurs, la couverture médiatique et la confiance du board.
+
+### 10.5 Sélections nationales
+
+À partir de huit nations dans le monde, chacune a une équipe : des joueurs prêtés par leurs clubs quelques jours, jamais sous
+contrat. Leurs compétitions sont des données (`data/international/`), comme les autres.
+
+**Dans le jeu (jalon 12).** Un cycle de quatre ans, sur le modèle réel :
+
+- **Série des Nations**, les années paires : divisions de 16 (de 8 dans un petit monde), groupes de 4 en aller-retour à l'automne. Les
+  deux premiers de chaque groupe de la première division jouent les quarts en mars ; le dernier carré a lieu en juin chez l'un des
+  quatre. Le premier d'un groupe monte, le dernier descend.
+- **Championnat des Nations** (2028, 2032…) et **Mondial des Nations** (2030, 2034…) : éliminatoires en groupes de 4 l'automne d'avant,
+  vainqueurs qualifiés, meilleurs suivants en barrages en mars, phase finale en juin et juillet dans un pays tiré au sort, qualifié
+  d'office et toujours à domicile. Elle a 4, 8 ou 16 places à partir de 8, 16 ou 32 nations.
+- **Amicaux** pour qui n'a pas de match officiel dans une fenêtre, fixés trente jours avant.
+
+**Le classement des nations** se recalcule depuis les matchs joués : chaque match fait passer des points d'un camp à l'autre selon
+le résultat attendu et l'importance de la compétition. Il fait les chapeaux des tirages.
+
+**La liste** : au premier jour d'une fenêtre ou deux jours avant un tournoi, 26 joueurs dont 3 gardiens, choisis poste par poste sur le
+niveau, le temps de jeu récent et l'expérience en sélection. Un blessé ou un suspendu n'est pas appelé. À partir de 31 ans, un joueur peut
+mettre fin à sa carrière internationale après un tournoi.
+
+**Pour un club** : un joueur appelé ne joue ni ne s'entraîne chez lui jusqu'au dernier match de sa sélection, revient fatigué, parfois
+blessé. Ses cartons en sélection ne le suspendent qu'en sélection. Ces matchs ne rapportent rien aux clubs et ne changent ni le vestiaire,
+ni la direction. Un championnat sur l'année civile continue pendant un tournoi, sans ses internationaux.
+*Reporté :* sélectionneurs (humains ou nommés), sélections de jeunes, indemnités aux clubs, doubles nationalités, match pour la troisième place.
 
 ---
 
@@ -694,6 +721,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 9 | Recruteurs et rapports | un étranger jamais vu est connu à deux niveaux près ; suivi une demi-saison, à un demi-niveau près |
 | 10 | Système de jeu et recrutement pour lui | sur deux saisons, une recrue d'été a sa place dans la formation du jour neuf fois sur dix ; une équipe joue sa formation principale dans 60 à 85 % de ses matchs |
 | 11 | Arrivées et sauvegarde | sur deux graines, un club fait venir 8 à 12 joueurs par an et ses recrues d'été jouent 16 à 30 % des minutes en première division ; moins de joueurs sans club que sous contrat |
+| 12 | Sélections nationales | sur deux graines et quatre ans, chaque compétition a son vainqueur ; tout match tombe dans une fenêtre ou un tournoi ; 8 à 17 matchs par nation et par an (17 pour un finaliste) ; personne ne joue pour son club et sa sélection à la fois |
 
 ---
 
