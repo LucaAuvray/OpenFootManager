@@ -747,30 +747,64 @@ impl RuleSet {
     /// Reads `defaults.toml`, `balance.toml`, `calendars/*.toml` and `nations/*.toml` (files
     /// sorted by name), resolves inheritance and validates.
     pub fn load_dir(dir: &Path) -> Result<RuleSet, RulesError> {
+        RuleSet::load_layers(dir, &[])
+    }
+
+    /// The same with house rules laid over, in order: `(path under dir, text)`. In a file that exists, tables
+    /// merge and any other value replaces the one below. A new calendar, profile or continental competition
+    /// comes after the ones of `dir`.
+    pub fn load_layers(
+        dir: &Path,
+        layers: &[Vec<(String, String)>],
+    ) -> Result<RuleSet, RulesError> {
+        for (file, _) in layers.iter().flatten() {
+            ensure(
+                is_rules_file(file),
+                "",
+                "ce n'est pas un fichier des règles du jeu",
+            )
+            .map_err(in_file(file))?;
+        }
+        let read_file = |rel: &str| lay_over(rel, Some(read_file(dir, rel)?), layers);
+        let read_folder = |sub: &str| {
+            let mut files = read_folder(dir, sub)?;
+            for (file, text) in &mut files {
+                *text = lay_over(file, Some(std::mem::take(text)), layers)?;
+            }
+            for (file, _) in layers.iter().flatten() {
+                let inside = file
+                    .split_once('/')
+                    .is_some_and(|(folder, _)| folder == sub);
+                if inside && files.iter().all(|(f, _)| f != file) {
+                    files.push((file.clone(), lay_over(file, None, layers)?));
+                }
+            }
+            Ok(files)
+        };
         fn pairs(files: &[(String, String)]) -> Vec<(&str, &str)> {
             files
                 .iter()
                 .map(|(f, t)| (f.as_str(), t.as_str()))
                 .collect()
         }
-        let calendars = read_folder(dir, "calendars")?;
-        let nations = read_folder(dir, "nations")?;
+        let calendars = read_folder("calendars")?;
+        let nations = read_folder("nations")?;
         let mut rules = from_texts(
-            &read_file(dir, "defaults.toml")?,
-            &read_file(dir, "balance.toml")?,
-            &read_file(dir, "match.toml")?,
-            &read_file(dir, "tactics.toml")?,
-            &read_file(dir, "market.toml")?,
-            &read_file(dir, "finance.toml")?,
-            &read_file(dir, "development.toml")?,
-            &read_file(dir, "dressing_room.toml")?,
-            &read_file(dir, "press.toml")?,
-            &read_file(dir, "news.toml")?,
+            &read_file("defaults.toml")?,
+            &read_file("balance.toml")?,
+            &read_file("match.toml")?,
+            &read_file("tactics.toml")?,
+            &read_file("market.toml")?,
+            &read_file("finance.toml")?,
+            &read_file("development.toml")?,
+            &read_file("dressing_room.toml")?,
+            &read_file("press.toml")?,
+            &read_file("news.toml")?,
             &pairs(&calendars),
             &pairs(&nations),
         )?;
         if dir.join("continental").is_dir() {
-            let files = read_folder(dir, "continental")?;
+            let files = read_folder("continental")?;
             let conf = files
                 .iter()
                 .find(|(f, _)| f == CONFEDERATION)
@@ -921,6 +955,66 @@ fn read_file(dir: &Path, rel: &str) -> Result<String, RulesError> {
         key: String::new(),
         problem: e.to_string(),
     })
+}
+
+/// The files at the root of the rules.
+const ROOT_FILES: [&str; 10] = [
+    "defaults.toml",
+    "balance.toml",
+    "match.toml",
+    "tactics.toml",
+    "market.toml",
+    "finance.toml",
+    "development.toml",
+    "dressing_room.toml",
+    "press.toml",
+    "news.toml",
+];
+
+/// A root file, or `folder/name.toml` with a plain name: never a way out of the folder.
+fn is_rules_file(file: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    match file.split_once('/') {
+        None => ROOT_FILES.contains(&file),
+        Some((folder, name)) => {
+            ["calendars", "nations", "continental"].contains(&folder)
+                && (name.strip_suffix(".toml"))
+                    .is_some_and(|stem| !stem.is_empty() && stem.chars().all(plain))
+        }
+    }
+}
+
+/// The text of a file once those of the layers are laid over it; as it is when none is.
+fn lay_over(
+    file: &str,
+    below: Option<String>,
+    layers: &[Vec<(String, String)>],
+) -> Result<String, RulesError> {
+    let above: Vec<&str> = (layers.iter().flatten())
+        .filter(|(f, _)| f == file)
+        .map(|(_, text)| text.as_str())
+        .collect();
+    let mut all = below.as_deref().into_iter().chain(above.iter().copied());
+    let first = all.next().unwrap_or_default();
+    if above.is_empty() {
+        return Ok(first.to_owned());
+    }
+    let mut table: toml::Table = parse(file, first)?;
+    for text in all {
+        merge(&mut table, parse(file, text)?);
+    }
+    Ok(table.to_string())
+}
+
+fn merge(below: &mut toml::Table, above: toml::Table) {
+    for (key, value) in above {
+        match (below.get_mut(&key), value) {
+            (Some(toml::Value::Table(old)), toml::Value::Table(new)) => merge(old, new),
+            (_, value) => {
+                below.insert(key, value);
+            }
+        }
+    }
 }
 
 /// The `.toml` files of `dir/sub`, sorted by name, as `("sub/name.toml", content)`.
