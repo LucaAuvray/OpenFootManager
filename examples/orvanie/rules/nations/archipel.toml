@@ -1,0 +1,13 @@
+# Une règle maison : un petit championnat où chacun rencontre trois fois les autres, et un seul barrage.
+name = "archipel"
+legs = 3
+tie_breakers = ["goal_difference", "goals_for", "head_to_head_points", "wins"]
+last_resort = "lots"
+pyramid = { top = 12, lower = 12, min = 8 }
+cup = { entry_rounds = [2, 1], lower_tier_home = true, tie = "penalties" }
+supercup = { format = "two", timing = "opening" }
+
+[[boundaries]]
+down = 1
+up = 1
+playoff = [{ seats = [{ side = "upper", rank = -2 }, { side = "lower", rank = 2 }], legs = 2 }]

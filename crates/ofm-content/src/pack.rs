@@ -1,0 +1,436 @@
+//! What a content says: its manifest, its nations, clubs and players, its house rules and its scripts.
+
+use ofm_core::Date;
+use ofm_world::content::{ClubContent, PlayerContent};
+use ofm_world::{Attr, Foot, Position, TeamKind};
+use serde::{Deserialize, Serialize};
+
+use crate::Problem;
+use crate::files::{Files, is_plain};
+use crate::table::{self, NAME, Row, code, color, date, is_name, name_of, named};
+
+/// Of the texts of a content. A content of another format is refused.
+pub const FORMAT: u16 = 1;
+
+/// `pack.toml`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub format: u16,
+    /// Small letters, digits and dashes: its own among all contents.
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub authors: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub license: String,
+    /// The version of the script functions it is written for; needed with scripts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<u16>,
+}
+
+/// `nations/<name>.toml`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NationFile {
+    pub code: String,
+    pub name: String,
+    /// Names of a profile and of a calendar of the rules.
+    pub profile: String,
+    pub calendar: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strength: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cup: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supercup: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub first_names: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub last_names: Vec<String>,
+    pub divisions: Vec<DivisionFile>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DivisionFile {
+    pub name: String,
+    pub clubs: u32,
+}
+
+/// A row of `clubs.csv`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClubLine {
+    pub line: usize,
+    pub nation: String,
+    /// 1 for the top one.
+    pub division: u8,
+    pub club: ClubContent,
+}
+
+/// A row of `players.csv`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerLine {
+    pub line: usize,
+    pub nation: String,
+    pub club: String,
+    pub player: PlayerContent,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pack {
+    pub manifest: Manifest,
+    /// House rules, by path in the rules of the game.
+    pub rules: Vec<(String, String)>,
+    /// By file.
+    pub nations: Vec<(String, NationFile)>,
+    pub clubs: Vec<ClubLine>,
+    pub players: Vec<PlayerLine>,
+    /// By file.
+    pub scripts: Vec<(String, String)>,
+}
+
+const MANIFEST: &str = "pack.toml";
+const CLUBS: &str = "clubs.csv";
+const PLAYERS: &str = "players.csv";
+const CLUB_COLUMNS: [&str; 10] = [
+    "nation",
+    "division",
+    "name",
+    "city",
+    "population",
+    "stadium",
+    "capacity",
+    "reputation",
+    "color1",
+    "color2",
+];
+const PLAYER_COLUMNS: [&str; 14] = [
+    "nation",
+    "club",
+    "first_name",
+    "last_name",
+    "birth",
+    "position",
+    "nationality",
+    "team",
+    "level",
+    "potential",
+    "foot",
+    "height",
+    "weight",
+    "also",
+];
+const CODE: &str = "trois lettres majuscules";
+
+impl Pack {
+    /// Every mistake is told at once.
+    pub fn parse(files: &Files) -> Result<Pack, Vec<Problem>> {
+        let mut pack = Pack::default();
+        let mut problems = Vec::new();
+        for (file, text) in files {
+            let folder = file.split_once('/').map(|(folder, _)| folder);
+            let at = |e: toml::de::Error| Problem::new(file, e.to_string());
+            match (file.as_str(), folder) {
+                (file, _) if !is_plain(file) => {
+                    problems.push(Problem::new(file, "nom de fichier refusé"));
+                }
+                (MANIFEST, _) => match read_manifest(text) {
+                    Ok(manifest) => pack.manifest = manifest,
+                    Err(say) => problems.push(Problem::new(MANIFEST, say)),
+                },
+                (CLUBS, _) => pack.clubs = read_clubs(text, &mut problems),
+                (PLAYERS, _) => pack.players = read_players(text, &mut problems),
+                (_, Some("rules")) => match text.parse::<toml::Table>() {
+                    Ok(_) => {
+                        let path = file.trim_start_matches("rules/");
+                        pack.rules.push((path.to_owned(), text.clone()));
+                    }
+                    Err(e) => problems.push(at(e)),
+                },
+                (_, Some("nations")) if file.ends_with(".toml") => {
+                    match toml::from_str::<NationFile>(text) {
+                        Ok(nation) => {
+                            check_nation_file(file, &nation, &mut problems);
+                            pack.nations.push((file.clone(), nation));
+                        }
+                        Err(e) => problems.push(at(e)),
+                    }
+                }
+                (_, Some("scripts")) if file.ends_with(".rhai") => {
+                    pack.scripts.push((file.clone(), text.clone()));
+                }
+                _ => {
+                    let say = "fichier inconnu : un contenu est fait de pack.toml, clubs.csv, \
+                               players.csv, nations/*.toml, rules/*.toml et scripts/*.rhai";
+                    problems.push(Problem::new(file, say));
+                }
+            }
+        }
+        if !files.contains_key(MANIFEST) {
+            problems.insert(0, Problem::new(MANIFEST, "fichier absent"));
+        }
+        if problems.is_empty() {
+            Ok(pack)
+        } else {
+            let of = |p: Problem| p.of(&pack.manifest.id);
+            Err(problems.into_iter().map(of).collect())
+        }
+    }
+
+    /// The texts that say the same.
+    pub fn files(&self) -> Files {
+        let toml = |text: Result<String, toml::ser::Error>| text.expect("plain values");
+        let mut files = Files::new();
+        files.insert(MANIFEST.into(), toml(toml::to_string(&self.manifest)));
+        for (file, nation) in &self.nations {
+            files.insert(file.clone(), toml(toml::to_string(nation)));
+        }
+        for (file, text) in &self.rules {
+            files.insert(format!("rules/{file}"), text.clone());
+        }
+        files.extend(self.scripts.iter().cloned());
+        if !self.clubs.is_empty() {
+            files.insert(CLUBS.into(), write_clubs(&self.clubs));
+        }
+        if !self.players.is_empty() {
+            files.insert(PLAYERS.into(), write_players(&self.players));
+        }
+        files
+    }
+}
+
+fn read_manifest(text: &str) -> Result<Manifest, String> {
+    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+    // a later format may have other keys: its number comes first
+    if let Some(format) = table.get("format").and_then(toml::Value::as_integer)
+        && format != i64::from(FORMAT)
+    {
+        return Err(format!(
+            "format {format} : cette version du jeu lit le format {FORMAT}"
+        ));
+    }
+    let m: Manifest = toml::from_str(text).map_err(|e| e.to_string())?;
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    if m.id.is_empty() || m.id.len() > 40 || !m.id.chars().all(plain) {
+        return Err(format!(
+            "id « {} » : il faut des minuscules sans accent, des chiffres ou des tirets, 40 au plus",
+            m.id
+        ));
+    }
+    for (key, value) in [("name", &m.name), ("version", &m.version)] {
+        if !is_name(value) {
+            return Err(format!("{key} « {value} » : il faut {NAME}"));
+        }
+    }
+    Ok(m)
+}
+
+fn check_nation_file(file: &str, n: &NationFile, problems: &mut Vec<Problem>) {
+    let mut ensure = |ok: bool, say: String| {
+        if !ok {
+            problems.push(Problem::new(file, say));
+        }
+    };
+    ensure(
+        code(&n.code).is_some(),
+        format!("code « {} » : il faut {CODE}", n.code),
+    );
+    let divisions = n.divisions.iter().map(|d| &d.name);
+    let names = [&n.name].into_iter().chain(&n.cup).chain(&n.supercup);
+    let people = n.first_names.iter().chain(&n.last_names);
+    for name in names.chain(divisions).chain(people) {
+        ensure(is_name(name), format!("nom « {name} » : il faut {NAME}"));
+    }
+    ensure(
+        n.strength != Some(0),
+        "strength : 1 pour le pays le plus fort".into(),
+    );
+    ensure(
+        (1..=20).contains(&n.divisions.len()),
+        format!("{} divisions : il en faut de 1 à 20", n.divisions.len()),
+    );
+    for d in &n.divisions {
+        ensure(
+            (2..=100).contains(&d.clubs),
+            format!("{} : {} clubs, il en faut de 2 à 100", d.name, d.clubs),
+        );
+    }
+}
+
+fn read_clubs(text: &str, problems: &mut Vec<Problem>) -> Vec<ClubLine> {
+    let needed = &CLUB_COLUMNS[..3];
+    table::read(CLUBS, text, &CLUB_COLUMNS, needed, problems, |row| {
+        let hue = |row: &mut Row, column| row.read(column, "une couleur comme #1a2b3c", color);
+        row.needed("division");
+        row.needed("name");
+        ClubLine {
+            line: row.line,
+            nation: row.needed("nation").to_owned(),
+            division: row.number("division", 1..=20).unwrap_or(1),
+            club: ClubContent {
+                name: row.name("name").unwrap_or_default(),
+                city: row.name("city"),
+                population: row.number("population", 100..=50_000_000),
+                stadium: row.name("stadium"),
+                capacity: row.number("capacity", 100..=250_000),
+                reputation: row.number("reputation", 1..=10_000),
+                colors: [hue(row, "color1"), hue(row, "color2")],
+                players: Vec::new(),
+            },
+        }
+    })
+}
+
+fn read_players(text: &str, problems: &mut Vec<Problem>) -> Vec<PlayerLine> {
+    let attrs = Attr::ALL.map(|a| name_of(&a));
+    let known: Vec<&str> = (PLAYER_COLUMNS.into_iter())
+        .chain(attrs.iter().map(String::as_str))
+        .collect();
+    let positions = Position::ALL.map(|p| name_of(&p)).join(", ");
+    let needed = &PLAYER_COLUMNS[..6];
+    table::read(PLAYERS, text, &known, needed, problems, |row| {
+        let also = "des postes et leur maîtrise, comme « winger:15 striker:12 »";
+        let mut own = [0; Attr::COUNT];
+        for (value, name) in own.iter_mut().zip(&attrs) {
+            *value = row.number(name, 1..=20).unwrap_or(0);
+        }
+        for column in &PLAYER_COLUMNS[2..6] {
+            row.needed(column);
+        }
+        PlayerLine {
+            line: row.line,
+            nation: row.needed("nation").to_owned(),
+            club: row.needed("club").to_owned(),
+            player: PlayerContent {
+                first_name: row.name("first_name").unwrap_or_default(),
+                last_name: row.name("last_name").unwrap_or_default(),
+                birth: row
+                    .read("birth", "une date AAAA-MM-JJ", date)
+                    .unwrap_or_default(),
+                nationality: row.read("nationality", CODE, code),
+                team: row
+                    .read("team", "senior ou under19", team)
+                    .unwrap_or(TeamKind::Senior),
+                position: row
+                    .read("position", &positions, named)
+                    .unwrap_or(Position::Goalkeeper),
+                also: row.read("also", also, familiar).unwrap_or_default(),
+                level: row.tenths("level", 10..=200),
+                potential: row.number("potential", 1..=20),
+                foot: row.read("foot", "right, left ou both", foot),
+                height_cm: row.number("height", 140..=220),
+                weight_kg: row.number("weight", 40..=130),
+                attrs: own,
+            },
+        }
+    })
+}
+
+fn team(name: &str) -> Option<TeamKind> {
+    match name {
+        "senior" => Some(TeamKind::Senior),
+        "under19" => Some(TeamKind::Under19),
+        _ => None,
+    }
+}
+
+const FEET: [(&str, Foot); 3] = [
+    ("right", Foot::Right),
+    ("left", Foot::Left),
+    ("both", Foot::Both),
+];
+
+fn foot(name: &str) -> Option<Foot> {
+    FEET.iter().find(|f| f.0 == name).map(|f| f.1)
+}
+
+/// `winger:15 striker:12`.
+fn familiar(text: &str) -> Option<[u8; Position::COUNT]> {
+    let mut known = [0; Position::COUNT];
+    for word in text.split_whitespace() {
+        let (position, mastery) = word.split_once(':')?;
+        let position: Position = named(position)?;
+        let mastery = mastery.parse().ok().filter(|m| (1..=20).contains(m))?;
+        known[position as usize] = mastery;
+    }
+    Some(known)
+}
+
+fn text<T: ToString>(value: Option<T>) -> String {
+    value.map_or(String::new(), |v| v.to_string())
+}
+
+fn write_clubs(clubs: &[ClubLine]) -> String {
+    let hue = |c: Option<[u8; 3]>| c.map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"));
+    let row = |l: &ClubLine| {
+        let c = &l.club;
+        vec![
+            l.nation.clone(),
+            l.division.to_string(),
+            c.name.clone(),
+            text(c.city.as_ref()),
+            text(c.population),
+            text(c.stadium.as_ref()),
+            text(c.capacity),
+            text(c.reputation),
+            text(hue(c.colors[0])),
+            text(hue(c.colors[1])),
+        ]
+    };
+    table::write(&CLUB_COLUMNS, clubs.iter().map(row))
+}
+
+fn iso(day: Date) -> String {
+    let (y, m, d) = day.ymd();
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn write_players(players: &[PlayerLine]) -> String {
+    // only the attributes somebody has
+    let given = |a: &usize| players.iter().any(|l| l.player.attrs[*a] > 0);
+    let attrs: Vec<usize> = (0..Attr::COUNT).filter(given).collect();
+    let names: Vec<String> = attrs.iter().map(|&a| name_of(&Attr::ALL[a])).collect();
+    let columns: Vec<&str> = (PLAYER_COLUMNS.into_iter())
+        .chain(names.iter().map(String::as_str))
+        .collect();
+    let row = |l: &PlayerLine| {
+        let p = &l.player;
+        let also = (Position::ALL.iter().zip(p.also)).filter(|(_, known)| *known > 0);
+        let also: Vec<String> = also.map(|(at, k)| format!("{}:{k}", name_of(at))).collect();
+        let team = match p.team {
+            TeamKind::Senior => "senior",
+            TeamKind::Under19 => "under19",
+        };
+        let foot = p.foot.and_then(|f| FEET.iter().find(|n| n.1 == f));
+        let mut row = vec![
+            l.nation.clone(),
+            l.club.clone(),
+            p.first_name.clone(),
+            p.last_name.clone(),
+            iso(p.birth),
+            name_of(&p.position),
+            text(
+                p.nationality
+                    .map(|c| String::from_utf8_lossy(&c).into_owned()),
+            ),
+            team.to_owned(),
+            text(p.level.map(|l| format!("{}.{}", l / 10, l % 10))),
+            text(p.potential),
+            text(foot.map(|f| f.0)),
+            text(p.height_cm),
+            text(p.weight_kg),
+            also.join(" "),
+        ];
+        row.extend(
+            attrs
+                .iter()
+                .map(|&a| text(Some(p.attrs[a]).filter(|v| *v > 0))),
+        );
+        row
+    };
+    table::write(&columns, players.iter().map(row))
+}

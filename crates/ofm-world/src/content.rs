@@ -49,7 +49,7 @@ pub struct DivisionContent {
     pub given: Vec<ClubContent>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClubContent {
     pub name: String,
     pub city: Option<String>,
@@ -61,7 +61,7 @@ pub struct ClubContent {
     pub players: Vec<PlayerContent>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PlayerContent {
     pub first_name: String,
     pub last_name: String,

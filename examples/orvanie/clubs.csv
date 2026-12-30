@@ -1,0 +1,23 @@
+nation,division,name,city,population,stadium,capacity,reputation,color1,color2
+ORV,1,Marine de Port-Orvan,Port-Orvan,812000,Les Docks,41500,8900,#0a2f5c,#f2f2f2
+ORV,1,Dockers Port-Orvan,Port-Orvan,,Quai Nord,18200,7300,#c8102e,#111111
+ORV,1,Étoile de Brume,Brume,264000,La Corne,24800,7900,#f6c700,#1d1d1b
+ORV,1,Sporting Valcrique,Valcrique,198000,Parc des Embruns,21000,7600,#007a53,#ffffff
+ORV,1,Racing Trois-Phares,Trois-Phares,173000,Stade du Grand Phare,19600,7450,#ffffff,#7a1f3d
+ORV,1,AS Hautegrève,Hautegrève,121000,La Falaise,14300,6900,#5b2c83,#f0e6ff
+ORV,1,Union Sablon,Sablon,98000,Les Dunes,12100,6700,#e87722,#13294b
+ORV,1,Olympique Kermeur,Kermeur,87000,Kermeur Ouest,11800,6600,#00a3e0,#ffffff
+ORV,1,FC Anse-Noire,Anse-Noire,64000,La Criée,9800,6300,#1d1d1b,#a6a6a6
+ORV,1,Cercle Ostrevan,Ostrevan,59000,Bellevue,9200,6200,#b5121b,#f6c700
+ORV,1,Avant-Garde Morlune,Morlune,51000,Le Moulin,8600,6100,#004b87,#c8102e
+ORV,1,Entente Rocaille,Rocaille,43000,Les Carrières,7900,6000,#6b7b3a,#ffffff
+ORV,2,Jeunesse Port-Orvan,Port-Orvan,,Annexe des Docks,5200,4700,#79c0ff,#0a2f5c
+ORV,2,Brume Athlétic,Brume,,Stade du Marais,6100,4900,#444444,#f6c700
+ORV,2,SC Pointe-Grise,Pointe-Grise,38000,La Pointe,6400,5000,#8a8d8f,#ffffff
+ORV,2,Stade Isole,Isole,35000,Le Passage,5800,4600,#00594c,#f2a900
+ORV,2,US Longvent,Longvent,31000,Les Éoliennes,5100,4400,#ffffff,#00a3e0
+ORV,2,Pêcheurs de Cancave,Cancave,27000,Le Môle,4700,4300,#13294b,#e87722
+ORV,2,AC Tourbière,Tourbière,24000,La Lande,4300,4200,#4b2e1e,#d9c29c
+ORV,2,Espoir Salines,Salines,22000,Les Marais Blancs,4100,4100,#f2f2f2,#c8102e
+ORV,2,FC Landévan,Landévan,19000,,3800,4000,#2e8540,#1d1d1b
+ORV,2,Alliance Gouffre-Bleu,Gouffre-Bleu,17000,Le Belvédère,3600,3900,#0051ba,#ffffff

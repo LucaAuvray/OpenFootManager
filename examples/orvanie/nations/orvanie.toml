@@ -1,0 +1,18 @@
+# Un archipel du nord. Les clubs sont dans clubs.csv, les joueurs dans players.csv ; ce qui manque est inventé.
+code = "ORV"
+name = "Orvanie"
+profile = "archipel"              # la règle maison de rules/nations/archipel.toml
+calendar = "autumn-spring-break"  # un calendrier du jeu
+strength = 6
+cup = "Coupe des Phares"
+supercup = "Trophée de l'Estuaire"
+first_names = ["Aldo", "Bastian", "Corin", "Davi", "Elias", "Faro", "Gaël", "Hugon", "Ilian", "Joren", "Kaï", "Loris", "Maro", "Nils", "Orso", "Perrin", "Quentin", "Rémo", "Silas", "Tomas", "Ulric", "Vadim", "Yann", "Zéphir"]
+last_names = ["Almadec", "Brizeux", "Corvan", "Doreval", "Estang", "Falgrin", "Goanec", "Harnois", "Ivarec", "Jaspard", "Kelm", "Lostrig", "Morvane", "Nardec", "Orsk", "Pelmarin", "Quéméner", "Rastel", "Sarvan", "Tarec", "Urvois", "Vaubran", "Wernec", "Ystrel", "Zorande"]
+
+[[divisions]]
+name = "Ligue des Îles"
+clubs = 12
+
+[[divisions]]
+name = "Ligue des Caps"
+clubs = 12

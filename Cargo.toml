@@ -11,6 +11,7 @@ serde = { version = "1", features = ["derive"] }
 postcard = { version = "1", features = ["alloc"] }
 zstd = { version = "0.14", default-features = false }
 crc32fast = "1"
+ofm-content = { path = "crates/ofm-content" }
 ofm-core = { path = "crates/ofm-core" }
 ofm-world = { path = "crates/ofm-world" }
 ofm-rules = { path = "crates/ofm-rules" }

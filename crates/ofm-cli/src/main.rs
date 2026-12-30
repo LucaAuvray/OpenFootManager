@@ -1,5 +1,6 @@
 //! `ofm`: headless command line for OpenFootManager.
 
+mod content;
 mod life;
 
 use std::error::Error;
@@ -8,7 +9,6 @@ use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use ofm_core::Date;
-use ofm_rules::RuleSet;
 use ofm_sim::Simulation;
 use ofm_view::{
     continental, current_season, edition_title, edition_under_way, find_club, find_competition,
@@ -19,6 +19,7 @@ use ofm_world::{ClubId, CompetitionKind, GenParams, NationId, World, WorldSize, 
 
 const USAGE: &str = "usage :
   ofm nouveau <fichier> [--taille demo|standard|complet] [--graine <entier>] [--donnees <dossier>]
+      [--contenu <dossier ou .ofmpack>]...
   ofm simuler <fichier> [--jours <n> | --jusqu-au <AAAA-MM-JJ> | --saisons <n>]
   ofm classement <fichier> [--competition <nom>]
   ofm calendrier <fichier> --club <nom> [--nation <nom>]
@@ -41,7 +42,10 @@ const USAGE: &str = "usage :
   ofm palmares <fichier> [--nation <nom>]
   ofm coefficients <fichier> [--clubs]
   ofm qualification <fichier> --club <nom> [--nation <nom>]
-  ofm info <fichier>";
+  ofm info <fichier>
+  ofm contenu verifier <dossier ou .ofmpack>... [--donnees <dossier>]
+  ofm contenu empaqueter <dossier> <fichier.ofmpack>
+  ofm contenu deballer <fichier.ofmpack> <dossier>";
 
 /// How far `simuler` goes.
 #[derive(Debug, PartialEq, Eq)]
@@ -69,6 +73,8 @@ enum Command {
         size: WorldSize,
         seed: Option<u64>,
         data: PathBuf,
+        /// Community contents, in the order they are laid.
+        contents: Vec<PathBuf>,
     },
     Simulate {
         path: PathBuf,
@@ -139,6 +145,7 @@ enum Command {
     },
     /// What the human coach reads, says and asks.
     Life(PathBuf, life::Order),
+    Content(content::Order),
 }
 
 /// `--name value` pairs, in order.
@@ -201,6 +208,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
         "nouveau" => {
             let (path, options) = file_and_options("nouveau", rest)?;
             let (mut size, mut seed, mut data) = (WorldSize::Standard, None, PathBuf::from("data"));
+            let mut contents = Vec::new();
             for (name, value) in options {
                 match name {
                     "--taille" => {
@@ -222,6 +230,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
                         seed = Some(parsed);
                     }
                     "--donnees" => data = value.into(),
+                    "--contenu" => contents.push(value.into()),
                     other => return Err(format!("option inconnue : {other}")),
                 }
             }
@@ -230,8 +239,10 @@ fn parse(args: &[String]) -> Result<Command, String> {
                 size,
                 seed,
                 data,
+                contents,
             })
         }
+        "contenu" => content::parse(rest).map(Command::Content),
         "simuler" => {
             let (path, options) = file_and_options("simuler", rest)?;
             let span = match options[..] {
@@ -386,7 +397,8 @@ fn main() -> ExitCode {
             size,
             seed,
             data,
-        } => new_world(&path, size, seed, &data),
+            contents,
+        } => new_world(&path, size, seed, &data, &contents),
         Command::Simulate { path, span } => simulate(&path, span),
         Command::Table { path, competition } => table(&path, competition.as_deref()),
         Command::Fixtures { path, club, nation } => fixtures(&path, &club, nation.as_deref()),
@@ -426,6 +438,7 @@ fn main() -> ExitCode {
         }
         Command::Info { path } => info(&path),
         Command::Life(path, order) => life::run(&path, &order),
+        Command::Content(order) => content::run(&order),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -449,16 +462,16 @@ fn new_world(
     size: WorldSize,
     seed: Option<u64>,
     data: &Path,
+    contents: &[PathBuf],
 ) -> Result<(), Box<dyn Error>> {
-    let rules =
-        RuleSet::load_dir(data).map_err(|e| format!("règles de {} : {e}", data.display()))?;
+    let setup = content::setup(contents, data)?;
     let seed = seed.unwrap_or_else(|| {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64)
     });
     let t = Instant::now();
-    let sim = ofm_sim::new_game(&GenParams::preset(size), rules, seed)?;
+    let sim = setup.new_game(&GenParams::preset(size), seed)?;
     let created = t.elapsed();
     let world = sim.into_world();
     println!("graine {seed}");
@@ -674,6 +687,9 @@ fn info(path: &Path) -> Result<(), Box<dyn Error>> {
     let loaded = t.elapsed();
     println!("graine {}", w.meta.seed);
     println!("date du monde {}", w.meta.today);
+    for p in &w.packs {
+        println!("contenu {} {} ({})", p.name, p.version, p.id);
+    }
     let tables = [
         ("noms", w.names.len()),
         ("nations", w.nations.len()),
@@ -709,6 +725,8 @@ fn info(path: &Path) -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use ofm_rules::RuleSet;
+
     use super::*;
 
     fn args(s: &str) -> Vec<String> {
@@ -723,7 +741,8 @@ pub(crate) mod tests {
                 path: "monde.ofm".into(),
                 size: WorldSize::Demo,
                 seed: Some(42),
-                data: "data".into()
+                data: "data".into(),
+                contents: Vec::new(),
             })
         );
     }
@@ -736,7 +755,8 @@ pub(crate) mod tests {
                 path: "m.ofm".into(),
                 size: WorldSize::Standard,
                 seed: None,
-                data: "data".into()
+                data: "data".into(),
+                contents: Vec::new(),
             })
         );
     }
