@@ -40,6 +40,11 @@ const USAGE: &str = "usage :
   ofm ecarter|reintegrer <fichier> --joueur <nom>
   ofm presse <fichier> [--question <n> --reponse <n>]
   ofm demander <fichier> --objet transferts|salaires|temps
+  ofm recruteurs <fichier>
+  ofm suivre|delaisser <fichier> --joueur <nom> [--club <nom>] [--nation <nom>]
+  ofm prospecter <fichier> --competition <nom> [--poste GB|DC|LAT|MDF|MC|ML|MO|AIL|BU] [--age <n>]
+      [--semaines <n>]
+  ofm rappeler <fichier> --mission <n>
   ofm demissionner <fichier>
   ofm heberger <fichier> [--port <n>] [--delai <heures>]
   ofm palmares <fichier> [--nation <nom>]

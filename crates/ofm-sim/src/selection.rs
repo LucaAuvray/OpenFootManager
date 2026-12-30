@@ -476,6 +476,7 @@ mod tests {
         let before = pick(&w, home, f, 9).sheet;
         let (keeper, hurt) = (before.players[0], before.players[10]);
         let day = w.fixtures[f.index()].date;
+        let fit = w.persons[hurt.index()].fit_from;
         w.persons[hurt.index()].fit_from = day.add_days(1);
         let ban = |fixture| Ban {
             person: keeper,
@@ -490,6 +491,7 @@ mod tests {
         assert_eq!(after.suspended, [keeper]);
         w.persons[hurt.index()].fit_from = day;
         assert!(pick(&w, home, f, 9).sheet.players().contains(&hurt));
+        w.persons[hurt.index()].fit_from = fit;
         // a card in the cup does not count in the league
         let cup = (0..w.fixtures.len())
             .map(FixtureId::from_index)

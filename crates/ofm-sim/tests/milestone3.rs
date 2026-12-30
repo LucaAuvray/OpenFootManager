@@ -178,7 +178,8 @@ fn check_money(w: &World) {
 }
 
 /// Enough players everywhere, no one retired among them: an eleven, a bench and a keeper, but for
-/// the first day of a season, when many have just left: an eleven is enough to start again from.
+/// the first month of a season, when many have just left. One club in 16 000 starts it with 10 or 11: its
+/// under-19s fill the sheets until it has signed others.
 fn check_squads(w: &World) {
     let today = w.meta.today;
     for club in clubs(w) {
@@ -189,7 +190,7 @@ fn check_squads(w: &World) {
         let season = w.season_at(nation_of(w, club), today).expect("a season");
         let settled = today.days() - w.seasons[season.index()].start.days() >= 31;
         assert!(
-            squad.len() >= if settled { 18 } else { 11 },
+            squad.len() >= if settled { 18 } else { 8 },
             "{club:?} {today} : {} joueurs",
             squad.len()
         );

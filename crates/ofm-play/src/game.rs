@@ -623,14 +623,14 @@ mod tests {
         assert!(game.ready());
         assert_eq!(game.head(0).others[0].state, State::Away);
         let start = game.sim.world().meta.today;
-        for _ in 0..400 {
+        // not as long as it takes a board to dismiss someone
+        while game.sim.world().meta.today.days() - start.days() < 90 {
             if game.ready() {
                 assert!(game.day().iter().all(|(seat, _)| *seat == 0));
             } else {
                 game.obey(0, Ask::Continue);
             }
         }
-        assert!(game.sim.world().meta.today.days() - start.days() > 60);
         // his club played on without him, and he takes it back
         game.obey(1, Ask::Look(Screen::Room));
         assert!(!game.seats[1].away && !game.ready());

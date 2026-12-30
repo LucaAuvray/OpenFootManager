@@ -1,13 +1,14 @@
-use ofm_rules::{Attr, Position};
+use ofm_rules::{Attr, Curve, Position};
 use ofm_world::{
     Breach, ClauseKind, Contract, GenParams, Line, Marks, Penalty, Sanction, WorldSize, to_bytes,
 };
 
 use super::deal::{asking, pay_fee};
 use super::human::{expire, leaves_to_him};
-use super::player::{Offer, answer};
+use super::player::{Offer, answer, believed_value};
 use super::squad::Status;
 use super::*;
+use crate::scouting::Judge;
 use crate::test_support::{demo, rules};
 use crate::{Intent, Reaction, Refusal, Simulation, new_game};
 
@@ -60,6 +61,7 @@ fn talk(w: &World, club: ClubId, person: PersonId) -> Result<Deal, TalkEnd> {
     let when = (Mode::Window, start);
     negotiate(
         w,
+        &Judge::before_an_offer(w, club),
         &squad,
         &need,
         person,
@@ -766,7 +768,9 @@ fn a_human_buys_a_player_once_his_club_then_he_agree() {
     let him = player(&w, A, Status::Rotation);
     buyer(&mut w, B);
     let me = human(&mut w, B);
-    let q = quote(&w, B, him.person).unwrap();
+    let mut open = w.clone();
+    no_secrets(&mut open);
+    let q = quote(&open, B, him.person).unwrap();
     assert_eq!((q.way, q.start), (Way::Now, d(2026, 7, 11)));
     let price = q.price.unwrap();
     let offer = |fee: i64, wage: i64, seasons| {
@@ -1229,4 +1233,88 @@ fn a_club_whose_coach_recruits_buys_and_sells_nothing_on_its_own() {
     let limit = profile(w, NationId(0)).registration().squad;
     assert!(trimmed.len() == before.len() || trimmed.len() >= usize::from(limit));
     assert_eq!(w.validate(), Ok(()));
+}
+
+/// Everybody knows everything about everybody.
+fn no_secrets(w: &mut World) {
+    w.rules.scouting.margin = Curve(vec![[0, 0]]);
+}
+
+#[test]
+fn a_club_pays_for_the_player_it_believes_in() {
+    let mut w = world_on(d(2026, 7, 10));
+    w.rules.scouting.margin = Curve(vec![[0, 40]]);
+    w.rules.market.seller.key = 60_000; // no one will pay
+    let mut open = w.clone();
+    no_secrets(&mut open);
+    let (mut more, mut less) = (0, 0);
+    for owner in (0..12).map(ClubId) {
+        let him = player(&w, owner, Status::Key).person;
+        for club in (0..12).map(ClubId).filter(|c| *c != owner) {
+            for w in [&mut w, &mut open] {
+                buyer(w, club);
+            }
+            let most = |w: &World| match talk(w, club, him) {
+                Err(TalkEnd::TooExpensive { offered, .. }) => offered,
+                end => panic!("{end:?}"),
+            };
+            let truth = value(&w, him, w.meta.today);
+            let believed = believed_value(&w, him, &Judge::before_an_offer(&w, club).of(him));
+            assert_eq!(most(&w).cmp(&most(&open)), believed.cmp(&truth));
+            more += usize::from(believed > truth);
+            less += usize::from(believed < truth);
+        }
+    }
+    assert!(more > 20 && less > 20, "{more} {less}");
+}
+
+/// A club that turns an offer down says its price: no need to guess it any more.
+#[test]
+fn a_price_once_told_is_known() {
+    let mut w = world_on(d(2026, 7, 10));
+    w.rules.scouting.margin = Curve(vec![[0, 40]]);
+    let him = player(&w, A, Status::Rotation).person;
+    buyer(&mut w, B);
+    let me = human(&mut w, B);
+    let guessed = quote(&w, B, him).unwrap();
+    assert!(!guessed.told);
+    let mut sim = Simulation::new(w);
+    let offer = Proposal {
+        person: him,
+        loan: false,
+        fee: 1,
+        wage: 5_000,
+        seasons: 2,
+    };
+    let end = sim.submit(me, Intent::Offer(offer)).unwrap();
+    let Reaction::Failed(TalkEnd::TooExpensive { asked, .. }) = end else {
+        panic!("{end:?}");
+    };
+    let q = quote(sim.world(), B, him).unwrap();
+    assert!(q.told && q.price == Some(asked.into()), "{q:?} {asked}");
+    assert_ne!(q.price, guessed.price);
+}
+
+#[test]
+fn a_human_is_told_what_his_scouts_believe() {
+    let mut w = world_on(d(2026, 7, 10));
+    w.rules.scouting.margin = Curve(vec![[0, 40]]);
+    let mut open = w.clone();
+    no_secrets(&mut open);
+    let (mut prices, mut wages, mut places) = (0, 0, 0);
+    for owner in (0..12).map(ClubId).filter(|c| *c != B) {
+        for him in squad(&w, owner).members.iter().step_by(4).map(|m| m.person) {
+            let (Ok(told), Ok(truth)) = (quote(&w, B, him), quote(&open, B, him)) else {
+                continue;
+            };
+            assert_eq!(told.price.is_some(), truth.price.is_some());
+            prices += usize::from(told.price != truth.price);
+            wages += usize::from(told.wage != truth.wage);
+            places += usize::from(told.place != truth.place);
+        }
+    }
+    assert!(
+        prices > 5 && wages > 25 && places > 0,
+        "{prices} {wages} {places}"
+    );
 }

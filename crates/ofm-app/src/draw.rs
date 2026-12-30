@@ -229,13 +229,20 @@ fn bar(ui: &mut Ui, b: &Bar) {
             },
         );
         ui.allocate_ui_with_layout(
-            egui::vec2(28.0, 18.0),
+            egui::vec2(44.0, 18.0),
             Layout::right_to_left(Align::Center),
             |ui| ui.label(RichText::new(&b.text).strong().color(theme::tone(b.tone))),
         );
-        let share = b.value as f32 / b.max.max(1) as f32;
-        let bar = ProgressBar::new(share).fill(theme::tone(b.tone).gamma_multiply(0.75));
-        ui.add(bar.desired_height(7.0).corner_radius(2.0));
+        let share = |n: i32| n as f32 / b.max.max(1) as f32;
+        let color = theme::tone(b.tone);
+        let most = if b.sure < b.value { 0.3 } else { 0.75 };
+        let bar = ProgressBar::new(share(b.value)).fill(color.gamma_multiply(most));
+        let mut rect = ui.add(bar.desired_height(7.0).corner_radius(2.0)).rect;
+        if b.sure < b.value {
+            rect.set_width(rect.width() * share(b.sure));
+            ui.painter()
+                .rect_filled(rect, 2.0, color.gamma_multiply(0.75));
+        }
     });
     if !b.hint.is_empty() {
         response.response.on_hover_text(&b.hint);

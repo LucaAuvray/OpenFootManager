@@ -9,9 +9,10 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ofm_app::App;
 use ofm_play::{Ask, Desk, Order};
+use ofm_rules::Position;
 use ofm_sim::Intent;
 use ofm_view::view::{Block, Screen};
-use ofm_world::{ClubId, WorldSize};
+use ofm_world::{Brief, ClubId, CompetitionId, WorldSize};
 
 fn settle(h: &mut Harness<App>) {
     while h.state().busy() {
@@ -77,9 +78,42 @@ fn main() {
     h.state_mut()
         .order(Order::Ask(Ask::Take(ClubId(3), "Ada Lune".into())));
     settle(&mut h);
-    for _ in 0..days {
+    for day in 0..days {
         h.state_mut().order(Order::Ask(Ask::Continue));
         settle(&mut h);
+        if day > 0 {
+            continue;
+        }
+        // in charge from now on: the scouts leave
+        let abroad = Brief {
+            competition: CompetitionId(9),
+            position: Some(Position::Winger),
+            age: Some(23),
+            weeks: 4,
+        };
+        let wide = Brief {
+            competition: CompetitionId(0),
+            position: None,
+            age: Some(21),
+            weeks: 16,
+        };
+        for brief in [abroad, wide] {
+            h.state_mut()
+                .order(Order::Ask(Ask::Send(Box::new(Intent::Scout(brief)))));
+            settle(&mut h);
+        }
+        h.state_mut().open(Screen::Search(Default::default()));
+        settle(&mut h);
+        let links = h.state().view().expect("a screen").links();
+        let players = links.iter().filter_map(|s| match s {
+            Screen::Player(p) => Some(*p),
+            _ => None,
+        });
+        for person in players.skip(20).step_by(15).take(6) {
+            h.state_mut()
+                .order(Order::Ask(Ask::Send(Box::new(Intent::Follow(person)))));
+            settle(&mut h);
+        }
     }
     h.state_mut()
         .order(Order::Ask(Ask::Send(Box::new(Intent::Recruit(true)))));
@@ -95,6 +129,7 @@ fn main() {
         ("calendrier", Screen::Fixtures(club)),
         ("competitions", Screen::Competitions),
         ("transferts", Screen::Market),
+        ("recruteurs", Screen::Scouts(None)),
         ("finances", Screen::Finances(club)),
         ("club", Screen::Club(club)),
         ("staff", Screen::Staff(club)),

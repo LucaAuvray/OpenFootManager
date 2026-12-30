@@ -16,7 +16,7 @@ use crate::world::World;
 pub const SENIOR_SHAPE: [u8; Position::COUNT] = [3, 4, 4, 2, 3, 2, 2, 2, 3];
 pub const U19_SHAPE: [u8; Position::COUNT] = [2, 3, 3, 1, 2, 2, 1, 2, 2];
 pub const STAFF_PER_CLUB: u32 = Job::ALL.len() as u32;
-pub const PERSONS_PER_CLUB: u32 = 47;
+pub const PERSONS_PER_CLUB: u32 = 48;
 
 const fn total(shape: &[u8; Position::COUNT]) -> u32 {
     let (mut i, mut sum) = (0, 0);
@@ -628,13 +628,13 @@ mod tests {
         let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
         let count = |r| w.persons.iter().filter(|p| p.role == r).count();
         assert_eq!(w.persons.len(), 120_000);
-        assert_eq!(count(Role::Player), 108_930);
-        assert_eq!(w.persons.iter().filter(|p| p.is_staff()).count(), 2_386);
-        assert_eq!(count(Role::Referee), 1_930);
-        assert_eq!(count(Role::Journalist), 2_412);
-        assert_eq!(count(Role::Agent), 1_930);
-        assert_eq!(count(Role::Official), 2_412);
-        assert_eq!(w.contracts.len(), 23_500);
+        assert_eq!(count(Role::Player), 108_476);
+        assert_eq!(w.persons.iter().filter(|p| p.is_staff()).count(), 2_884);
+        assert_eq!(count(Role::Referee), 1_920);
+        assert_eq!(count(Role::Journalist), 2_400);
+        assert_eq!(count(Role::Agent), 1_920);
+        assert_eq!(count(Role::Official), 2_400);
+        assert_eq!(w.contracts.len(), 24_000);
         assert!(
             w.names.len() < w.persons.len(),
             "les noms doivent être internés"

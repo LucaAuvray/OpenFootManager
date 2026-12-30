@@ -1,0 +1,38 @@
+# Ce qu'un club sait des joueurs des autres, et ce que ses recruteurs lui apprennent. Parts en millièmes : 0, rien ;
+# 1 000, tout. Courbes comme dans finance.toml. Aucune étude ne chiffre l'erreur d'un rapport : ces valeurs sont les nôtres.
+
+# Part connue d'un joueur que personne n'est allé voir, selon l'endroit où il joue ; ou par sa réputation, si elle en
+# dit davantage : tout le monde connaît les vedettes.
+division = 600
+nation = 450
+abroad = 150
+free = 250
+fame = [[4_400, 0], [6_000, 400], [7_200, 800]]
+# Ce qu'il en reste pour un jeune d'un centre de formation, que personne ne voit jouer.
+academy = 400
+# Un ancien joueur du club, par jours depuis son départ.
+former = [[0, 950], [365, 700], [1_095, 0]]
+
+# Marge d'erreur sur le niveau et les attributs, en dixièmes de niveau, par part connue ; celle du potentiel, en part de la
+# première. Il en reste toujours une : seuls ses propres joueurs sont connus exactement.
+margin = [[0, 30], [150, 24], [450, 12], [600, 8], [800, 4], [950, 2], [1_000, 1]]
+potential = 1_500
+
+# Ce qu'un match entier apprend, en part de ce qui reste à apprendre ; selon la compétence du responsable du
+# recrutement ; pour un joueur entré en jeu ; et tant de joueurs regardés à la fois sans rien perdre.
+viewing = 200
+skill = [[1, 600], [10, 1_000], [20, 1_500]]
+bench = 300
+focus = 3
+# Ce qu'un rapport vaut encore, par jours depuis la dernière visite.
+fade = [[0, 1_000], [180, 950], [365, 800], [1_095, 300], [1_460, 0]]
+
+# Recruteurs d'un club, par réputation ; matchs qu'un recruteur voit en une semaine, au stade ou en vidéo : c'est aussi le
+# nombre de joueurs qu'il peut suivre.
+recruiters = [[1_000, 1], [4_000, 3], [6_000, 6], [8_000, 12]]
+matches = 4
+# Un rapport est complet à cette part connue ; un club garde au plus tant de rapports.
+complete = 900
+kept = 1_000
+# Avant une offre, un club de l'ordinateur est allé voir le joueur tant de fois.
+checks = 5

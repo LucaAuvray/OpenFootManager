@@ -258,3 +258,23 @@ texts = [
   "{joueur} prend les commandes à {club}.",
   "{club} nomme {joueur} entraîneur.",
 ]
+
+[[stories]]
+story = "report"
+group = "transfers"
+weight = 62
+stops = true
+texts = [
+  "Rapport complet sur {joueur} : vos recruteurs n'ont plus grand-chose à apprendre.",
+  "Vos recruteurs connaissent désormais {joueur} sur le bout des doigts. Leur rapport est complet.",
+]
+
+[[stories]]
+story = "scout_back"
+group = "transfers"
+weight = 62
+stops = true
+texts = [
+  "{competition} : votre recruteur est de retour. Joueurs observés : {nombre}.",
+  "Mission terminée en {competition}. Joueurs observés par votre recruteur : {nombre}.",
+]

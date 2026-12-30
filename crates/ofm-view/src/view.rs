@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use ofm_core::Date;
 use ofm_rules::{Group, Position};
 use ofm_sim::{Intent, Proposal, Reply};
-use ofm_world::{ClubId, EditionId, FixtureId, NationId, PersonId};
+use ofm_world::{Brief, ClubId, EditionId, FixtureId, NationId, PersonId};
 use serde::{Deserialize, Serialize};
 
 /// What can be looked at.
@@ -26,6 +26,8 @@ pub enum Screen {
     Competitions,
     Edition(EditionId),
     Market,
+    /// Where to send the next scout; his own league when none is said.
+    Scouts(Option<Brief>),
     Search(Search),
     Finances(ClubId),
     Club(ClubId),
@@ -62,6 +64,8 @@ pub enum Which {
     Ending,
     /// Put up for sale or unhappy.
     Leaving,
+    /// By his scouts.
+    Seen,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,7 +204,9 @@ pub struct Choice {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bar {
     pub label: String,
+    /// At most, and at least: the same when it is known.
     pub value: i32,
+    pub sure: i32,
     pub max: i32,
     /// Shown for the value.
     pub text: String,

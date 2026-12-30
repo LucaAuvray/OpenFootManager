@@ -7,6 +7,7 @@ use crate::economy::{Control, Finance, Market, Registration, TransferWindow, che
 use crate::life::{Life, Press};
 use crate::match_rules::MatchRules;
 use crate::news::NewsRules;
+use crate::scouting::ScoutingRules;
 use crate::tactics::Tactics;
 use crate::{DateRule, Interval};
 
@@ -329,6 +330,7 @@ pub struct RuleSet {
     pub life: Life,
     pub press: Press,
     pub news: NewsRules,
+    pub scouting: ScoutingRules,
     pub calendars: Vec<CalendarModel>,
     pub profiles: Vec<NationProfile>,
     /// Continental competitions; `None` when `data/continental/` is absent.
@@ -800,6 +802,7 @@ impl RuleSet {
             &read_file("dressing_room.toml")?,
             &read_file("press.toml")?,
             &read_file("news.toml")?,
+            &read_file("scouting.toml")?,
             &pairs(&calendars),
             &pairs(&nations),
         )?;
@@ -864,6 +867,7 @@ impl RuleSet {
         self.life.check().map_err(in_file("dressing_room.toml"))?;
         self.press.check().map_err(in_file("press.toml"))?;
         self.news.check().map_err(in_file("news.toml"))?;
+        self.scouting.check().map_err(in_file("scouting.toml"))?;
         ensure(!self.calendars.is_empty(), "", "aucun modèle de calendrier")
             .map_err(in_file("calendars/"))?;
         ensure(!self.profiles.is_empty(), "", "aucun profil de nation")
@@ -914,6 +918,7 @@ pub(crate) fn from_texts(
     life: &str,
     press: &str,
     news: &str,
+    scouting: &str,
     calendars: &[(&str, &str)],
     nations: &[(&str, &str)],
 ) -> Result<RuleSet, RulesError> {
@@ -931,6 +936,7 @@ pub(crate) fn from_texts(
         life: parse("dressing_room.toml", life)?,
         press: parse("press.toml", press)?,
         news: parse("news.toml", news)?,
+        scouting: parse("scouting.toml", scouting)?,
         calendars: calendars
             .iter()
             .map(|(file, text)| parse(file, text))
@@ -958,7 +964,7 @@ fn read_file(dir: &Path, rel: &str) -> Result<String, RulesError> {
 }
 
 /// The files at the root of the rules.
-const ROOT_FILES: [&str; 10] = [
+const ROOT_FILES: [&str; 11] = [
     "defaults.toml",
     "balance.toml",
     "match.toml",
@@ -969,6 +975,7 @@ const ROOT_FILES: [&str; 10] = [
     "dressing_room.toml",
     "press.toml",
     "news.toml",
+    "scouting.toml",
 ];
 
 /// A root file, or `folder/name.toml` with a plain name: never a way out of the folder.
@@ -1106,6 +1113,7 @@ mod tests {
             &read("dressing_room.toml"),
             &read("press.toml"),
             &read("news.toml"),
+            &read("scouting.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -1129,6 +1137,7 @@ mod tests {
             &read("dressing_room.toml"),
             &read("press.toml"),
             &read("news.toml"),
+            &read("scouting.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &nation)],
         )
@@ -1156,6 +1165,7 @@ mod tests {
             &read("dressing_room.toml"),
             &read("press.toml"),
             &read("news.toml"),
+            &read("scouting.toml"),
             &[("calendars/c.toml", &late)],
             &[("nations/x.toml", &read("nations/compact.toml"))],
         )
@@ -1200,6 +1210,7 @@ mod tests {
                 &read("dressing_room.toml"),
                 &read("press.toml"),
                 &read("news.toml"),
+                &read("scouting.toml"),
                 &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
                 &[("nations/x.toml", &nation)],
             )
@@ -1223,6 +1234,7 @@ mod tests {
             &read("dressing_room.toml"),
             &read("press.toml"),
             &read("news.toml"),
+            &read("scouting.toml"),
             &[("calendars/c.toml", &cal)],
             &[("nations/x.toml", &read("nations/compact.toml"))],
         )
@@ -1282,6 +1294,7 @@ mod tests {
                 &read("dressing_room.toml"),
                 &read("press.toml"),
                 &read("news.toml"),
+                &read("scouting.toml"),
                 &[("calendars/c.toml", &cal)],
                 &[("nations/x.toml", &nation)],
             )
@@ -1299,6 +1312,7 @@ mod tests {
             &read("dressing_room.toml"),
             &read("press.toml"),
             &read("news.toml"),
+            &read("scouting.toml"),
             &[("calendars/a.toml", &cal()), ("calendars/b.toml", &cal())],
             &[("nations/x.toml", &nation())],
         )
@@ -1326,6 +1340,7 @@ mod tests {
             &text("dressing_room.toml"),
             &text("press.toml"),
             &text("news.toml"),
+            &text("scouting.toml"),
             &[("calendars/c.toml", &read("calendars/calendar-year.toml"))],
             &[("nations/x.toml", &text("nations/compact.toml"))],
         )
@@ -1378,6 +1393,15 @@ mod tests {
                 "days = [3, 1]",
                 "ailments[0]",
             ),
+            (
+                "scouting.toml",
+                "[950, 2], [1_000, 1]]",
+                "[950, 2], [1_000, 0]]",
+                "margin",
+            ),
+            ("scouting.toml", "[150, 24]", "[150, 34]", "margin"),
+            ("scouting.toml", "abroad = 150", "abroad = 1_500", "abroad"),
+            ("scouting.toml", "focus = 3", "focus = 0", "focus"),
             (
                 "development.toml",
                 "kept = 953",

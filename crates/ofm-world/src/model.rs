@@ -200,14 +200,17 @@ pub enum Job {
     /// The academy.
     YouthCoach,
     Doctor,
+    /// What the club knows of the players of the others.
+    HeadScout,
 }
 
 impl Job {
-    pub const ALL: [Job; 4] = [
+    pub const ALL: [Job; 5] = [
         Job::HeadCoach,
         Job::FitnessCoach,
         Job::YouthCoach,
         Job::Doctor,
+        Job::HeadScout,
     ];
 }
 

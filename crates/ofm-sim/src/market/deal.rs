@@ -7,13 +7,16 @@ use ofm_world::{
     Payment, Penalty, PersonId, Pledge, Talk, TalkEnd, TeamKind, World, share,
 };
 
-use super::player::{Offer, answer, approachable, clubs_since, last_age, seasons_offered, value};
+use super::player::{
+    Offer, answer, approachable, believed_value, clubs_since, last_age, seasons_offered, value,
+};
 use super::squad::{Member, Need, Squad, Status, academy};
 use super::{Mode, contract_end, cut, season_start, sign};
 use crate::Simulation;
 use crate::finance::month_end;
 use crate::generation::LEAVES_ACADEMY;
 use crate::life::join;
+use crate::scouting::Judge;
 
 /// Youngest age of an international transfer, and of any transfer.
 const ADULT: i32 = 18;
@@ -205,8 +208,10 @@ pub(crate) fn offered(w: &World, club: ClubId, on: Date) -> Vec<(NationId, Perso
 }
 
 /// Talks for a player: what the three sides agree on, or why it ended.
+#[expect(clippy::too_many_arguments, reason = "two callers")]
 pub(crate) fn negotiate(
     w: &World,
+    judge: &Judge,
     squad: &Squad,
     need: &Need,
     person: PersonId,
@@ -219,6 +224,8 @@ pub(crate) fn negotiate(
     if p.fit_from.days() - start.days() > MEDICAL - 1 {
         return Err(TalkEnd::FailedMedical);
     }
+    // his own club knows him; this one believes what its scouts say
+    let seen = judge.of(person);
     let budget = w.account(squad.club).transfer_budget;
     let from = w.owner_contract(person, start.min(today.add_days(1)));
     let seller = from.map(|c| Squad::new(w, w.club_of(c), today));
@@ -234,7 +241,7 @@ pub(crate) fn negotiate(
         let hurry = if need.urgency >= 80 { 100 } else { 0 };
         let rich = if asked * 3 <= budget { 150 } else { 0 };
         let most = i64::from(rules.buyer) + hurry + rich;
-        let most = share(value(w, person, today), most);
+        let most = share(believed_value(w, person, &seen), most);
         let kept = just_arrived(w, contract, today);
         let (affordable, agreed) = (
             asked + agents(w, asked, 0) <= budget,
@@ -265,8 +272,8 @@ pub(crate) fn negotiate(
         }
     }
 
-    let place = squad.place(w, need.position, p.ability(), person);
-    let own = squad.wage(w, p.ability());
+    let place = squad.place(w, need.position, seen.level, person);
+    let own = squad.wage(w, seen.level);
     let room = squad.room(w);
     let mut deal = Deal {
         club: squad.club,

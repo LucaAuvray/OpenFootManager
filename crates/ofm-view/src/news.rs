@@ -114,6 +114,8 @@ pub(crate) fn news_screen(n: &News) -> Screen {
         Story::Ultimatum => Screen::Board,
         Story::Sanction => Screen::Finances(n.club),
         Story::CoachOut | Story::CoachIn => Screen::Club(n.club),
+        Story::Report => n.person.map_or(Screen::Market, Screen::Player),
+        Story::ScoutBack => Screen::Scouts(None),
     }
 }
 
@@ -130,7 +132,9 @@ pub fn news_tone(n: &News) -> Tone {
         | Story::Ultimatum
         | Story::Sanction => Tone::Bad,
         Story::Draw | Story::Suspension | Story::Expiry => Tone::Fair,
-        Story::Offer | Story::Answered | Story::Press => Tone::Accent,
+        Story::Offer | Story::Answered | Story::Press | Story::Report | Story::ScoutBack => {
+            Tone::Accent
+        }
         _ => Tone::Plain,
     }
 }

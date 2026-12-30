@@ -4,13 +4,14 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
+use ofm_rules::Position;
 use ofm_sim::{Demand, Intent, Refusal, Say, Simulation, Tell, board_view};
-use ofm_view::life::{board_lines, own_club, press_lines, reaction_lines, room_lines};
+use ofm_view::life::{board_lines, own_club, press_lines, reaction_lines, room_lines, scout_lines};
 use ofm_view::market::club_name;
-use ofm_view::matches::person_name;
+use ofm_view::matches::{person_name, position_text};
 use ofm_view::person::find_player;
-use ofm_view::{find_club, find_labelled};
-use ofm_world::{ClubId, PersonId, World, load, save};
+use ofm_view::{find_club, find_competition, find_labelled, find_nation};
+use ofm_world::{Brief, ClubId, CompetitionKind, PersonId, World, load, save};
 
 use crate::{Options, file_and_options};
 
@@ -30,6 +31,17 @@ pub enum Order {
     /// Reads the questions, or answers one: both numbers from 1.
     Press(Option<(u8, u8)>),
     Ask(Demand),
+    Scouts,
+    /// A player, his club and his nation; false to stop.
+    Follow(String, Option<String>, Option<String>, bool),
+    Prospect {
+        competition: String,
+        position: Option<Position>,
+        age: Option<u8>,
+        weeks: u8,
+    },
+    /// From 1, as `recruteurs` numbers them.
+    Recall(u8),
     Resign,
 }
 
@@ -50,6 +62,9 @@ const ASK: [(&str, Demand); 3] = [
     ("salaires", Demand::Wages),
     ("temps", Demand::Time),
 ];
+
+/// Weeks of a mission when none is said.
+const WEEKS: u8 = 8;
 
 /// The one value among `known` an option may take.
 fn one_of<T: Copy>(option: &str, value: &str, known: &[(&str, T)]) -> Result<T, String> {
@@ -87,6 +102,11 @@ pub fn parse(command: &str, rest: &[String]) -> Option<Result<(PathBuf, Order), 
         "reintegrer",
         "presse",
         "demander",
+        "recruteurs",
+        "suivre",
+        "delaisser",
+        "prospecter",
+        "rappeler",
         "demissionner",
     ];
     known.contains(&command).then(|| order(command, rest))
@@ -97,7 +117,36 @@ fn order(command: &str, rest: &[String]) -> Result<(PathBuf, Order), String> {
     let need = |value: Option<String>, what: &str| {
         value.ok_or_else(|| format!("{command} : {what} attendu"))
     };
+    let number = |value: String, option: &str| {
+        (value.parse::<u8>().ok().filter(|&n| n > 0))
+            .ok_or_else(|| format!("{option} : numéro attendu, pas « {value} »"))
+    };
     let order = match command {
+        "recruteurs" => {
+            values(command, &options, [])?;
+            Order::Scouts
+        }
+        "suivre" | "delaisser" => {
+            let [player, club, nation] =
+                values(command, &options, ["--joueur", "--club", "--nation"])?;
+            let player = need(player, "--joueur <nom>")?;
+            Order::Follow(player, club, nation, command == "suivre")
+        }
+        "prospecter" => {
+            let names = ["--competition", "--poste", "--age", "--semaines"];
+            let [competition, position, age, weeks] = values(command, &options, names)?;
+            let known = Position::ALL.map(|p| (position_text(p), p));
+            Order::Prospect {
+                competition: need(competition, "--competition <nom>")?,
+                position: (position.map(|p| one_of("--poste", &p, &known))).transpose()?,
+                age: age.map(|n| number(n, "--age")).transpose()?,
+                weeks: weeks.map_or(Ok(WEEKS), |n| number(n, "--semaines"))?,
+            }
+        }
+        "rappeler" => {
+            let [mission] = values(command, &options, ["--mission"])?;
+            Order::Recall(number(need(mission, "--mission <numéro>")?, "--mission")?)
+        }
         "diriger" => {
             let [club, nation, name] = values(command, &options, ["--club", "--nation", "--nom"])?;
             Order::TakeCharge((need(club, "--club <nom>")?, nation), name)
@@ -135,13 +184,11 @@ fn order(command: &str, rest: &[String]) -> Result<(PathBuf, Order), String> {
         "presse" => match values(command, &options, ["--question", "--reponse"])? {
             [None, None] => Order::Press(None),
             [question, reply] => {
-                let number = |value: Option<String>, option: &str| {
-                    let value = need(value, &format!("{option} <numéro>"))?;
-                    (value.parse::<u8>().ok().filter(|&n| n > 0))
-                        .ok_or_else(|| format!("{option} : numéro attendu, pas « {value} »"))
+                let told = |value: Option<String>, option: &str| {
+                    number(need(value, &format!("{option} <numéro>"))?, option)
                 };
-                let question = number(question, "--question")?;
-                Order::Press(Some((question, number(reply, "--reponse")?)))
+                let question = told(question, "--question")?;
+                Order::Press(Some((question, told(reply, "--reponse")?)))
             }
         },
         "demander" => {
@@ -174,6 +221,7 @@ pub fn run(path: &Path, order: &Order) -> Result<(), Box<dyn Error>> {
         Order::Room(club) => room_lines(&w, named_or_own(&w, club.as_ref())?),
         Order::Board(club) => board_lines(&w, named_or_own(&w, club.as_ref())?),
         Order::Press(None) => questions(&w)?,
+        Order::Scouts => scout_lines(&w, HUMAN, named_or_own(&w, None)?),
         order => {
             let mut sim = Simulation::new(w);
             let lines = act(&mut sim, order)?;
@@ -215,8 +263,37 @@ fn act(sim: &mut Simulation, order: &Order) -> Result<Vec<String>, String> {
             reply: reply - 1,
         },
         Order::Ask(demand) => Intent::Ask(*demand),
+        Order::Follow(name, club, nation, on) => {
+            let w = sim.world();
+            let nation = nation.as_deref();
+            let club = (club.as_deref().map(|c| find_club(w, c, nation))).transpose()?;
+            let nation = nation.map(|n| find_nation(w, n)).transpose()?;
+            let person = find_player(w, name, club, nation)?;
+            match on {
+                true => Intent::Follow(person),
+                false => Intent::Unfollow(person),
+            }
+        }
+        Order::Prospect {
+            competition,
+            position,
+            age,
+            weeks,
+        } => {
+            use CompetitionKind::{Continental, Cup, League};
+            let kinds = [League, Cup, Continental];
+            Intent::Scout(Brief {
+                competition: find_competition(sim.world(), Some(competition), &kinds)?,
+                position: *position,
+                age: *age,
+                weeks: *weeks,
+            })
+        }
+        Order::Recall(number) => Intent::Recall(number - 1),
         Order::Resign => Intent::Resign,
-        Order::Room(_) | Order::Board(_) | Order::Press(None) => unreachable!("only read"),
+        Order::Room(_) | Order::Board(_) | Order::Press(None) | Order::Scouts => {
+            unreachable!("only read")
+        }
     };
     match sim.submit(HUMAN, intent) {
         Ok(reaction) => Ok(reaction_lines(sim.world(), intent, reaction)),
@@ -318,6 +395,34 @@ mod tests {
             ),
             ("demander m.ofm --objet temps", Order::Ask(Demand::Time)),
             ("demissionner m.ofm", Order::Resign),
+            ("recruteurs m.ofm", Order::Scouts),
+            (
+                "suivre m.ofm --joueur Ada --club Orsk",
+                Order::Follow("Ada".into(), Some("Orsk".into()), None, true),
+            ),
+            (
+                "delaisser m.ofm --joueur Ada --nation Nivare",
+                Order::Follow("Ada".into(), None, Some("Nivare".into()), false),
+            ),
+            (
+                "prospecter m.ofm --competition Coupe --poste BU --age 21 --semaines 4",
+                Order::Prospect {
+                    competition: "Coupe".into(),
+                    position: Some(Position::Striker),
+                    age: Some(21),
+                    weeks: 4,
+                },
+            ),
+            (
+                "prospecter m.ofm --competition Coupe",
+                Order::Prospect {
+                    competition: "Coupe".into(),
+                    position: None,
+                    age: None,
+                    weeks: 8,
+                },
+            ),
+            ("rappeler m.ofm --mission 2", Order::Recall(2)),
         ] {
             assert_eq!(read(line), Ok(order), "{line}");
         }
@@ -330,6 +435,11 @@ mod tests {
             ("presse m.ofm --question 1", "--reponse"),
             ("presse m.ofm --question 0 --reponse 1", "numéro"),
             ("demissionner m.ofm --club Orsk", "option inconnue"),
+            ("suivre m.ofm", "--joueur"),
+            ("prospecter m.ofm --poste BU", "--competition"),
+            ("prospecter m.ofm --competition a --poste avant", "GB, DC"),
+            ("prospecter m.ofm --competition a --semaines 0", "numéro"),
+            ("rappeler m.ofm --mission un", "numéro"),
         ] {
             let error = read(line).expect_err(line);
             assert!(error.contains(problem), "{line} : {error}");
@@ -395,9 +505,52 @@ mod tests {
         let ask = act(&mut sim, &Order::Ask(Demand::Time));
         assert!(ask.unwrap_or_else(|e| vec![e])[0].contains("la direction"));
 
+        // his scouts: someone abroad is followed, a competition searched
+        let far = sim.world().senior_team(ClubId(9));
+        let far = sim.world().squad_at(far, sim.world().meta.today).next();
+        let who = person_name(sim.world(), far.unwrap());
+        let club_of_his = club_name(sim.world(), ClubId(9)).to_owned();
+        let nation = sim
+            .world()
+            .nation_of_team(sim.world().senior_team(ClubId(9)));
+        let nation = ofm_view::name_of(sim.world(), sim.world().nations[nation.index()].name);
+        let nation = nation.to_owned();
+        let follow = |on| {
+            Order::Follow(
+                who.clone(),
+                Some(club_of_his.clone()),
+                Some(nation.clone()),
+                on,
+            )
+        };
+        says(&act(&mut sim, &follow(true)).unwrap(), "chaque semaine");
+        assert!(act(&mut sim, &follow(true)).is_err());
+        let league = sim
+            .world()
+            .competitions
+            .iter()
+            .find(|c| c.tier == 1)
+            .unwrap();
+        let prospect = Order::Prospect {
+            competition: ofm_view::name_of(sim.world(), league.name).into(),
+            position: Some(Position::Striker),
+            age: None,
+            weeks: 2,
+        };
+        says(&act(&mut sim, &prospect).unwrap(), "2 semaines de matchs");
+        let scouts = |sim: &Simulation| scout_lines(sim.world(), HUMAN, club);
+        says(&scouts(&sim), &who);
+        says(&scouts(&sim), "mission 1, encore 2");
+        assert!(act(&mut sim, &Order::Recall(2)).is_err());
+
         // a match, a conference: no name is left to fill in
         let today = sim.world().meta.today;
         sim.advance_until(today.add_days(40));
+        says(&scouts(&sim), "rentré le");
+        assert!(scouts(&sim).iter().any(|l| l.contains("(BU, ")));
+        says(&act(&mut sim, &follow(false)).unwrap(), "n'est plus suivi");
+        says(&act(&mut sim, &prospect).unwrap(), "BU");
+        says(&act(&mut sim, &Order::Recall(1)).unwrap(), "rentre");
         let press = questions(sim.world()).unwrap();
         says(&press, "après");
         assert!(press.iter().all(|l| !l.contains('{')), "{press:?}");

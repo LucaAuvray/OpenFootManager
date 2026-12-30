@@ -15,6 +15,7 @@ mod medical;
 mod news;
 mod plan;
 mod rest;
+mod scouting;
 mod season;
 mod selection;
 mod training;
@@ -42,13 +43,14 @@ pub use life::{
     Reaction, Refusal, Say, Standing, Tell, TrustReasons, board_view, dressing_room, mind,
 };
 pub use market::{
-    Barrier, Proposal, Quote, Reply, Status, Way, extension, quote, release_cost, transfer_window,
-    value as player_value,
+    Barrier, Proposal, Quote, Reply, Status, Way, believed_value, extension, places, quote,
+    release_cost, transfer_window, value as player_value,
 };
 pub use matchday::{Live, Moment, Replay, live, replay};
 pub use medical::{Character, character, expected_return, injury_risk, load_at};
 pub use news::{News, Why, news, stops};
 pub use plan::{FEASIBILITY_SEASONS, check_feasibility, national_continental_weeks};
+pub use scouting::{Judge, Judgement, Means, means};
 pub use selection::{LineUp, Missing, energy_at, line_up, next_fixture, team_strength};
 pub use training::{next_week, week_plan};
 
@@ -367,6 +369,7 @@ impl Simulation {
             medical::train(self, &played);
             medical::admit(&mut self.world);
             market::day(self);
+            scouting::week(&mut self.world);
         }
         let kept = i32::from(self.world.rules.defaults.match_sheet_days);
         self.world.forget_sheets_before(today.add_days(1 - kept));

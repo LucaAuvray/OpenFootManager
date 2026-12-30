@@ -20,8 +20,9 @@ pub use economy::{
 pub use generate::{GenParams, WorldSize, generate};
 pub use ids::*;
 pub use life::{
-    Appointment, Bid, BoardMarks, Cause, Conference, Departure, Episode, Exit, Focus, Hurt,
-    Listing, Manager, NEUTRAL, Notice, Plan, Pledge, Promise, QUESTIONS, Question, Regime, Seat,
+    Appointment, Bid, BoardMarks, Brief, Cause, Conference, Departure, Episode, Exit, Focus, Hurt,
+    Listing, Manager, Mission, NEUTRAL, Notice, Plan, Pledge, Promise, QUESTIONS, Question, Regime,
+    Report, Seat,
 };
 pub use matches::{Ban, BanReason, Change, MatchSheet, PlayerSeason, SeasonDetail, TeamSheet};
 pub use model::*;

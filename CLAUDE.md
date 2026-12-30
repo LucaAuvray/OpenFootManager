@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 8 terminé** (multijoueur asynchrone), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
+**État : jalon 9 terminé** (recruteurs et rapports), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
 
 ## Documents de référence (source de vérité)
 
@@ -61,16 +61,17 @@ crates/
                `matches.rs` : feuilles des matchs récents, saison des joueurs, suspensions ;
                `economy.rs` : comptes des clubs, clauses, échéances, sanctions, discussions, budgets ;
                `life.rs` : sièges d'entraîneur, événements, promesses, départs, humains (équipe voulue, semaines,
-               offres reçues, décisions en match, feuille du match commencé) ;
+               offres reçues, décisions en match, feuille du match commencé, rapports, joueurs suivis et missions des recruteurs) ;
                `columns.rs` : tables sauvegardées par colonnes ; `content.rs` : ce qu'un contenu apporte à un nouveau monde
   ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, joueur, effectif,
                transferts, finances, palmares, coefficients, qualification, info ; `life.rs` : diriger, vestiaire,
-               direction, parler, reunion, ecarter, reintegrer, presse, demander, demissionner ; `content.rs` : contenu, greffon ; `host.rs` : heberger
+               direction, parler, reunion, ecarter, reintegrer, presse, demander, recruteurs, suivre, delaisser, prospecter, rappeler, demissionner ; `content.rs` : contenu, greffon ; `host.rs` : heberger
   ofm-rules/   règles en TOML (calendriers, formats, classement, match, tactiques, confédération),
                algorithmes purs (places continentales, phase de ligue, tableau final, coefficients) ;
                `economy.rs` : règles du marché, des finances, des effectifs et du contrôle ;
                `development.rs` : progression, entraînement, fatigue et risque de blessure ;
                `life.rs` : moral, confiance, paroles, direction, supporters, entraîneurs, presse ;
+               `scouting.rs` : ce qu'un club sait des joueurs des autres, ce qu'un match apprend ;
                `news.rs` : sujets et textes du fil d'actualités
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
                simulé par agenda dérivé, coupe,
@@ -87,7 +88,8 @@ crates/
                accumulée, risque, blessures à l'entraînement ; `life/` : ce que chaque match change au vestiaire et à la
                direction, entretiens et promesses, renvois et marché des entraîneurs, conférences,
                intentions d'un humain (`Simulation::submit`) ; `market/human.rs` : offres d'un humain et réponses aux
-               siennes ; `news.rs` : fil d'actualités et ce qui arrête les jours ; `matchday.rs` : match en direct (`live`)
+               siennes ; `scouting.rs` : ce qu'un club croit d'un joueur
+               (`Judge`), recruteurs d'un humain ; `news.rs` : fil d'actualités et ce qui arrête les jours ; `matchday.rs` : match en direct (`live`)
   ofm-view/    ce qu'une personne voit du monde, sans graphisme : textes (CLI et fenêtre) ; `view.rs` : un écran décrit en
                blocs ; `screens/` : une fonction pure par écran ; `film.rs` : le film d'un match
   ofm-content/ contenus communautaires, connus de la CLI et de la fenêtre, jamais du moteur : `files.rs` (dossier ou `.ofmpack`),
@@ -111,7 +113,7 @@ data/          règles livrées, lues par `ofm nouveau` puis copiées dans la pa
                calibration_targets_hold et nation_levels_are_calibrated), market.toml et finance.toml (valeur, salaires,
                négociation, recettes et dépenses, vérifiés par milestone3), development.toml (progression,
                entraînement, fatigue, vérifiés par milestone4), dressing_room.toml et press.toml (vestiaire, direction,
-               entraîneurs ; questions et réponses, vérifiés par milestone5), news.toml (sujets, textes et arrêts du fil d'actualités), match.toml (réglages du moteur, liste des
+               entraîneurs ; questions et réponses, vérifiés par milestone5), scouting.toml (recruteurs, vérifié par milestone9), news.toml (sujets, textes et arrêts du fil d'actualités), match.toml (réglages du moteur, liste des
                blessures, calibrés par ofm-match/tests/ et les deux tests précédents), tactics.toml
                (formations et rôles)
 ```
@@ -215,6 +217,10 @@ cargo run --release -p ofm-cli -- reunion monde.ofm --ton calme|encourager|exige
 cargo run --release -p ofm-cli -- ecarter monde.ofm --joueur <nom>     # reintegrer : l'inverse
 cargo run --release -p ofm-cli -- presse monde.ofm [--question <n> --reponse <n>]
 cargo run --release -p ofm-cli -- demander monde.ofm --objet transferts|salaires|temps
+cargo run --release -p ofm-cli -- recruteurs monde.ofm                 # moyens, missions, joueurs suivis, rapports
+cargo run --release -p ofm-cli -- suivre monde.ofm --joueur <nom> [--club <nom>] [--nation <nom>]  # delaisser : l'inverse
+cargo run --release -p ofm-cli -- prospecter monde.ofm --competition <nom> [--poste GB|DC|LAT|MDF|MC|ML|MO|AIL|BU] [--age <n>] [--semaines <n>]
+cargo run --release -p ofm-cli -- rappeler monde.ofm --mission <n>
 cargo run --release -p ofm-cli -- demissionner monde.ofm
 cargo run --release -p ofm-cli -- heberger monde.ofm [--port <n>] [--delai <heures>]  # partie partagée, sans fenêtre
 cargo run --release -p ofm-cli -- palmares monde.ofm [--nation <nom>]

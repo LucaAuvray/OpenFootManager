@@ -2,7 +2,7 @@
 //! what they were promised, the coaches who left, and the managers played by humans.
 
 use ofm_core::Date;
-use ofm_rules::{Context, ELEVEN, Family, Life, MAX_SQUAD, Orders, RuleSet, Weeks};
+use ofm_rules::{Context, ELEVEN, Family, Life, MAX_SQUAD, Orders, Position, RuleSet, Weeks};
 use serde::{Deserialize, Serialize};
 
 use crate::economy::{Interest, Marks};
@@ -256,6 +256,51 @@ pub struct Manager {
     pub infirmary: Vec<Hurt>,
     /// His match of today once it is under way: the teams no longer change, whatever others do.
     pub kick_off: Option<Box<MatchSheet>>,
+    /// Sorted by player.
+    pub reports: Vec<Report>,
+    /// Players his scouts go to see every week.
+    pub followed: Vec<PersonId>,
+    /// Those who came back lately included.
+    pub missions: Vec<Mission>,
+}
+
+/// What the scouts of a club made of a player they went to see.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    pub person: PersonId,
+    /// The last time.
+    pub on: Date,
+    /// Matches.
+    pub seen: u8,
+    /// Thousandths of what there is to know, that day.
+    pub learnt: u16,
+    /// The day nothing worth knowing was left.
+    pub done: Option<Date>,
+}
+
+/// Whom a scout is sent to look for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Brief {
+    pub competition: CompetitionId,
+    pub position: Option<Position>,
+    /// At most.
+    pub age: Option<u8>,
+    /// Weeks with matches.
+    pub weeks: u8,
+}
+
+/// A scout away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mission {
+    pub brief: Brief,
+    pub since: Date,
+    /// Weeks left.
+    pub left: u8,
+    /// Players he has seen, and the best of them.
+    pub found: u16,
+    pub best: Option<PersonId>,
+    /// The day he came back.
+    pub back: Option<Date>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -331,6 +376,9 @@ impl Manager {
             options: Vec::new(),
             infirmary: Vec::new(),
             kick_off: None,
+            reports: Vec::new(),
+            followed: Vec::new(),
+            missions: Vec::new(),
         }
     }
 }
@@ -529,6 +577,16 @@ impl World {
                 "managers",
                 i,
                 "offre ou joueur inconnus",
+            )?;
+            let held = |b: &Brief| b.competition.index() < self.competitions.len();
+            ensure(
+                m.reports.is_sorted_by(|a, b| a.person < b.person)
+                    && (m.reports.iter()).all(|r| player(r.person) && r.learnt <= 1_000)
+                    && m.followed.iter().all(|p| player(*p))
+                    && (m.missions.iter()).all(|s| held(&s.brief) && s.best.is_none_or(player)),
+                "managers",
+                i,
+                "rapport ou mission impossibles",
             )?;
             if let Some(sheet) = &m.kick_off {
                 self.check_sheet(sheet, "managers", i)?;

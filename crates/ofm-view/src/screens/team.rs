@@ -2,8 +2,8 @@
 
 use ofm_rules::{Family, Intensity, Orders, Programme, WeekKind, WeekPlan};
 use ofm_sim::{
-    Climate, Intent, LineUp, Missing, Tell, dressing_room, energy_at, line_up, next_week,
-    player_value, week_plan,
+    Climate, Intent, Judgement, LineUp, Missing, Tell, believed_value, dressing_room, energy_at,
+    line_up, next_week, week_plan,
 };
 use ofm_world::{ClubId, ContractKind, PersonId, Plan, Position, TeamId, TeamKind};
 
@@ -36,6 +36,45 @@ pub(super) fn level_cell(level: i32) -> Cell {
     Cell::num(level, level_text(level))
 }
 
+/// A level between two bounds, sorted by what is believed.
+fn guessed_cell(level: i32, (low, high): (i32, i32)) -> Cell {
+    if low == high {
+        return level_cell(level);
+    }
+    let text = format!("{} à {}", level_text(low), level_text(high));
+    Cell::num(level, text)
+}
+
+/// His level as the one who looks knows it.
+pub(super) fn seen_level(j: &Judgement) -> Cell {
+    guessed_cell(j.level, j.range())
+}
+
+pub(super) fn seen_potential(j: &Judgement) -> Cell {
+    guessed_cell(j.potential, j.hopes())
+}
+
+/// Money nobody told him is only an estimate.
+fn about(j: &Judgement, amount: i64) -> Cell {
+    let text = money(amount);
+    Cell::num(
+        amount,
+        if j.margin == 0 {
+            text
+        } else {
+            format!("env. {text}")
+        },
+    )
+}
+
+pub(super) fn seen_value(eye: &Eye, person: PersonId, j: &Judgement) -> Cell {
+    about(j, believed_value(eye.w, person, j))
+}
+
+pub(super) fn seen_wage(j: &Judgement, weekly: u32) -> Cell {
+    about(j, j.amount(weekly.into()))
+}
+
 pub(super) fn trend_cell(eye: &Eye, person: PersonId) -> Cell {
     let by = trend(eye.w, person);
     let tone = match by {
@@ -50,14 +89,17 @@ pub(super) fn trend_cell(eye: &Eye, person: PersonId) -> Cell {
 
 fn table(eye: &Eye, team: TeamId, name: &'static str) -> Table {
     let (w, today) = (eye.w, eye.today);
-    let mut people: Vec<PersonId> = (w.squad_at(team, today))
+    // what only a club sees of its players
+    let own = eye.owns(w.teams[team.index()].club);
+    let mut people: Vec<(PersonId, Judgement)> = (w.squad_at(team, today))
         .filter(|p| w.persons[p.index()].is_player())
+        .map(|p| (p, eye.judge.of(p)))
         .collect();
-    people.sort_by_key(|p| {
+    people.sort_by_key(|(p, seen)| {
         let of = &w.persons[p.index()];
-        (of.best_position(), std::cmp::Reverse(of.ability()), *p)
+        (of.best_position(), std::cmp::Reverse(seen.level), *p)
     });
-    let rows = people.iter().map(|&p| {
+    let rows = people.iter().map(|&(p, seen)| {
         let of = &w.persons[p.index()];
         let [matches, minutes, goals, assists, _, ratings] = season_sums(w, team, p);
         let form = i32::from(energy_at(of, today, &w.rules) / 10);
@@ -74,14 +116,20 @@ fn table(eye: &Eye, team: TeamId, name: &'static str) -> Table {
         {
             state = Cell::new(format!("prêté par {}", club_name(w, w.club_of(owner))));
         }
-        vec![
+        let mut row = vec![
             place_cell(of.best_position()),
             eye.who(p),
             Cell::count(of.birth.age_on(today)),
-            level_cell(of.ability()),
-            trend_cell(eye, p),
-            Cell::num(form, format!("{form} %")).tone(grade(form, 80, 92)),
-            Cell::num(of.mood, of.mood.to_string()).tone(grade(of.mood.into(), 40, 60)),
+            seen_level(&seen),
+        ];
+        if own {
+            row.extend([
+                trend_cell(eye, p),
+                Cell::num(form, format!("{form} %")).tone(grade(form, 80, 92)),
+                Cell::num(of.mood, of.mood.to_string()).tone(grade(of.mood.into(), 40, 60)),
+            ]);
+        }
+        row.extend([
             Cell::num(matches, matches.to_string()).hint(format!("{minutes} minutes")),
             Cell::count(goals),
             Cell::count(assists),
@@ -89,33 +137,39 @@ fn table(eye: &Eye, team: TeamId, name: &'static str) -> Table {
                 0 => Cell::num(0, "—").tone(Tone::Muted),
                 _ => Cell::num(rating, hundredths(rating)).tone(grade(rating, 620, 700)),
             },
-            Cell::num(player_value(w, p, today), money(player_value(w, p, today))),
-            contract.map_or("".into(), |c| {
-                Cell::num(c.weekly_wage, money(c.weekly_wage.into()))
-            }),
+            seen_value(eye, p, &seen),
+            contract.map_or("".into(), |c| seen_wage(&seen, c.weekly_wage)),
             contract.map_or("".into(), |c| Cell::num(c.end.days(), short(c.end))),
             state,
-        ]
+        ]);
+        row
     });
-    Table {
-        name: name.into(),
-        columns: vec![
-            Column::text("Poste"),
-            Column::text("Joueur"),
-            Column::number("Âge"),
-            Column::number("Niveau").hint("Sur 20, à son meilleur poste"),
+    let mut columns = vec![
+        Column::text("Poste"),
+        Column::text("Joueur"),
+        Column::number("Âge"),
+        Column::number("Niveau").hint("Sur 20, à son meilleur poste"),
+    ];
+    if own {
+        columns.extend([
             Column::number("Par an").hint("Progression au rythme actuel"),
             Column::number("Forme").hint("Énergie retrouvée depuis son dernier match"),
             Column::number("Moral").hint("Sur 100"),
-            Column::number("Matchs"),
-            Column::number("Buts"),
-            Column::number("Passes").hint("Passes décisives"),
-            Column::number("Note").hint("Moyenne de la saison"),
-            Column::number("Valeur"),
-            Column::number("Salaire").hint("Par semaine"),
-            Column::number("Contrat").hint("Dernier jour"),
-            Column::text("État"),
-        ],
+        ]);
+    }
+    columns.extend([
+        Column::number("Matchs"),
+        Column::number("Buts"),
+        Column::number("Passes").hint("Passes décisives"),
+        Column::number("Note").hint("Moyenne de la saison"),
+        Column::number("Valeur"),
+        Column::number("Salaire").hint("Par semaine"),
+        Column::number("Contrat").hint("Dernier jour"),
+        Column::text("État"),
+    ]);
+    Table {
+        name: name.into(),
+        columns,
         rows: rows.collect(),
         marked: Vec::new(),
     }

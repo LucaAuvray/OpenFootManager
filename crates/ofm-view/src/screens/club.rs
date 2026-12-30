@@ -132,10 +132,8 @@ pub fn takeable(w: &World, manager: Option<usize>, club: ClubId) -> Result<(), S
         return Err("Club inconnu".into());
     }
     let eye = Eye {
-        w,
-        manager,
         club: None,
-        today: w.meta.today,
+        ..Eye::new(w, manager)
     };
     take(&eye, club).blocked.map_or(Ok(()), Err)
 }
@@ -144,10 +142,8 @@ pub fn takeable(w: &World, manager: Option<usize>, club: ClubId) -> Result<(), S
 /// where he last did.
 pub fn openings(w: &World, manager: usize) -> Vec<ClubId> {
     let eye = Eye {
-        w,
-        manager: Some(manager),
         club: None,
-        today: w.meta.today,
+        ..Eye::new(w, Some(manager))
     };
     let person = w.managers[manager].person;
     let Some(last) = w.contracts_of_person(person).last() else {
@@ -364,6 +360,10 @@ pub(super) fn staff(eye: &Eye, club: ClubId) -> Page {
                 Job::FitnessCoach => ("Préparateur physique", "Progrès physiques, blessures"),
                 Job::YouthCoach => ("Responsable des jeunes", "Progrès du centre de formation"),
                 Job::Doctor => ("Médecin", "Durée des blessures"),
+                Job::HeadScout => (
+                    "Responsable du recrutement",
+                    "Ce que les recruteurs apprennent à chaque match",
+                ),
             };
             let of = match w.teams[team.index()].kind {
                 TeamKind::Senior => "équipe première",
@@ -414,6 +414,7 @@ pub(super) fn board(eye: &Eye, club: ClubId) -> Page {
     let bars = vec![Bar {
         label: "Confiance".into(),
         value: confidence,
+        sure: confidence,
         max: 100,
         text: confidence.to_string(),
         tone: match v.confidence {

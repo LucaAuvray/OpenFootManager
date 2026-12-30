@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use ofm_content::{Files, Pack, Plugins, Problem};
 use ofm_rules::RuleSet;
-use ofm_sim::{Simulation, new_game, outlook};
+use ofm_sim::{Judge, Simulation, believed_value, new_game, outlook, player_value};
 use ofm_view::view;
 use ofm_view::view::{Block, Screen, Tone, View};
 use ofm_world::{ClubId, GenParams, PersonId, WorldSize};
@@ -125,6 +125,55 @@ fn a_script_shows_a_screen_like_those_of_the_game() {
             .any(|b| matches!(b, Block::Bars(bars) if bars[0].text == "30"))
     );
     assert!(*sim.world() == before, "a script changed the world");
+}
+
+/// A script knows no more than the manager who looks at its screen.
+#[test]
+fn a_script_is_told_what_the_scouts_believe() {
+    let (mut sim, me) = game();
+    let body = r##"
+        let rows = [];
+        for c in [my_club(), 9] {
+            for p in squad(c) {
+                rows.push([c, p.id, p.level, p.potential, p.value, p.wage, attribute(p.id, "passing"), p.known]);
+            }
+        }
+        [#{ table: #{ columns: ["Club", "Joueur", "", "", "", "", "", ""], rows: rows } }]
+        "##;
+    let v = shown(&mut sim, me, body);
+    assert_eq!(failure(&v), None);
+    let w = sim.world();
+    let judge = Judge::new(w, Some(ClubId(3)));
+    let (mut own, mut others, mut wrong) = (0, 0, 0);
+    for row in &table(&v).rows {
+        let told: Vec<i64> = row.iter().map(|c| c.text.parse().unwrap()).collect();
+        let person = PersonId(told[1] as u32);
+        let (p, seen) = (&w.persons[person.index()], judge.of(person));
+        let truth = [
+            p.ability().into(),
+            outlook(w, person, w.meta.today).into(),
+            player_value(w, person, w.meta.today),
+        ];
+        let passing = p.attr(ofm_world::Attr::Passing);
+        if told[0] == 3 {
+            own += 1;
+            assert_eq!((&told[2..5], told[6]), (&truth[..], passing.into()));
+            assert_eq!(told[7], 100);
+        } else {
+            others += 1;
+            wrong += u32::from(told[2..5] != truth);
+            assert_eq!(told[2], i64::from(seen.level));
+            assert_eq!(told[3], i64::from(seen.potential));
+            assert_eq!(told[4], believed_value(w, person, &seen));
+            let (low, high) = seen.attr(p, ofm_world::Attr::Passing);
+            assert!((low.into()..=high.into()).contains(&told[6]));
+            assert!(told[7] < 100);
+        }
+    }
+    assert!(
+        own > 15 && others > 15 && wrong > others / 2,
+        "{own} {others} {wrong}"
+    );
 }
 
 #[test]

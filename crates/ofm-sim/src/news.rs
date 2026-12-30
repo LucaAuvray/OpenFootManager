@@ -11,6 +11,7 @@ use ofm_world::{
 };
 
 use crate::life::ONE_SIDED;
+use crate::scouting;
 
 /// The reason that goes with a story.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -345,6 +346,21 @@ fn office(w: &World, club: ClubId, out: &mut Vec<News>) {
             until: Some(b.until),
             why: Some(Why::Deal(b.kind)),
             ..News::new(b.on, Story::Offer, club)
+        }));
+        let done = |p: &PersonId| {
+            let r = m.reports.binary_search_by_key(p, |r| r.person).ok()?;
+            Some((*p, m.reports[r].done?))
+        };
+        out.extend(m.followed.iter().filter_map(done).map(|(p, on)| News {
+            person: Some(p),
+            ..News::new(on, Story::Report, club)
+        }));
+        let back = m.missions.iter().filter_map(|s| Some((s, s.back?)));
+        out.extend(back.map(|(s, on)| News {
+            person: s.best,
+            edition: scouting::latest(w, s.brief.competition),
+            number: s.found.into(),
+            ..News::new(on, Story::ScoutBack, club)
         }));
         if let Some(press) = &m.press {
             let asked = press.questions.iter().flatten();

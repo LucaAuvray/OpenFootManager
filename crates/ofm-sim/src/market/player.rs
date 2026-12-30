@@ -6,6 +6,7 @@ use ofm_world::{Cause, ClubId, ContractKind, Marks, NationId, PersonId, World, s
 
 use super::squad::Status;
 use crate::development::outlook;
+use crate::scouting::Judgement;
 
 /// Ages at which players without a contract stop, and what a goalkeeper adds.
 const LAST_AGES: (i32, i32) = (34, 38);
@@ -13,10 +14,20 @@ const KEEPER_EXTRA: i32 = 2;
 
 /// Price of a player between clubs that have no reason to hurry.
 pub fn value(w: &World, person: PersonId, on: Date) -> i64 {
+    let ability = w.persons[person.index()].ability();
+    price(w, person, on, ability, outlook(w, person, on))
+}
+
+/// The same for a club that is not sure of him.
+pub fn believed_value(w: &World, person: PersonId, j: &Judgement) -> i64 {
+    price(w, person, w.meta.today, j.level, j.potential)
+}
+
+fn price(w: &World, person: PersonId, on: Date, ability: i32, potential: i32) -> i64 {
     let (p, rules) = (&w.persons[person.index()], &w.rules.market);
     let age = i64::from(p.birth.age_on(on));
-    let ability = i64::from(p.ability());
-    let hope = i64::from(outlook(w, person, on)) - ability;
+    let ability = i64::from(ability);
+    let hope = i64::from(potential) - ability;
     let level = ability + share(hope, rules.promise.at(age));
     let left = w.owner_contract(person, on).map_or(0, |c| {
         i64::from(w.contracts[c.index()].end.days() - on.days())

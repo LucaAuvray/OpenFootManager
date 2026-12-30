@@ -1,13 +1,17 @@
 //! The dressing room, the board and the press as text, and what an intent changed.
 
 use ofm_sim::{
-    Climate, Demand, Echo, Heard, Intent, Mind, Reaction, Say, board_view, dressing_room, mind,
+    Climate, Demand, Echo, Heard, Intent, Judge, Mind, Reaction, Say, board_view, dressing_room,
+    means, mind,
 };
-use ofm_world::{BoardMarks, Cause, ClubId, Conference, Exit, PersonId, Pledge, Question, World};
+use ofm_world::{
+    BoardMarks, Brief, Cause, ClubId, Conference, Exit, PersonId, Pledge, Question, World,
+};
 
 use crate::market::{club_name, end_text, money};
-use crate::matches::person_name;
-use crate::{score_text, short, signed, team_name};
+use crate::matches::{person_name, position_text};
+use crate::person::level_text;
+use crate::{name_of, score_text, short, signed, team_name};
 
 /// The club he coaches, from tomorrow at the latest.
 pub fn own_club(w: &World, manager: usize) -> Option<ClubId> {
@@ -24,6 +28,82 @@ pub fn say_text(say: Say) -> &'static str {
         Say::PromiseTime => "votre promesse de temps de jeu",
         Say::PromiseExit => "votre promesse d'un départ",
     }
+}
+
+/// Whom a scout looks for, and where.
+pub fn brief_text(w: &World, b: &Brief) -> String {
+    let competition = &w.competitions[b.competition.index()];
+    let mut text = name_of(w, competition.name).to_owned();
+    if let Some(nation) = competition.nation {
+        text += &format!(" ({})", name_of(w, w.nations[nation.index()].name));
+    }
+    if let Some(at) = b.position {
+        text += &format!(", {}", position_text(at));
+    }
+    if let Some(age) = b.age {
+        text += &format!(", {age} ans au plus");
+    }
+    text
+}
+
+/// The scouts of a manager, whom they follow and what they have seen.
+pub fn scout_lines(w: &World, manager: usize, club: ClubId) -> Vec<String> {
+    let (m, now, judge) = (
+        &w.managers[manager],
+        means(w, manager, club),
+        Judge::new(w, Some(club)),
+    );
+    let level = |(low, high): (i32, i32)| format!("{} à {}", level_text(low), level_text(high));
+    let player = |p: PersonId| {
+        let (of, seen) = (&w.persons[p.index()], judge.of(p));
+        format!(
+            "  {} ({}, {} ans, {}) : niveau {}, potentiel {}, connu à {} %",
+            person_name(w, p),
+            position_text(of.best_position()),
+            of.birth.age_on(w.meta.today),
+            (w.club_on(p, w.meta.today)).map_or("sans club", |c| club_name(w, c)),
+            level(seen.range()),
+            level(seen.hopes()),
+            seen.known / 10
+        )
+    };
+    let mut lines = vec![format!(
+        "{} : {} recruteurs, dont {} en mission ; {} joueurs suivis sur {} possibles",
+        club_name(w, club),
+        now.scouts,
+        now.away,
+        m.followed.len(),
+        now.places
+    )];
+    let mut away = 0;
+    for s in &m.missions {
+        let when = match s.back {
+            Some(day) => format!("rentré le {}", short(day)),
+            None => {
+                away += 1;
+                format!("mission {away}, encore {} semaines de matchs", s.left)
+            }
+        };
+        let best = s
+            .best
+            .map(|p| format!(", le mieux noté : {}", person_name(w, p)));
+        lines.push(format!(
+            "  {} : {when}, joueurs vus : {}{}",
+            brief_text(w, &s.brief),
+            s.found,
+            best.unwrap_or_default()
+        ));
+    }
+    lines.push("Joueurs suivis :".into());
+    lines.extend(m.followed.iter().map(|p| player(*p)));
+    if m.followed.is_empty() {
+        lines.push("  personne".into());
+    }
+    let mut latest: Vec<_> = m.reports.iter().collect();
+    latest.sort_by_key(|r| std::cmp::Reverse((r.on, r.learnt, r.person)));
+    lines.push(format!("Derniers rapports, sur {} :", latest.len()));
+    lines.extend(latest.iter().take(20).map(|r| player(r.person)));
+    lines
 }
 
 pub fn reaction_lines(w: &World, intent: Intent, reaction: Reaction) -> Vec<String> {
@@ -91,6 +171,19 @@ pub fn reaction_lines(w: &World, intent: Intent, reaction: Reaction) -> Vec<Stri
         (Intent::Reply { club, .. }, Reaction::Withdrawn(barrier)) => {
             format!("{} retire son offre : {barrier}", club_name(w, club))
         }
+        (Intent::Follow(p), _) => {
+            format!(
+                "un recruteur ira voir {} chaque semaine, s'il joue",
+                name(p)
+            )
+        }
+        (Intent::Unfollow(p), _) => format!("{} n'est plus suivi", name(p)),
+        (Intent::Scout(brief), _) => format!(
+            "un recruteur part {} semaines de matchs : {}",
+            brief.weeks,
+            brief_text(w, &brief)
+        ),
+        (Intent::Recall(_), _) => "votre recruteur rentre".into(),
         (_, Reaction::Resigned) => "vous démissionnez".into(),
         _ => "c'est noté".into(),
     };

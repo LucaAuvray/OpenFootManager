@@ -335,6 +335,7 @@ fn bar(value: Dynamic) -> Read<Bar> {
         tone: text("tone")?.map_or(Ok(Tone::Plain), |t| tone(&t))?,
         hint: text("hint")?.unwrap_or_default(),
         value,
+        sure: value,
         max,
     })
 }

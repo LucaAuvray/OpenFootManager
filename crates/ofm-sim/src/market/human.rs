@@ -14,11 +14,14 @@ use super::deal::{
     Barrier, Deal, LEAST_WAGE, MEDICAL, agents, asking, barrier, can_be_lent, conclude,
     just_arrived, release_player, round_amount,
 };
-use super::player::{Offer, answer, approachable, expected_wage, seasons_offered, value};
+use super::player::{
+    Offer, answer, approachable, believed_value, expected_wage, seasons_offered, value,
+};
 use super::renew::latest_end;
 use super::squad::{Squad, Status};
 use super::{AHEAD, contract_end, cut, transfer_window};
 use crate::life::feel;
+use crate::scouting::{Judge, Judgement};
 use crate::{Reaction, Refusal, Simulation};
 
 /// Longest contract a human can think of, in seasons.
@@ -63,6 +66,8 @@ pub struct Quote {
     pub start: Date,
     /// What his club will ask; none when it will not sell.
     pub price: Option<i64>,
+    /// The price is no guess: a clause, a player for sale, or his club has just said it.
+    pub told: bool,
     /// His club would lend him.
     pub loan: bool,
     /// Another human coaches him: the price is only a guess, he will answer himself.
@@ -145,6 +150,27 @@ fn shown(w: &World, asked: i64) -> i64 {
     round_amount(share(asked, w.rules.market.human.margin))
 }
 
+/// Whether a human asks a price for his player, for all to see.
+fn on_sale(w: &World, club: ClubId, person: PersonId) -> bool {
+    w.recruiter(club).is_some_and(|m| {
+        let listed = w.managers[m].listed.iter();
+        { listed }.any(|l| l.person == person && l.price.is_some())
+    })
+}
+
+/// Whether his club has turned down an offer of this one lately, and said its price.
+fn has_heard(w: &World, club: ClubId, person: PersonId) -> bool {
+    (w.talks.iter()).any(|t| {
+        t.club == club && t.person == person && matches!(t.end, TalkEnd::TooExpensive { .. })
+    })
+}
+
+/// A price a club has not been told: as far from the truth as its idea of his value.
+fn guess(w: &World, person: PersonId, seen: &Judgement, asked: i64) -> i64 {
+    let truth = value(w, person, w.meta.today).max(1);
+    round_amount(asked * believed_value(w, person, seen) / truth)
+}
+
 /// What a human knows before he makes an offer, or why he cannot make any.
 pub fn quote(w: &World, club: ClubId, person: PersonId) -> Result<Quote, Barrier> {
     let today = w.meta.today;
@@ -154,14 +180,17 @@ pub fn quote(w: &World, club: ClubId, person: PersonId) -> Result<Quote, Barrier
     if seasons == 0 {
         return Err(Barrier::Retiring);
     }
-    let (mut price, mut loan, mut human) = (None, false, false);
+    let seen = Judge::new(w, Some(club)).of(person);
+    let (mut price, mut told, mut loan, mut human) = (None, false, false, false);
     if let (Way::Now, Some(id)) = (way, contract) {
         let seller = Squad::new(w, w.club_of(id), today);
         let (asked, clause) = asking(w, person, &seller, club, id, today);
         human = w.recruiter(seller.club).is_some();
+        told = clause || on_sale(w, seller.club, person) || has_heard(w, club, person);
         price = asked
             .filter(|_| clause || human || !just_arrived(w, id, today))
-            .map(|a| if clause || human { a } else { shown(w, a) });
+            .map(|a| if clause || human { a } else { shown(w, a) })
+            .map(|a| if told { a } else { guess(w, person, &seen, a) });
         loan = human || lends(w, &seller, person, id, today);
     }
     let p = &w.persons[person.index()];
@@ -169,13 +198,22 @@ pub fn quote(w: &World, club: ClubId, person: PersonId) -> Result<Quote, Barrier
         way,
         start,
         price,
+        told,
         loan,
         human,
-        wage: expected_wage(w, person, today, false),
+        wage: seen.amount(expected_wage(w, person, today, false)),
         room: squad.room(w),
         seasons: seasons as u8,
-        place: squad.place(w, p.best_position(), p.ability(), person),
+        place: squad.place(w, p.best_position(), seen.level, person),
     })
+}
+
+/// The place a player would have in a club, if he is as weak, then as good, as it thinks he may be.
+pub fn places(w: &World, club: ClubId, person: PersonId, levels: (i32, i32)) -> (Status, Status) {
+    let squad = Squad::new(w, club, w.meta.today.add_days(1));
+    let at = w.persons[person.index()].best_position();
+    let place = |level| squad.place(w, at, level, person);
+    (place(levels.0), place(levels.1))
 }
 
 /// Refuses to talk again once talks have failed too often. Two humans talk of the price as often as they like: only
@@ -253,6 +291,7 @@ pub(crate) fn propose(
     let present =
         (seller.as_ref()).map(|s| (s.club, s.status(w, person).unwrap_or(Status::Rotation)));
     let squad = Squad::new(w, club, start);
+    let seen = Judge::new(w, Some(club)).of(person).level;
     let mut deal = Deal {
         club,
         person,
@@ -297,7 +336,7 @@ pub(crate) fn propose(
     let terms = Offer {
         club,
         wage: (!loan).then_some(wage),
-        place: squad.place(w, p.best_position(), p.ability(), person),
+        place: squad.place(w, p.best_position(), seen, person),
     };
     deal.marks = answer(w, person, present, terms, 0, today);
     if deal.marks.total() < 0 {
@@ -525,7 +564,8 @@ pub(crate) fn reply(
                 return Ok(Reaction::Passed);
             }
             let price = i64::from(price);
-            let most = share(value(w, person, today), w.rules.market.buyer);
+            let seen = Judge::before_an_offer(w, club).of(person);
+            let most = share(believed_value(w, person, &seen), w.rules.market.buyer);
             let budget = w.account(club).transfer_budget;
             if b.kind == ContractKind::Loan
                 || price > most.max(b.fee.into())

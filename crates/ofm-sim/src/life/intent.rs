@@ -7,7 +7,8 @@ use ofm_core::{Date, Rng};
 use ofm_rules::{Call, Family, Position, Weeks};
 use ofm_world::generate::add_staff;
 use ofm_world::{
-    Cause, ClauseKind, ClubId, Exit, Focus, Job, Manager, PersonId, Plan, Pledge, TalkEnd, World,
+    Brief, Cause, ClauseKind, ClubId, Exit, Focus, Job, Manager, PersonId, Plan, Pledge, TalkEnd,
+    World,
 };
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +17,7 @@ use super::press::{self, Echo};
 use super::talks::{self, Heard, Meeting, Say, Tell};
 use super::{Group, coaches};
 use crate::market::{self, Barrier, Proposal, Reply};
-use crate::{Simulation, matchday, training};
+use crate::{Simulation, matchday, scouting, training};
 
 /// Age, and skill at most, of a human who starts.
 const AGE: i32 = 40;
@@ -87,6 +88,13 @@ pub enum Intent {
         clock: u16,
         call: Call,
     },
+    /// His scouts go to see a player of another club every week, or stop.
+    Follow(PersonId),
+    Unfollow(PersonId),
+    /// Sends a scout to look for players.
+    Scout(Brief),
+    /// The one of this number among those away, from 0.
+    Recall(u8),
 }
 
 impl Intent {
@@ -103,6 +111,7 @@ impl Intent {
             | Intent::Unlist(player)
             | Intent::Extend { player, .. }
             | Intent::Release(player)
+            | Intent::Unfollow(player)
             | Intent::TakeUp { player, .. } => Some(player),
             Intent::Gather(_)
             | Intent::Answer { .. }
@@ -111,6 +120,9 @@ impl Intent {
             | Intent::Line(_)
             | Intent::Train(_)
             | Intent::Recruit(_)
+            | Intent::Follow(_) // checked with the rest
+            | Intent::Scout(_)
+            | Intent::Recall(_)
             | Intent::Decide { .. } => None,
         }
     }
@@ -186,6 +198,17 @@ pub enum Refusal {
     TooLate,
     /// No change left, or no stop to make it.
     NoChange,
+    /// His scouts have enough to do.
+    NoScout,
+    /// Not a player of another club.
+    NoOneToFollow,
+    /// His scouts follow him already.
+    Followed,
+    NotFollowed,
+    /// Nowhere to go, or for how long.
+    BadBrief,
+    /// No scout is away under this number.
+    NoMission,
 }
 
 impl fmt::Display for Refusal {
@@ -212,6 +235,12 @@ impl fmt::Display for Refusal {
             Refusal::Playing => write!(f, "votre match est en cours : cela attendra la fin"),
             Refusal::TooLate => write!(f, "trop tard : le match est plus avancé"),
             Refusal::NoChange => write!(f, "plus aucun changement possible à ce moment"),
+            Refusal::NoScout => write!(f, "tous vos recruteurs sont occupés"),
+            Refusal::NoOneToFollow => write!(f, "seul un joueur d'un autre club se fait suivre"),
+            Refusal::Followed => write!(f, "vos recruteurs suivent déjà ce joueur"),
+            Refusal::NotFollowed => write!(f, "vos recruteurs ne suivent pas ce joueur"),
+            Refusal::BadBrief => write!(f, "cette mission n'est pas possible"),
+            Refusal::NoMission => write!(f, "aucune mission en cours sous ce numéro"),
             Refusal::Board(No::Broke) => {
                 write!(f, "la direction refuse : le club n'en a pas les moyens")
             }
@@ -451,6 +480,15 @@ impl Simulation {
                 matchday::decide(&mut self.world, manager, clock, call)?;
                 Ok(Reaction::Noted)
             }
+            Intent::Follow(player) => scouting::follow(&mut self.world, manager, club, player),
+            Intent::Unfollow(player) => {
+                let followed = &mut self.world.managers[manager].followed;
+                let row = followed.iter().position(|p| *p == player);
+                followed.remove(row.ok_or(Refusal::NotFollowed)?);
+                Ok(Reaction::Noted)
+            }
+            Intent::Scout(brief) => scouting::send(&mut self.world, manager, club, brief),
+            Intent::Recall(number) => scouting::recall(&mut self.world, manager, number),
             Intent::Train(weeks) => {
                 training::decide(&mut self.world, manager, weeks);
                 Ok(Reaction::Noted)

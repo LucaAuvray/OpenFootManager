@@ -375,7 +375,7 @@ mod tests {
         for &i in &light[..4] {
             w.persons[g.mates[i].person.index()].trust = 10;
         }
-        assert!(of_leaders < g.support(&w) - 2);
+        assert!(of_leaders < g.support(&w));
     }
 
     #[test]

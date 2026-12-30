@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 use ofm_rules::Family;
 use ofm_sim::{
     Barrier, Intent, Reply, Say, Status, Way, energy_at, expected_return, extension, injury_risk,
-    load_at, mind, outlook, player_value, progress, quote, release_cost,
+    load_at, mind, player_value, progress, quote, release_cost,
 };
 use ofm_world::{Cause, ClauseKind, ContractKind, Foot, PersonId, Position, TeamKind};
 
-use super::team::{focus_choice, level_cell, trend_cell};
+use super::team::{focus_choice, seen_level, seen_potential, seen_value, seen_wage, trend_cell};
 use super::{Eye, Page, grade, heading, lines, short};
 use crate::life::{mood_reasons, reasons_text, recent_text, standing_text, trust_reasons};
 use crate::market::{clauses_text, club_name, money};
@@ -18,7 +18,7 @@ use crate::person::{attr_text, family_text, is_keeper, level_text, progress_line
 use crate::season_label;
 use crate::view::{Act, Bar, Block, Cell, Column, Field, Form, Make, Screen, Table, Tone, Unit};
 
-fn status_text(place: Status) -> &'static str {
+pub(super) fn status_text(place: Status) -> &'static str {
     match place {
         Status::Surplus => "en trop",
         Status::Rotation => "remplaçant",
@@ -61,6 +61,9 @@ pub(super) fn player(eye: &Eye, person: PersonId) -> Page {
         return Page::new(name, note, blocks);
     }
     let keeper = is_keeper(w, person);
+    let seen = eye.judge.of(person);
+    // his own, on loan or not: the others keep how theirs are to themselves
+    let known = seen.margin == 0;
     let owner = w.owner_contract(person, today);
     let loan = w.loan_of(person, today);
 
@@ -87,16 +90,17 @@ pub(super) fn player(eye: &Eye, person: PersonId) -> Page {
     who.extend([
         (
             "Niveau",
-            level_cell(p.ability()).hint("Sur 20, à son meilleur poste"),
+            seen_level(&seen).hint("Sur 20, à son meilleur poste"),
         ),
         (
             "Potentiel",
-            level_cell(outlook(w, person, today))
-                .hint("Ce que les clubs en pensent, avec leur marge d'erreur"),
+            seen_potential(&seen).hint("Ce que les clubs en pensent, avec leur marge d'erreur"),
         ),
-        ("Progression", trend_cell(eye, person)),
-        ("Valeur", money(player_value(w, person, today)).into()),
     ]);
+    if known {
+        who.push(("Progression", trend_cell(eye, person)));
+    }
+    who.push(("Valeur", seen_value(eye, person, &seen)));
     match owner {
         Some(id) => {
             let c = &w.contracts[id.index()];
@@ -104,10 +108,8 @@ pub(super) fn player(eye: &Eye, person: PersonId) -> Page {
             if let Some(loan) = loan {
                 who.push(("Prêté à", eye.club(w.club_of(loan))));
             }
-            who.push((
-                "Salaire",
-                format!("{} par semaine", money(c.weekly_wage.into())).into(),
-            ));
+            let wage = seen_wage(&seen, c.weekly_wage);
+            who.push(("Salaire", format!("{} par semaine", wage.text).into()));
             who.push(("Contrat", format!("jusqu'au {}", short(c.end)).into()));
             let clauses = clauses_text(w, id);
             if let Some(text) = clauses.strip_prefix(", ") {
@@ -120,28 +122,37 @@ pub(super) fn player(eye: &Eye, person: PersonId) -> Page {
         None => who.push(("Club", Cell::new("sans club").tone(Tone::Fair))),
     }
 
-    let form = i32::from(energy_at(p, today, &w.rules) / 10);
-    let risk = i32::from(injury_risk(w, person));
-    let load = load_at(p, today, &w.rules.development.load);
-    let mut state = vec![
-        (
-            "Forme",
-            Cell::new(format!("{form} %")).tone(grade(form, 80, 92)),
-        ),
-        (
-            "Fatigue",
-            Cell::new(hundredths(load.into()))
-                .hint("Matchs joués ces dernières semaines, les plus récents comptant davantage"),
-        ),
-        (
-            "Risque de blessure",
-            Cell::new(format!("{risk} % de la normale")).tone(match risk {
-                ..121 => Tone::Plain,
-                121..160 => Tone::Fair,
-                _ => Tone::Bad,
-            }),
-        ),
-    ];
+    let mut state = Vec::new();
+    if known {
+        let form = i32::from(energy_at(p, today, &w.rules) / 10);
+        let risk = i32::from(injury_risk(w, person));
+        let load = load_at(p, today, &w.rules.development.load);
+        state.extend([
+            (
+                "Forme",
+                Cell::new(format!("{form} %")).tone(grade(form, 80, 92)),
+            ),
+            (
+                "Fatigue",
+                Cell::new(hundredths(load.into())).hint(
+                    "Matchs joués ces dernières semaines, les plus récents comptant davantage",
+                ),
+            ),
+            (
+                "Risque de blessure",
+                Cell::new(format!("{risk} % de la normale")).tone(match risk {
+                    ..121 => Tone::Plain,
+                    121..160 => Tone::Fair,
+                    _ => Tone::Bad,
+                }),
+            ),
+        ]);
+    } else if w.has_episode(person, Cause::WantsAway) {
+        state.push((
+            "Avenir",
+            Cell::new("veut quitter son club").tone(Tone::Accent),
+        ));
+    }
     let absent = absence(w, person);
     if !absent.is_empty() {
         state.push(("Absent", Cell::new(absent).tone(Tone::Bad)));
@@ -150,6 +161,9 @@ pub(super) fn player(eye: &Eye, person: PersonId) -> Page {
         let text = format!("{}, de retour le {}", ailment.name, short(p.fit_from));
         state.push(("Dernière blessure", text.into()));
     }
+    if state.is_empty() {
+        state.push(("Absent", "non".into()));
+    }
 
     let mut left = vec![
         heading("Identité"),
@@ -157,7 +171,7 @@ pub(super) fn player(eye: &Eye, person: PersonId) -> Page {
         heading("État"),
         Block::facts(state),
     ];
-    if let Some(m) = mind(w, person) {
+    if let Some(m) = mind(w, person).filter(|_| known) {
         let facts =
             vec![
                 (
@@ -190,13 +204,19 @@ pub(super) fn player(eye: &Eye, person: PersonId) -> Page {
             continue;
         }
         let bars = (family.attrs().iter()).map(|&a| {
-            let value = i32::from(p.attr(a));
+            let (low, high) = seen.attr(p, a);
+            let (sure, value) = (i32::from(low), i32::from(high));
             Bar {
                 label: attr_text(a).into(),
                 value,
+                sure,
                 max: 20,
-                text: value.to_string(),
-                tone: grade(value, 8, 14),
+                text: if sure == value {
+                    value.to_string()
+                } else {
+                    format!("{sure}–{value}")
+                },
+                tone: grade((sure + value) / 2, 8, 14),
                 hint: String::new(),
             }
         });
@@ -205,21 +225,26 @@ pub(super) fn player(eye: &Eye, person: PersonId) -> Page {
         middle.extend([heading(title), Block::Bars(bars.collect())]);
     }
 
-    let right = deal_blocks(eye, person);
+    let mut right = Vec::new();
+    if !known {
+        right.extend(super::scouts::report(eye, person, &seen));
+    }
+    right.extend(deal_blocks(eye, person));
     let note = format!(
         "{} · {age} ans · {} · {}",
         position_text(p.best_position()),
         eye.nation_name(p.nation),
         (loan.or(owner)).map_or("sans club", |c| club_name(w, w.club_of(c)))
     );
-    let mut why = progress_lines(&progress(w, person), keeper);
-    why.push(rhythm_text(w, person).into());
-    let blocks = vec![
+    let mut blocks = vec![
         Block::Columns(vec![left, middle, right]),
         career(eye, person),
-        heading("Pourquoi il progresse ou recule"),
-        lines(why),
     ];
+    if known {
+        let mut why = progress_lines(&progress(w, person), keeper);
+        why.push(rhythm_text(w, person).into());
+        blocks.extend([heading("Pourquoi il progresse ou recule"), lines(why)]);
+    }
     Page::new(name, note, blocks)
 }
 
@@ -298,6 +323,7 @@ fn deal_blocks(eye: &Eye, person: PersonId) -> Vec<Block> {
             out.push(leave_to_club());
             return out;
         }
+        let seen = eye.judge.of(person);
         match quote(w, club, person) {
             Err(barrier) => out.push(refusal(barrier)),
             Ok(q) => {
@@ -316,12 +342,13 @@ fn deal_blocks(eye: &Eye, person: PersonId) -> Vec<Block> {
                     let price = q
                         .price
                         .map_or("pas à vendre".into(), |p| Cell::new(money(p)));
-                    let label = if q.human {
-                        "Estimation"
-                    } else {
-                        "Prix demandé"
+                    let guess =
+                        "Une estimation : son club ne donne son prix qu'en réponse à une offre";
+                    let price = match q.told {
+                        true => ("Prix demandé", price),
+                        false => ("Prix estimé", price.hint(guess)),
                     };
-                    facts.insert(0, (label, price));
+                    facts.insert(0, price);
                 }
                 if q.human {
                     let theirs = w.owner_contract(person, today);
@@ -366,7 +393,7 @@ fn deal_blocks(eye: &Eye, person: PersonId) -> Vec<Block> {
                         .map_or(0, |c| w.contracts[c.index()].weekly_wage);
                     out.push(Block::Form(Form {
                         title: "L'emprunter jusqu'à la fin de la saison".into(),
-                        fields: vec![money_field("Part du salaire", paid.into())],
+                        fields: vec![money_field("Part du salaire", seen.amount(paid.into()))],
                         submit: "Demander un prêt".into(),
                         make: Make::Borrow(person),
                         blocked: None,

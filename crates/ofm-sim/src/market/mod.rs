@@ -27,19 +27,19 @@ use player::{approachable, seasons_offered};
 use squad::{Member, Need, Squad};
 
 pub use deal::Barrier;
-pub use human::{Proposal, Quote, Reply, Way, extension, quote, release_cost};
+pub use human::{Proposal, Quote, Reply, Way, extension, places, quote, release_cost};
 pub use squad::Status;
 
-pub(crate) use deal::{LEAST_WAGE, release_player};
+pub(crate) use deal::{LEAST_WAGE, release_player, round_amount};
 pub(crate) use human::{drop_bids, extend, list, part_with, propose, reply};
 pub(crate) use player::last_age;
-pub use player::value;
+pub use player::{believed_value, value};
 pub(crate) use scouting::Scouting;
 pub(crate) use squad::MATCH_SQUAD;
 pub(crate) use squad::Squad as ClubSquad;
 
-use crate::development::outlook;
 use crate::finance::month_end;
+use crate::scouting::Judge;
 use crate::{Due, Simulation, in_parallel, life};
 
 /// Nations other than its own a club looks at each time.
@@ -173,9 +173,10 @@ fn refused(w: &World) -> Refused {
     all
 }
 
-/// Weighs a player for a place to fill; `None` if the club cannot have him.
+/// Weighs a player for a place to fill, as far as the club knows him; `None` if it cannot have him.
 fn weigh(
     w: &World,
+    judge: &Judge,
     squad: &Squad,
     need: &Need,
     person: PersonId,
@@ -200,10 +201,11 @@ fn weigh(
         return None;
     }
     let (p, account) = (&w.persons[person.index()], w.account(squad.club));
-    let ability = p.ability();
+    let seen = judge.of(person);
+    let ability = seen.level;
     let middle = (need.range.0 + need.range.1) / 2;
     let price = match (mode, contract) {
-        (Mode::Window, Some(_)) => value(w, person, today),
+        (Mode::Window, Some(_)) => believed_value(w, person, &seen),
         _ => 0,
     };
     let part = |amount: i64, of: i64| (amount * 100 / of.max(1)).clamp(0, 100) as i32;
@@ -221,7 +223,7 @@ fn weigh(
     {
         return None;
     }
-    let growth = (outlook(w, person, today) - ability) / 4;
+    let growth = (seen.potential - ability) / 4;
     let age = p.birth.age_on(today);
     // the price already tells what a player without a club saves
     let timing = end.map_or(FREE_NOW, |end| {
@@ -298,13 +300,23 @@ fn think(w: &World, known: &Known, club: ClubId, mode: Mode) -> Thought {
     }
     found.sort_unstable();
     found.dedup();
+    let judge = Judge::before_an_offer(w, club);
     let mut rated: Vec<(PersonId, Interest)> = (found.into_iter())
         .filter(|p| known.refused.binary_search(&(club, *p)).is_err())
-        .filter_map(|p| Some((p, weigh(w, &squad, &need, p, (mode, start))?)))
+        .filter_map(|p| Some((p, weigh(w, &judge, &squad, &need, p, (mode, start))?)))
         .collect();
     rated.sort_by_key(|(p, interest)| (Reverse(interest.total()), *p));
     for (person, interest) in rated.into_iter().take(usize::from(rules.talks)) {
-        match negotiate(w, &squad, &need, person, interest, (mode, start), &mut rng) {
+        match negotiate(
+            w,
+            &judge,
+            &squad,
+            &need,
+            person,
+            interest,
+            (mode, start),
+            &mut rng,
+        ) {
             Ok(deal) => out.deals.push(deal),
             Err(end) => out.talks.push(Talk {
                 on: today,

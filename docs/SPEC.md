@@ -184,6 +184,9 @@ médecin (blessures).
 **Dans le jeu (jalon 5).** Les entraîneurs principaux changent de club : renvoi, contrat non prolongé, départ vers
 un club plus grand, retraite, démissions des humains (§16, §18). Les autres métiers restent en place et sont remplacés à 65 ans.
 
+**Dans le jeu (jalon 9).** Cinquième métier : le responsable du recrutement, qui fait la qualité des rapports (§14). Ses recruteurs sont un
+nombre, de 1 à 12 selon la réputation du club, pas des personnes.
+
 ---
 
 ## 7. Clubs et équipes
@@ -487,6 +490,24 @@ est une mécanique, pas un décor.
 dépasser son niveau d'un point pour une place à pourvoir, de deux pour une place de plus ; les autres partent
 libres. Un club qui ne peut pas remplir une feuille de match garde tout le monde.
 
+**Dans le jeu (jalon 9) : les recruteurs.** Un club ne connaît exactement que ses joueurs. Des autres, il a une estimation et sa marge :
+
+- **Sans envoyer personne**, il connaît mieux ceux de sa division que ceux de son pays, et ceux de son pays que les étrangers. Les vedettes sont
+  connues partout, les jeunes des centres de formation presque pas, ses anciens joueurs de moins en moins.
+- **Un match vu** apprend une part de ce qui reste à savoir, selon la compétence du responsable, le temps de jeu et le nombre de joueurs regardés à la
+  fois. Un joueur qui ne joue pas n'apprend rien. Un rapport vieillit. Mesuré (`milestone9`) : ±2 niveaux pour un étranger jamais vu, ±0,4 au plus
+  après six matchs.
+- **Suivre un joueur** : un recruteur en voit quatre par semaine. **Prospecter** : un recruteur regarde quatre matchs par semaine d'une compétition,
+  pour un poste et un âge au choix, et revient avec des noms.
+- **L'erreur** est propre à chaque club et ne change pas quand on revient sur la fiche ; la vérité est toujours dans la fourchette. Niveau, potentiel,
+  attributs, valeur, salaire et place promise en dépendent, ainsi que le tri et les filtres de la recherche. Forme, fatigue, moral et progression ne se voient que chez soi ;
+  blessures, statistiques et contrats sont publics.
+- **Les clubs de l'ordinateur se trompent aussi** : avant une offre, leurs recruteurs voient le joueur cinq fois, puis le club choisit, paie et promet
+  d'après ce qu'il croit. Le vendeur connaît son joueur. La part des minutes jouées par les recrues n'en est pas changée.
+
+La CLI (`joueur`, `effectif`) montre la vérité : c'est l'outil de l'observateur. *Reporté :* embauche de recruteurs, frais de voyage, rapport sur le
+prochain adversaire. *À corriger :* les recrues d'été jouent environ 30 % des minutes, contre 54 à 57 % en réalité ; les clubs achètent sans regarder leur formation.
+
 ---
 
 ## 15. Médias et pression
@@ -601,7 +622,7 @@ Format, colonnes, fonctions des greffons et adaptateur : `docs/CONTENT-FORMAT.md
   réécrire, et n'écrase jamais un fichier changé entre-temps par un autre programme.
 - Règles surchargeables clé par clé : une mise à jour du jeu ne casse pas une règle maison.
 - API de greffons, versionnée : événements de simulation exposés, écrans additionnels, commentaires dans le fil d'actualités. Un greffon
-  lit ce qu'une personne voit déjà et ne change jamais le monde ; il est borné en calcul, en données et en temps, et sa faute ne
+  lit ce que le manager voit déjà (un joueur d'un autre club n'y est qu'estimé) et ne change jamais le monde ; il est borné en calcul, en données et en temps, et sa faute ne
   coûte que son écran. Ce qui change le jeu passe par les règles.
 - Import de bases externes via un adaptateur documenté : un texte qui dit d'où vient chaque colonne. Les lignes écartées sont dites.
 - Tout contenu communautaire est versionné et vérifié avant chargement : toutes les erreurs d'un coup, avec fichier et ligne.
@@ -652,6 +673,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 6 | Interface jouable | une saison complète en interface, sans blocage |
 | 7 | Éditeur, modding, import | un contenu communautaire se charge |
 | 8 | Multijoueur asynchrone | deux managers terminent une saison |
+| 9 | Recruteurs et rapports | un étranger jamais vu est connu à deux niveaux près ; suivi une demi-saison, à un demi-niveau près |
 
 ---
 

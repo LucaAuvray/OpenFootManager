@@ -1,11 +1,12 @@
 //! The market: offers received, players on the list, talks, moves; and the search.
 
 use ofm_rules::Position;
-use ofm_sim::{Intent, player_value, transfer_window};
+use ofm_sim::{Intent, transfer_window};
 use ofm_world::{Bid, Cause, ClubId, ContractKind, PersonId};
 
 use super::player::{answers, short_of};
-use super::team::{level_cell, place_cell};
+use super::scouts::known_cell;
+use super::team::{place_cell, seen_level, seen_value, seen_wage};
 use super::{Eye, Page, heading, short};
 use crate::market::{club_name, end_text, money, moves};
 use crate::matches::{person_name, position_text};
@@ -101,10 +102,10 @@ pub(super) fn market(eye: &Eye, manager: usize, club: ClubId) -> Page {
                 format!("{} par semaine", money(a.wage_budget)).into(),
             ),
         ]),
-        Block::Acts(vec![Act::open(
-            "Chercher un joueur",
-            Screen::Search(Search::default()),
-        )]),
+        Block::Acts(vec![
+            Act::open("Chercher un joueur", Screen::Search(Search::default())),
+            Act::open("Vos recruteurs", Screen::Scouts(None)),
+        ]),
         heading("Offres reçues"),
     ];
     if m.bids.is_empty() {
@@ -210,6 +211,7 @@ pub(super) fn search(eye: &Eye, s: &Search) -> Page {
         (Which::Free, "sans club"),
         (Which::Ending, "en fin de contrat"),
         (Which::Leaving, "veulent partir"),
+        (Which::Seen, "vus par vos recruteurs"),
     ];
     let filters = vec![
         Choice {
@@ -262,20 +264,20 @@ pub(super) fn search(eye: &Eye, s: &Search) -> Page {
     let rows = found.iter().map(|&p| {
         let of = &w.persons[p.index()];
         let contract = w.owner_contract(p, today);
-        let value = player_value(w, p, today);
+        let seen = eye.judge.of(p);
         vec![
             place_cell(of.best_position()),
             eye.who(p),
             Cell::count(of.birth.age_on(today)),
-            level_cell(of.ability()),
+            seen_level(&seen),
+            known_cell(&seen),
             contract.map_or(Cell::new("sans club").tone(Tone::Fair), |c| {
                 eye.club(w.club_of(c))
             }),
             eye.nation_name(of.nation).into(),
-            Cell::num(value, money(value)),
+            seen_value(eye, p, &seen),
             contract.map_or("".into(), |c| {
-                let c = &w.contracts[c.index()];
-                Cell::num(c.weekly_wage, money(c.weekly_wage.into()))
+                seen_wage(&seen, w.contracts[c.index()].weekly_wage)
             }),
             contract.map_or("".into(), |c| {
                 let end = w.contracts[c.index()].end;
@@ -290,6 +292,7 @@ pub(super) fn search(eye: &Eye, s: &Search) -> Page {
             Column::text("Joueur"),
             Column::number("Âge"),
             Column::number("Niveau"),
+            Column::number("Connu").hint("Ce que votre club sait de lui"),
             Column::text("Club"),
             Column::text("Nationalité"),
             Column::number("Valeur"),
@@ -315,7 +318,10 @@ pub(super) fn search(eye: &Eye, s: &Search) -> Page {
     blocks.push(Block::Table(table));
     let note = match all {
         0 => "Aucun joueur".into(),
-        n if n > SHOWN => format!("{n} joueurs, les {SHOWN} meilleurs affichés"),
+        n if n > SHOWN => {
+            let about = if s.level > 0 { "environ " } else { "" };
+            format!("{about}{n} joueurs, les {SHOWN} meilleurs affichés")
+        }
         1 => "1 joueur".into(),
         n => format!("{n} joueurs"),
     };
@@ -334,7 +340,7 @@ fn clubs_named(eye: &Eye, text: &str) -> Vec<ClubId> {
         .collect()
 }
 
-/// The best players a search finds, and how many there are.
+/// The best players a search finds, and how many there are, more or less when a level is asked for.
 fn matching(eye: &Eye, s: &Search) -> (Vec<PersonId>, usize) {
     let (w, today) = (eye.w, eye.today);
     let wanted = s.text.trim().to_lowercase();
@@ -349,6 +355,9 @@ fn matching(eye: &Eye, s: &Search) -> (Vec<PersonId>, usize) {
         let y = y - i32::from(a) - 1;
         ofm_core::Date::from_ymd(y, m, d.min(28)).expect("a day every month has")
     });
+    // no club is further from the truth: most players need not be judged to know that they are
+    // not among the best, or that they are good enough
+    let (far, least) = (w.rules.scouting.margin.at(0) as i32, i32::from(s.level));
     let mut found: Vec<(i32, PersonId)> = Vec::new();
     for (i, p) in w.persons.iter().enumerate() {
         let fits = p.is_player()
@@ -360,11 +369,10 @@ fn matching(eye: &Eye, s: &Search) -> (Vec<PersonId>, usize) {
         if !fits {
             continue;
         }
-        let level = p.ability();
-        if level < i32::from(s.level) {
+        let (person, ability) = (PersonId::from_index(i), p.ability());
+        if ability + far < least {
             continue;
         }
-        let person = PersonId::from_index(i);
         let ok = match s.which {
             Which::All => true,
             Which::Free => w.owner_contract(person, today).is_none(),
@@ -373,13 +381,32 @@ fn matching(eye: &Eye, s: &Search) -> (Vec<PersonId>, usize) {
                 end < 200 && w.next_contract(person, today).is_none()
             }),
             Which::Leaving => w.has_episode(person, Cause::WantsAway),
+            Which::Seen => eye
+                .reports()
+                .binary_search_by_key(&person, |r| r.person)
+                .is_ok(),
         };
         if ok {
-            found.push((-level, person));
+            found.push((-ability, person));
         }
     }
-    let all = found.len();
-    if all > SHOWN {
+    let cut = if found.len() > SHOWN {
+        -found.select_nth_unstable(SHOWN - 1).1.0 - 2 * far
+    } else {
+        i32::MIN
+    };
+    // those are only counted, by what they are worth: as many are taken for better as for worse
+    let below = |(level, _): &(i32, PersonId)| -level < cut && -level >= least;
+    let below = found.iter().filter(|f| below(f)).count();
+    found.retain_mut(|(level, person)| {
+        let near = -*level >= cut;
+        if near {
+            *level = -eye.judge.level(*person);
+        }
+        near && -*level >= least
+    });
+    let all = found.len() + below;
+    if found.len() > SHOWN {
         found.select_nth_unstable(SHOWN);
         found.truncate(SHOWN);
     }

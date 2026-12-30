@@ -185,7 +185,7 @@ Un identifiant (`id`, `club`, `player`…) est un nombre ; ce qui manque vaut `(
 | `club(id)` | `id`, `name`, `city`, `nation`, `nation_id`, `stadium`, `capacity`, `reputation`, `coach`, `competition` (son championnat), `division` (1 pour la plus haute) |
 | `squad(club)`, `squad(club, "under19")` | les joueurs de l'équipe, comme `player` |
 | `player(id)` | voir plus bas |
-| `attribute(joueur, "passing")` | 1 à 20 |
+| `attribute(joueur, "passing")` | 1 à 20 ; pour un joueur d'un autre club, le milieu de la fourchette que ses recruteurs en donnent |
 | `competitions()`, `competition(id)` | `id`, `name`, `kind` (`league`, `cup`, `supercup`, `playoff`, `decider`, `continental`, `continental_supercup`), `tier`, `nation`, `nation_id` ; seulement celles de la saison en cours pour la première |
 | `table(compétition)` | le classement : `rank`, `club`, `name`, `played`, `won`, `drawn`, `lost`, `goals_for`, `goals_against`, `points` ; vide pour une coupe |
 | `stats(compétition)` | un joueur par ligne : `player`, `name`, `club`, `club_name`, et ses chiffres |
@@ -196,14 +196,15 @@ Un identifiant (`id`, `club`, `player`…) est un nombre ; ce qui manque vaut `(
 | `date_text(date)`, `days_between(date, date)` | la date écrite comme dans le jeu ; un nombre de jours |
 
 `player(id)` : `id`, `name`, `birth`, `age`, `nation`, `nation_id`, `position`, `position_text`, `level` et `potential` (en dixièmes : 154 pour
-15,4 ; le potentiel est celui que le staff **estime**), `value`, `height`, `weight`, `club`, `club_name`, `on_loan_at`, `wage` (par semaine),
-`contract_end`, `absence` (texte, vide s'il est là), et ses chiffres de la saison.
+15,4), `known` (de 0 à 100 : ce que le club en sait), `value`, `height`, `weight`, `club`, `club_name`, `on_loan_at`, `wage` (par semaine),
+`contract_end`, `absence` (texte, vide s'il est là), et ses chiffres de la saison. Un greffon n'en sait pas plus que le manager : `level`,
+`potential`, `value` et `wage` d'un joueur d'un autre club sont ceux que ses recruteurs **estiment**, et le potentiel n'est jamais que l'avis du staff.
 
 Les chiffres : `matches`, `starts`, `minutes`, `goals`, `assists`, `yellows`, `reds`, `rating` (note moyenne en centièmes, `()` sans match).
 
 `on_event(event)` reçoit `date`, `kind`, `text`, `club`, `other` (l'autre club), `player`, `competition`, `game`, `number`. `kind` est l'un de :
 `big_win`, `win`, `draw`, `defeat`, `heavy_defeat`, `round`, `trophy`, `promoted`, `relegated`, `signing`, `sale`, `transfer`, `offer`, `answered`, `injury`,
-`suspension`, `unhappy`, `promise_kept`, `promise_broken`, `youth`, `expiry`, `press`, `ultimatum`, `sanction`, `coach_out`, `coach_in`.
+`suspension`, `unhappy`, `promise_kept`, `promise_broken`, `youth`, `expiry`, `press`, `ultimatum`, `sanction`, `coach_out`, `coach_in`, `report`, `scout_back`.
 Il rend rien, un texte, ou `#{ text, tone, stop, … }` avec un lien ; `stop: true` arrête les jours comme une grande nouvelle.
 Rien n'est gardé d'un appel à l'autre.
 

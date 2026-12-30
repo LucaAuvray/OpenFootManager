@@ -15,6 +15,7 @@ mod player;
 mod ranking;
 mod rules;
 mod schedule;
+mod scouting;
 mod stage_plan;
 mod tactics;
 
@@ -68,6 +69,7 @@ pub use rules::{
     playoff_winners,
 };
 pub use schedule::round_robin;
+pub use scouting::ScoutingRules;
 pub use stage_plan::{
     CompetitionPlan, Filled, PlanInput, StageCount, check_plans, full_places, next_entry, plan_all,
     plan_competition,

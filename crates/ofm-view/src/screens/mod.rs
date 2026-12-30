@@ -6,11 +6,13 @@ mod live;
 mod market;
 mod play;
 mod player;
+mod scouts;
 mod team;
 
 pub use club::{openings, takeable};
 use ofm_core::Date;
-use ofm_world::{ClubId, NationId, PersonId, World};
+use ofm_sim::Judge;
+use ofm_world::{ClubId, NationId, PersonId, Report, World};
 
 use crate::life::own_club;
 use crate::market::club_name;
@@ -21,15 +23,33 @@ use crate::{name_of, weekday_text};
 /// Who looks, and at what world.
 pub(crate) struct Eye<'a> {
     pub w: &'a World,
+    /// What he knows of the players of the others.
+    pub judge: Judge<'a>,
     pub manager: Option<usize>,
     /// The club he coaches, from tomorrow at the latest.
     pub club: Option<ClubId>,
     pub today: Date,
 }
 
-impl Eye<'_> {
+impl<'a> Eye<'a> {
+    fn new(w: &'a World, manager: Option<usize>) -> Eye<'a> {
+        let club = manager.and_then(|m| own_club(w, m));
+        Eye {
+            w,
+            judge: Judge::new(w, club),
+            manager,
+            club,
+            today: w.meta.today,
+        }
+    }
+
     pub fn owns(&self, club: ClubId) -> bool {
         self.club == Some(club)
+    }
+
+    /// Of his scouts, by player.
+    fn reports(&self) -> &'a [Report] {
+        self.manager.map_or(&[], |m| &self.w.managers[m].reports)
     }
 
     fn who(&self, person: PersonId) -> Cell {
@@ -127,6 +147,7 @@ pub fn menu(w: &World, manager: Option<usize>) -> Vec<(&'static str, Screen)> {
     if let Some(club) = manager.and_then(|m| own_club(w, m)) {
         all.extend([
             ("Transferts", Screen::Market),
+            ("Recruteurs", Screen::Scouts(None)),
             ("Finances", Screen::Finances(club)),
             ("Club", Screen::Club(club)),
             ("Staff", Screen::Staff(club)),
@@ -154,18 +175,14 @@ fn exists(w: &World, screen: &Screen) -> bool {
         Screen::Match(f) => f.index() < w.fixtures.len(),
         Screen::Edition(e) => e.index() < w.editions.len(),
         Screen::Clubs(Some(n)) => n.index() < w.nations.len(),
+        Screen::Scouts(Some(b)) => b.competition.index() < w.competitions.len(),
         _ => true,
     }
 }
 
 /// What `manager` sees on a screen; without a club, the screens of his team lead him to find one.
 pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
-    let eye = Eye {
-        w,
-        manager,
-        club: manager.and_then(|m| own_club(w, m)),
-        today: w.meta.today,
-    };
+    let eye = Eye::new(w, manager);
     let page = match (screen, eye.club, manager) {
         _ if !exists(w, screen) => Page::new(
             "Introuvable",
@@ -194,6 +211,7 @@ pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
         (Screen::Training, Some(club), Some(m)) => team::training(&eye, m, club),
         (Screen::Room, Some(club), Some(_)) => team::room(&eye, club),
         (Screen::Market, Some(club), Some(m)) => market::market(&eye, m, club),
+        (Screen::Scouts(brief), Some(club), Some(m)) => scouts::scouts(&eye, m, club, *brief),
         (Screen::Press, Some(club), Some(m)) => club::press(&eye, m, club),
         (Screen::Board, Some(club), Some(_)) => club::board(&eye, club),
         (
@@ -202,6 +220,7 @@ pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
             | Screen::Training
             | Screen::Room
             | Screen::Market
+            | Screen::Scouts(_)
             | Screen::Press
             | Screen::Board,
             ..,
@@ -220,7 +239,7 @@ pub fn view(w: &World, manager: Option<usize>, screen: &Screen) -> View {
 #[cfg(test)]
 mod tests {
     use ofm_rules::Call;
-    use ofm_sim::{Intent, Simulation, new_game};
+    use ofm_sim::{Intent, Judge, Simulation, new_game};
     use ofm_world::{EditionId, FixtureId, GenParams, WorldSize};
 
     use super::*;
@@ -426,6 +445,81 @@ mod tests {
         );
     }
 
+    /// What nobody told him is a guess, down to the key a cell sorts by.
+    #[test]
+    fn a_player_of_another_club_is_never_shown_as_he_is() {
+        let (mut sim, me) = game();
+        sim.advance_until(Date::from_ymd(2026, 10, 20).unwrap());
+        let w = sim.world();
+        let (mut guessed, mut right, mut bars) = (0, 0, 0);
+        for eyes in [Some(me), None] {
+            let judge = Judge::new(w, eyes.map(|_| ClubId(3)));
+            for v in crawl(w, eyes) {
+                for t in v.each().into_iter().filter_map(|b| match b {
+                    Block::Table(t) => Some(t),
+                    _ => None,
+                }) {
+                    let at = |title: &str| t.columns.iter().position(|c| c.title == title);
+                    for row in &t.rows {
+                        let person = row.iter().find_map(|c| match c.open {
+                            Some(Screen::Player(p)) => Some(p),
+                            _ => None,
+                        });
+                        let Some(person) = person.filter(|p| judge.of(*p).margin > 0) else {
+                            continue;
+                        };
+                        let secret = ["Par an", "Forme", "Moral"].iter().filter_map(|c| at(c));
+                        assert!(secret.count() == 0, "{:?} {}", v.screen, t.name);
+                        let p = &w.persons[person.index()];
+                        if let Some(level) = at("Niveau") {
+                            let cell = &row[level];
+                            assert!(cell.text.contains(" à "), "{:?} {cell:?}", v.screen);
+                            guessed += 1;
+                            right += usize::from(cell.key == Some(p.ability().into()));
+                        }
+                        for money in ["Valeur", "Salaire"].iter().filter_map(|c| at(c)) {
+                            let text = &row[money].text;
+                            assert!(text.is_empty() || text.starts_with("env. "), "{text}");
+                        }
+                    }
+                }
+                let Screen::Player(person) = v.screen else {
+                    continue;
+                };
+                if judge.of(person).margin == 0 || !w.persons[person.index()].is_player() {
+                    continue;
+                }
+                let told = texts(&v);
+                let has = |label: &str| told.iter().find(|t| t.starts_with(label));
+                for label in [
+                    "Forme",
+                    "Fatigue",
+                    "Risque",
+                    "Moral",
+                    "Confiance",
+                    "Progression",
+                ] {
+                    assert_eq!(has(label), None);
+                }
+                for label in ["Niveau", "Potentiel"] {
+                    assert!(has(label).unwrap().contains(" à "), "{told:?}");
+                }
+                for label in ["Valeur", "Salaire :"] {
+                    assert!(has(label).is_none_or(|t| t.contains("env. ")), "{told:?}");
+                }
+                for b in v.each() {
+                    if let Block::Bars(all) = b {
+                        bars += all.iter().filter(|b| b.sure < b.value).count();
+                    }
+                }
+            }
+        }
+        assert!(
+            guessed > 200 && right * 4 < guessed && bars > 100,
+            "{guessed} {right} {bars}"
+        );
+    }
+
     #[test]
     fn a_match_is_led_from_the_bench() {
         let (mut sim, me) = game();
@@ -568,6 +662,13 @@ mod tests {
         assert!(v.intents().contains(&Intent::Train(None)));
     }
 
+    fn search_of(v: &View) -> Search {
+        match &v.screen {
+            Screen::Search(s) => s.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn a_search_finds_by_name_place_age_and_situation() {
         let (sim, me) = game();
@@ -585,6 +686,32 @@ mod tests {
         assert_eq!(all.len(), 200);
         let levels: Vec<_> = all.iter().map(|r| r[3].key).collect();
         assert!(levels.is_sorted_by(|a, b| a >= b));
+        // the best as his scouts see them, and all of those who are good enough
+        let judge = Judge::new(w, Some(ClubId(3)));
+        for least in [0, 100, 150] {
+            let players = (0..w.persons.len()).map(PersonId::from_index);
+            let players = players.filter(|p| w.persons[p.index()].is_player());
+            let judged = players.map(|p| (std::cmp::Reverse(judge.of(p).level), p));
+            let mut judged: Vec<_> = judged.filter(|j| j.0.0 >= least).collect();
+            judged.sort_unstable();
+            let search = Search {
+                level: least as u8,
+                ..Search::default()
+            };
+            let v = view(w, Some(me), &Screen::Search(search));
+            let told = v.note.trim_start_matches("environ ").split(' ').next();
+            let told: usize = told.unwrap().parse().unwrap();
+            assert!(
+                told.abs_diff(judged.len()) * 10 <= judged.len(),
+                "{}",
+                v.note
+            );
+            assert!(least > 0 || told == judged.len());
+            let rows = find(search_of(&v));
+            let best = rows.iter().map(|r| r[1].open.clone().unwrap());
+            let expected = judged.iter().take(200).map(|j| Screen::Player(j.1));
+            assert!(best.eq(expected), "{least}");
+        }
         let name = all[7][1].text.clone();
         let found = find(Search {
             text: name.to_lowercase(),
@@ -610,6 +737,12 @@ mod tests {
             which: Which::Free,
             ..Search::default()
         });
-        assert!(free.iter().all(|r| r[4].text == "sans club"));
+        assert!(free.iter().all(|r| r[5].text == "sans club"));
+        // nobody has been sent to see anyone yet
+        let seen = find(Search {
+            which: Which::Seen,
+            ..Search::default()
+        });
+        assert!(seen.is_empty());
     }
 }

@@ -25,6 +25,7 @@ pub enum Stream {
     Training = 12,
     Development = 13,
     People = 14,
+    Scouting = 15,
 }
 
 /// Deterministic SplitMix64 generator: same seed, same sequence, on every platform.

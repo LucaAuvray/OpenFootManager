@@ -67,6 +67,10 @@ fn screens_and_searches_of_the_full_world_meet_their_budgets() {
             ..Search::default()
         },
         Search {
+            level: 80,
+            ..Search::default()
+        },
+        Search {
             which: Which::Free,
             ..Search::default()
         },

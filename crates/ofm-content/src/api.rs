@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ofm_core::Date;
-use ofm_sim::{News, league_phase_ranking, league_ranking, news, outlook, player_value};
+use ofm_sim::{Judge, News, believed_value, league_phase_ranking, league_ranking, news};
 use ofm_view::life::{coach_text, own_club};
 use ofm_view::market::{club_name, money};
 use ofm_view::matches::{absence, person_name, position_text};
@@ -26,6 +26,13 @@ pub(crate) struct Desk {
     pub manager: Option<usize>,
     /// Values that may still be read.
     pub left: usize,
+}
+
+impl Desk {
+    /// What the club of the manager knows of the players.
+    fn judge<'a>(&self, w: &'a World) -> Judge<'a> {
+        Judge::new(w, self.manager.and_then(|m| own_club(w, m)))
+    }
 }
 
 type Fault = Box<EvalAltResult>;
@@ -122,17 +129,17 @@ pub(crate) fn register(engine: &mut Engine, desk: &Shared) {
     let d = desk.clone();
     engine.register_fn("squad", move |c: i64| {
         let w = open(&d, 100 * PLAYER)?;
-        squad(&w, c, "senior")
+        squad(&w, &d.borrow().judge(&w), c, "senior")
     });
     let d = desk.clone();
     engine.register_fn("squad", move |c: i64, team: ImmutableString| {
         let w = open(&d, 100 * PLAYER)?;
-        squad(&w, c, &team)
+        squad(&w, &d.borrow().judge(&w), c, &team)
     });
     let d = desk.clone();
     engine.register_fn("player", move |p: i64| -> Result<Map, Fault> {
         let w = open(&d, PLAYER)?;
-        Ok(player_map(&w, person(&w, p)?))
+        Ok(player_map(&w, &d.borrow().judge(&w), person(&w, p)?))
     });
     let d = desk.clone();
     engine.register_fn(
@@ -141,7 +148,10 @@ pub(crate) fn register(engine: &mut Engine, desk: &Shared) {
             let w = open(&d, 1)?;
             let attr: Option<Attr> = named(&name);
             let attr = attr.ok_or_else(|| format!("aucun attribut « {name} »"))?;
-            Ok(w.persons[person(&w, p)?.index()].attr(attr).into())
+            let of = person(&w, p)?;
+            let seen = d.borrow().judge(&w).of(of);
+            let (low, high) = seen.attr(&w.persons[of.index()], attr);
+            Ok((i64::from(low) + i64::from(high)) / 2)
         },
     );
     let d = desk.clone();
@@ -251,7 +261,7 @@ fn club_map(w: &World, club: ClubId) -> Map {
     }
 }
 
-fn squad(w: &World, c: i64, team: &str) -> Result<Array, Fault> {
+fn squad(w: &World, judge: &Judge, c: i64, team: &str) -> Result<Array, Fault> {
     let kind = match team {
         "senior" => TeamKind::Senior,
         "under19" => TeamKind::Under19,
@@ -259,7 +269,7 @@ fn squad(w: &World, c: i64, team: &str) -> Result<Array, Fault> {
     };
     let team = w.team_of_kind(club(w, c)?, kind);
     let players = (w.squad_at(team, w.meta.today)).filter(|p| w.persons[p.index()].is_player());
-    Ok(array(players.map(|p| player_map(w, p))))
+    Ok(array(players.map(|p| player_map(w, judge, p))))
 }
 
 /// Matches, goals and so on, added up.
@@ -302,9 +312,9 @@ fn sums<'a>(lines: impl Iterator<Item = &'a PlayerSeason>) -> Map {
 }
 
 /// Levels are in tenths; what makes no sense for somebody who does not play is absent.
-fn player_map(w: &World, person: PersonId) -> Map {
+fn player_map(w: &World, judge: &Judge, person: PersonId) -> Map {
     let (p, today) = (&w.persons[person.index()], w.meta.today);
-    let plays = p.is_player();
+    let (plays, seen) = (p.is_player(), judge.of(person));
     let owner = w.owner_contract(person, today);
     let nation = &w.nations[p.nation.index()];
     let of = |c: ClubId| c.index() as i64;
@@ -317,15 +327,16 @@ fn player_map(w: &World, person: PersonId) -> Map {
         nation_id: id(p.nation.index()),
         position: maybe(plays.then(|| word(&p.best_position()))),
         position_text: maybe(plays.then(|| position_text(p.best_position()))),
-        level: maybe(plays.then(|| i64::from(p.ability()))),
-        potential: maybe(plays.then(|| i64::from(outlook(w, person, today)))),
-        value: maybe(plays.then(|| player_value(w, person, today))),
+        level: maybe(plays.then(|| i64::from(seen.level))),
+        known: maybe(plays.then_some(seen.known / 10)),
+        potential: maybe(plays.then(|| i64::from(seen.potential))),
+        value: maybe(plays.then(|| believed_value(w, person, &seen))),
         height: i64::from(p.height_cm),
         weight: i64::from(p.weight_kg),
         club: maybe(owner.map(|c| of(w.club_of(c)))),
         club_name: maybe(owner.map(|c| club_name(w, w.club_of(c)))),
         on_loan_at: maybe(w.loan_of(person, today).map(|c| of(w.club_of(c)))),
-        wage: maybe(owner.map(|c| i64::from(w.contracts[c.index()].weekly_wage))),
+        wage: maybe(owner.map(|c| seen.amount(w.contracts[c.index()].weekly_wage.into()))),
         contract_end: maybe(owner.map(|c| iso(w.contracts[c.index()].end))),
         absence: absence(w, person),
     };

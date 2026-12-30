@@ -700,7 +700,9 @@ mod tests {
                 let then = live(sim.world(), 0).unwrap();
                 let now = then.moment(sim.world(), 5000);
                 assert_eq!(now.orders, ALL_OUT);
-                let off = now.bench.eleven[9].unwrap();
+                // someone may have been sent off
+                let off = now.bench.eleven[6..].iter().flatten().next_back();
+                let off = *off.unwrap();
                 let on = now.bench.waiting[1];
                 say(&mut sim, 5000, Call::Change { off, on }).unwrap();
                 shown = live(sim.world(), 0).unwrap().replay.trace.fingerprint();

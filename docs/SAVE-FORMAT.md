@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **12**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **13**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -47,7 +47,7 @@ occupaient ensemble : les compétitions d'un même joueur se suivent, et la tabl
 
 Le monde complet pèse 22 Mo à la création, puis prend 2,7 Mo par saison en moyenne : 48,7 Mo après dix saisons jouées
 pour de vrai (47,2 au jalon 4), pour un budget de 50. `milestone4` le vérifie à chaque fois à partir de dix saisons du
-monde standard, ramenées au nombre de matchs du monde complet (49,4 Mo : 1 % de trop). **La marge n'est plus que de 1,3 Mo** : toute table qui grandit avec les saisons doit être pesée avant d'être ajoutée.
+monde standard, ramenées au nombre de matchs du monde complet (49,4 Mo : 1 % de trop ; 49,3 au jalon 9). **La marge n'est plus que de 1,3 Mo** : toute table qui grandit avec les saisons doit être pesée avant d'être ajoutée.
 
 ## Sections
 
@@ -88,7 +88,7 @@ monde standard, ramenées au nombre de matchs du monde complet (49,4 Mo : 1 % de
 | `EPIS` | `Vec<Episode>` : ce que les joueurs retiennent (reproche, promesse, mise à l'écart…), trié par joueur ; effacé après quatre mois |
 | `PROM` | `Vec<Promise>` : promesses en cours, triées par joueur |
 | `DEPA` | `Vec<Departure>` : entraîneurs partis dans l'année, pourquoi, et qui les a remplacés |
-| `MNGR` | `Vec<Manager>` : entraîneurs humains : dernière conférence, questions déjà posées, équipe voulue, semaines d'entraînement, travail individuel, offres reçues, joueurs proposés, options d'achat à lever, blessures récentes, feuille du match commencé |
+| `MNGR` | `Vec<Manager>` : entraîneurs humains : dernière conférence, questions déjà posées, équipe voulue, semaines d'entraînement, travail individuel, offres reçues, joueurs proposés, options d'achat à lever, blessures récentes, feuille du match commencé, rapports des recruteurs (1 000 au plus), joueurs suivis, missions |
 | `DECI` | `Vec<(FixtureId, Decision)>` : ce qu'un humain a décidé pendant ses matchs, dans l'ordre ; le rejeu en a besoin, et les décisions partent avec les feuilles |
 | `PACK` | `Vec<PackRef>` : identifiant, nom et version des contenus communautaires avec lesquels la partie a été créée ; pour information, la partie n'a pas besoin d'eux |
 
@@ -157,6 +157,9 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 13** (jalon 9) : `Manager` gagne `reports` (triés par joueur), `followed` et `missions` ; le staff gagne un cinquième métier, donc un contrat
+  de plus par club. Les règles gagnent `scouting` et les sujets d'actualité `report` et `scout_back`. Ce qu'un club de l'ordinateur croit d'un joueur se
+  recalcule et n'est jamais écrit.
 - **Version 12** (jalon 8) : `Manager` gagne `kick_off`, la feuille de son match du jour dès qu'il a commencé. Les règles gagnent le sujet
   d'actualité `answered`.
 - **Version 11** (jalon 7) : ajout de la section `PACK` après `DECI`. Sans contenu, elle est vide et le reste ne change pas.

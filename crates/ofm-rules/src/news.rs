@@ -59,10 +59,14 @@ pub enum Story {
     Sanction,
     CoachOut,
     CoachIn,
+    /// Nothing is left to learn of a player his scouts follow.
+    Report,
+    /// A scout is back from a mission.
+    ScoutBack,
 }
 
 impl Story {
-    pub const ALL: [Story; 26] = [
+    pub const ALL: [Story; 28] = [
         Story::BigWin,
         Story::Win,
         Story::Draw,
@@ -89,6 +93,8 @@ impl Story {
         Story::Sanction,
         Story::CoachOut,
         Story::CoachIn,
+        Story::Report,
+        Story::ScoutBack,
     ];
 
     /// The blanks its texts may have.
@@ -112,6 +118,8 @@ impl Story {
             Story::Sanction => &["{club}", "{motif}"],
             Story::CoachOut => &["{joueur}", "{club}", "{motif}"],
             Story::CoachIn => &["{joueur}", "{club}"],
+            Story::Report => &["{joueur}"],
+            Story::ScoutBack => &["{competition}", "{nombre}"],
         }
     }
 }
