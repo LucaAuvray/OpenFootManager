@@ -67,13 +67,15 @@ impl Guest {
         let own = phone.clone();
         thread::Builder::new().name("guest".into()).spawn(move || {
             loop {
-                match once(&own, &mut link, &|heard| tell(id, heard)) {
+                let end = once(&own, &mut link, &|heard| tell(id, heard));
+                // before it is told: what would leave by a dead line would never be answered
+                own.hang_up(&mut own.slot());
+                match end {
                     Ok(None) => return,
                     Ok(Some(why)) => return tell(id, Heard::No(why)),
                     Err(e) => tell(id, Heard::Lost(e.to_string())),
                 }
                 let mut slot = own.slot();
-                own.hang_up(&mut slot);
                 if !slot.over {
                     slot = (own.moved.wait_timeout(slot, AGAIN))
                         .unwrap_or_else(PoisonError::into_inner)
@@ -160,4 +162,42 @@ fn reach(address: &str) -> io::Result<TcpStream> {
         }
     }
     Err(last)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv4Addr, TcpListener};
+    use std::sync::mpsc;
+
+    use super::*;
+    use crate::wire::admit;
+
+    /// Whoever is told of a cut must not speak into the dead line: nobody would ever answer.
+    #[test]
+    fn nothing_leaves_by_a_line_that_was_cut() {
+        let key = Key::random().unwrap();
+        let door = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let link = Link {
+            address: door.local_addr().unwrap().to_string(),
+            key,
+            name: "Bob Vent".into(),
+            seat: None,
+        };
+        let guest = Arc::<Mutex<Option<Guest>>>::default();
+        let (own, (tell, told)) = (guest.clone(), mpsc::channel());
+        let heard = move |_, heard| {
+            if let Heard::Lost(_) = heard {
+                let sent = own.lock().unwrap().as_ref().map(|g| g.ask(Ask::Continue));
+                let _ = tell.send(sent); // heard once is enough
+            }
+        };
+        *guest.lock().unwrap() = Some(Guest::call(link, heard).unwrap());
+        let (mut reader, mut writer) = admit(door.accept().unwrap().0, key).unwrap();
+        assert_eq!(reader.read::<u16>(SMALL, GREETING).unwrap(), PROTOCOL);
+        let _: Hello = reader.read(SMALL, GREETING).unwrap();
+        writer.send(&Welcome::In(key)).unwrap();
+        drop((reader, writer));
+        assert_eq!(told.recv().unwrap(), Some(false));
+        *guest.lock().unwrap() = None;
+    }
 }
