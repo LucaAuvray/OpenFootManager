@@ -140,8 +140,11 @@ impl Survey {
     pub fn parse(text: &str) -> Result<Survey, String> {
         let survey: Survey = toml::from_str(text).map_err(|e| e.to_string())?;
         let wikis = [Some(&survey.wiki), survey.french_wiki.as_ref()];
-        if wikis.iter().flatten().any(|w| !w.starts_with("https://")) {
-            return Err("wiki : il faut une adresse https://".into());
+        let files = survey.divisions.iter().map(|d| d.fixtures.as_ref());
+        for address in wikis.into_iter().chain(files).flatten() {
+            if !address.starts_with("https://") {
+                return Err(format!("« {address} » : il faut une adresse https://"));
+            }
         }
         if survey.start >= survey.end {
             return Err("la saison finit avant de commencer".into());

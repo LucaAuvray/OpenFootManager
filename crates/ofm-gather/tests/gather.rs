@@ -38,6 +38,7 @@ clubs = [
 player = "Ossian Vell"
 why = "sa page ne dit pas sa date de naissance"
 birth = "2004-02-03"
+last_name = "Vell-Aro"
 level = 171
 
 [[corrections]]
@@ -235,7 +236,7 @@ fn a_survey_makes_players_and_matches() {
     let unknown = &named("Inconnu").player;
     assert_eq!(unknown.birth.ymd(), (2008, 2, 1));
     assert_eq!(
-        (unknown.contract, named("Vell").player.contract),
+        (unknown.contract, named("Vell-Aro").player.contract),
         (Some(2028), Some(2029))
     );
     let mut all = pack.players.iter();
@@ -245,9 +246,14 @@ fn a_survey_makes_players_and_matches() {
     let shooting = 10 * i32::from(ilo.attrs[Attr::Shooting as usize]);
     assert!(shooting > level(named("Ilo")) + 10, "{ilo:?}");
     assert_eq!(
-        (level(named("Vell")), named("Vell").player.birth.ymd()),
+        (
+            level(named("Vell-Aro")),
+            named("Vell-Aro").player.birth.ymd()
+        ),
         (171, (2004, 2, 3))
     );
+    // a name may be corrected without the other
+    assert_eq!(named("Vell-Aro").player.first_name, "Ossian");
 
     // the best club has the best eleven, and its regulars are better than its spares
     let of = |club: &str| {
@@ -290,6 +296,7 @@ fn what_cannot_be_read_is_said() {
     );
     assert!(try_with("2026-08-20", "2026-8-32").contains("AAAA-MM-JJ"));
     assert!(try_with("https://wiki", "http://wiki").contains("https"));
+    assert!(try_with("https://files", "--output").contains("https"));
     assert!(
         try_with(
             "league = \"Ligue Une\", season",

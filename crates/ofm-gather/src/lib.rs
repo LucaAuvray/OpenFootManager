@@ -439,9 +439,8 @@ impl Work<'_> {
                 p.member.captain,
                 &self.rules.matches.positions,
             );
-            let (first, last) = fix
-                .and_then(|c| Some((c.first_name.as_deref()?, c.last_name.as_deref()?)))
-                .unwrap_or((&p.names.0, &p.names.1));
+            let first = fix.and_then(|c| c.first_name.as_ref());
+            let last = fix.and_then(|c| c.last_name.as_ref());
             let nation = fix.and_then(|c| c.nationality.as_deref());
             let nation = nation.unwrap_or(&p.member.nation).as_bytes();
             if nation.len() != 3 {
@@ -452,8 +451,8 @@ impl Work<'_> {
                 nation: division.nation.clone(),
                 club: club.name.clone(),
                 player: PlayerContent {
-                    first_name: first.to_owned(),
-                    last_name: last.to_owned(),
+                    first_name: first.unwrap_or(&p.names.0).clone(),
+                    last_name: last.unwrap_or(&p.names.1).clone(),
                     birth: p.birth,
                     nationality: nation.try_into().ok(),
                     team: TeamKind::Senior,

@@ -73,8 +73,11 @@ impl Library<'_> {
 
     fn keep(&self, name: &str, text: &str) -> Result<(), String> {
         let path = self.dir.join(name);
+        // written aside first: a page cut short would pass for the whole one
+        let aside = self.dir.join("page.part");
         fs::create_dir_all(&self.dir)
-            .and_then(|()| fs::write(&path, text))
+            .and_then(|()| fs::write(&aside, text))
+            .and_then(|()| fs::rename(&aside, &path))
             .map_err(|e| format!("{} : {e}", path.display()))
     }
 
