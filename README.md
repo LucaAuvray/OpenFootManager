@@ -3,7 +3,7 @@
 **Jeu de gestion de football libre, rapide et moddable, écrit en Rust.**
 *Open-source football management game written in Rust. [English summary below](#english-summary).*
 
-> 🚧 **Jouable, pas encore fini.** Une saison complète se joue dans une fenêtre (jalons 0 à 14) : composer, entraîner, envoyer ses recruteurs, recruter,
+> 🚧 **Jouable, pas encore fini.** Une saison complète se joue dans une fenêtre (jalons 0 à 16) : composer, entraîner, envoyer ses recruteurs, recruter,
 > mener ses matchs, parler à ses joueurs, à la presse et à la direction, ajouter ses propres pays, clubs, joueurs et règles, et
 > partager une partie entre plusieurs managers. Aucune version publiée : il faut compiler, et une partie peut ne plus s'ouvrir après une mise à jour.
 
@@ -73,6 +73,7 @@ Mesurés en intégration continue : un objectif manqué fait échouer le build.
 | 13 | Les bons joueurs ont un club | après le marché d'été, 1 % au plus des 1 000 meilleurs joueurs sont sans club |
 | 14 | Des salaires à la mesure du budget | après le marché d'été, 6 % au plus des clubs dépassent leur budget de salaires de plus de 5 % |
 | 15 | Des qualités selon le poste | à niveau égal, un défenseur central tacle et marque bien mieux qu'un attaquant, qui tire bien mieux que lui |
+| 16 | Une saison réelle | un contenu donne effectifs, calendrier et pays, et la saison se joue comme il le dit |
 
 ## Jouer à plusieurs
 
@@ -96,7 +97,10 @@ cargo run --release -p ofm-cli -- contenu verifier examples/orvanie
 cargo run --release -p ofm-cli -- nouveau essai.ofm --taille demo --contenu examples/orvanie
 ```
 
-Le format, les greffons et l'import d'une base existante : [`docs/CONTENT-FORMAT.md`](docs/CONTENT-FORMAT.md).
+Un contenu peut aussi donner une saison entière, effectifs et calendrier compris. `ofm contenu relever` fait les joueurs et les matchs d'une saison
+réelle à partir de sources libres (Wikipédia, openfootball) ; le jeu n'en livre aucune.
+
+Le format, les greffons, l'import d'une base existante et ce relevé : [`docs/CONTENT-FORMAT.md`](docs/CONTENT-FORMAT.md).
 
 ## Documentation
 

@@ -469,6 +469,10 @@ intervalles que l'adversaire ne coupe pas, selon la lecture du jeu de celui-ci. 
 qu'il vaut chez un ailier, contre un sixième avant. Des attaquants alignés en défense, à niveau égal, donnent 7 % de buts attendus de plus
 à l'adversaire.
 
+**Dans le jeu (jalon 16) : aucune formation ne gagne à elle seule.** À joueurs égaux, le 4-3-3 valait 0,6 but de plus par match que la moyenne et le
+5-3-2 autant de moins : trop d'attaquants hauts d'un côté, des latéraux trop bas de l'autre. Les places de quatre formations ont été réglées par
+simulation, et chacune reste à moins de 0,25 but par match de la moyenne.
+
 Conception, cibles de calibrage et choix du jalon 2 :
 `docs/superpowers/specs/2026-12-28-jalon-2-moteur-de-match-design.md`.
 
@@ -710,6 +714,9 @@ Format, colonnes, fonctions des greffons et adaptateur : `docs/CONTENT-FORMAT.md
 - API de greffons, versionnée : événements de simulation exposés, écrans additionnels, commentaires dans le fil d'actualités. Un greffon
   lit ce que le manager voit déjà (un joueur d'un autre club n'y est qu'estimé) et ne change jamais le monde ; il est borné en calcul, en données et en temps, et sa faute ne
   coûte que son écran. Ce qui change le jeu passe par les règles.
+- Un contenu peut donner une saison entière : effectifs complets, entraîneurs, calendrier, pays d'origine, date avant laquelle personne n'est transféré.
+  Un outil de la ligne de commande relève les joueurs et les matchs d'une saison réelle dans des sources libres, et estime les qualités à partir de faits
+  (résultats, carrière, sélections, buts). Le jeu ne livre aucune donnée réelle.
 - Import de bases externes via un adaptateur documenté : un texte qui dit d'où vient chaque colonne. Les lignes écartées sont dites.
 - Tout contenu communautaire est versionné et vérifié avant chargement : toutes les erreurs d'un coup, avec fichier et ligne.
 - Une partie n'a pas besoin des contenus de pays et de règles qui l'ont créée ; les greffons viennent des contenus installés.
@@ -766,6 +773,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 13 | Les bons joueurs ont un club | sur deux graines, chaque 5 septembre de 2027 à 2031, au plus 1 % des 320 et des 1 000 meilleurs joueurs sont sans club, 3 % des 3 000 meilleurs |
 | 14 | Des salaires à la mesure du budget | sur deux graines, chaque 5 septembre de 2027 à 2031, au plus 6 % des clubs paient plus de 5 % au-dessus de leur budget de salaires et 1,5 % plus de 25 % ; parmi les relégués de l'année, 12 % et 3 % |
 | 15 | Des qualités selon le poste | sur deux graines, à la création et après cinq saisons, à niveau égal, un central a au moins 4 points de tacle et de marquage de plus qu'un attaquant, et un attaquant 4 points de tir de plus qu'un central ; le niveau moyen ne dépend pas du poste ; en match, marquage, passe et bon poste comptent |
+| 16 | Une saison réelle | sur un contenu qui donne effectifs, entraîneur, calendrier et pays : chaque match donné se joue à sa date ou est déplacé pour une raison connue, aucun inconnu dans un effectif complet, aucun transfert avant la date dite, chacun a sa nationalité ; à joueurs égaux, aucune formation ne vaut plus de 0,25 but par match |
 
 ---
 

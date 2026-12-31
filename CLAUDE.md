@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 15 terminé** (des qualités selon le poste), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
+**État : jalon 16 terminé** (une saison réelle, dans un contenu hors du dépôt), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
 
 ## Documents de référence (source de vérité)
 
@@ -52,7 +52,7 @@ Si le code s'écarte de la spec par choix, mettre la spec à jour dans le même 
 
 ## Architecture visée
 
-Les dix crates ci-dessous existent. Corriger ce bloc quand le code change :
+Les onze crates ci-dessous existent. Corriger ce bloc quand le code change :
 
 ```
 crates/
@@ -66,7 +66,7 @@ crates/
                `columns.rs` : tables sauvegardées par colonnes ; `content.rs` : ce qu'un contenu apporte à un nouveau monde
   ofm-cli/     binaire `ofm` : nouveau, simuler, classement, calendrier, match, joueurs, joueur, effectif,
                transferts, finances, palmares, coefficients, qualification, selection, info ; `life.rs` : diriger, vestiaire,
-               direction, parler, reunion, ecarter, reintegrer, presse, demander, recruteurs, suivre, delaisser, prospecter, rappeler, demissionner ; `content.rs` : contenu, greffon ; `host.rs` : heberger
+               direction, parler, reunion, ecarter, reintegrer, presse, demander, recruteurs, suivre, delaisser, prospecter, rappeler, demissionner ; `content.rs` : contenu, relevé, greffon ; `host.rs` : heberger
   ofm-rules/   règles en TOML (calendriers, formats, classement, match, tactiques, confédération),
                algorithmes purs (places continentales, phase de ligue, tableau final, coefficients) ;
                `positions.rs` : ce que chaque poste demande de chaque qualité, donc le niveau et le profil d'un joueur ;
@@ -100,6 +100,9 @@ crates/
                `table.rs` (CSV), `pack.rs` (lecture et vérification), `assemble.rs` (règles fondues et contenu d'une partie),
                `adapter.rs` (import), `plugins.rs`, `api.rs` et `blocks.rs` (greffons : bornes, fonctions, blocs rendus),
                `draft.rs` (contenu en cours d'édition, contenus d'un dossier)
+  ofm-gather/  relevé d'une saison réelle dans des sources libres, connu de la seule CLI : `survey.rs` (relevé), `fetch.rs` (pages par `curl`,
+               gardées en cache), `wiki.rs` (modèles), `people.rs` (joueurs), `results.rs` (calendriers, notes des équipes),
+               `estimate.rs` et `estimate.toml` (qualités estimées à partir de faits). Aucun nom réel, tests compris
   ofm-play/    une partie en cours, à une ou plusieurs places, sans graphisme : `game.rs` (places, tours, jours), `desk.rs` (fil de
                simulation, demandes et réponses), `places.rs` (fichiers `.places` et `.lien`), `wire.rs` (invitations, messages
                chiffrés), `host.rs` (écoute, lignes), `guest.rs` (appel, reconnexion)
@@ -120,7 +123,8 @@ data/          règles livrées, lues par `ofm nouveau` puis copiées dans la pa
                entraîneurs ; questions et réponses, vérifiés par milestone5), scouting.toml (recruteurs, vérifié par milestone9), news.toml (sujets, textes et arrêts du fil d'actualités), match.toml (réglages du moteur, ce que chaque poste
                demande de chaque qualité, vérifié par milestone15, liste des
                blessures, calibrés par ofm-match/tests/ et les deux tests précédents), tactics.toml
-               (formations, leur fréquence et rôles, vérifiés par milestone10)
+               (formations, leur fréquence et rôles, vérifiés par milestone10 ; à joueurs égaux, aucune ne gagne :
+               ofm-match/tests/tactics.rs)
 ```
 
 Flux unique : l'interface (ou la CLI, ou un client multijoueur) envoie une **intention** →
@@ -204,6 +208,7 @@ cargo run --release -p ofm-cli -- nouveau monde.ofm --taille demo --contenu exam
 cargo run --release -p ofm-cli -- contenu verifier examples/orvanie         # toutes les erreurs, situées
 cargo run --release -p ofm-cli -- contenu empaqueter <dossier> <fichier.ofmpack>   # deballer : l'inverse
 cargo run --release -p ofm-cli -- contenu importer examples/import/adaptateur.toml --source examples/import --vers <dossier>
+cargo run --release -p ofm-cli -- contenu relever <releve.toml> --vers <dossier>  # joueurs et matchs réels, hors du dépôt
 cargo run --release -p ofm-cli -- greffon monde.ofm --contenu examples/orvanie [--ecran <id>] [--argument <texte>]
 cargo run --release -p ofm-cli -- simuler monde.ofm --saisons 1     # ou --jours <n>, --jusqu-au AAAA-MM-JJ
 cargo run --release -p ofm-cli -- classement monde.ofm [--competition <nom>]  # championnat, coupe continentale ou compétition de sélections
