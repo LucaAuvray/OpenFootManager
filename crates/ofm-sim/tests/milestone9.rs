@@ -128,7 +128,10 @@ fn a_foreigner_is_found_out_in_half_a_season() {
             still.margin,
             a.margin
         );
-        if seen >= 7 {
+        // a few minutes off the bench teach little
+        let lines = w.player_seasons_of(p).iter();
+        let starts: u16 = lines.map(|s| w.player_seasons[s.index()].starts).sum();
+        if seen >= 7 && starts >= 7 {
             regulars += 1;
             assert!(a.margin <= 5 && b.margin <= 5, "{a:?} {b:?}");
             assert!(still.margin >= 15, "{still:?}");

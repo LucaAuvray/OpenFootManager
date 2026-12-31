@@ -148,7 +148,7 @@ const LEVEL_BY_AGE: [(i32, i32); 7] = [
     (36, -12),
 ];
 /// Tenths of a level a player may still gain, by age, and how far from it he may be.
-const ROOM_BY_AGE: [(i32, i32); 5] = [(15, 65), (17, 45), (19, 30), (22, 18), (25, 13)];
+const ROOM_BY_AGE: [(i32, i32); 5] = [(15, 55), (17, 45), (19, 30), (22, 18), (25, 13)];
 const ROOM_SPREAD: i32 = 500; // thousandths of it
 /// Tenths of a level between the mind of a player and the rest of him, by age. His body is ahead
 /// when his mind is behind, and the other way round: his ability is the same.
@@ -543,6 +543,8 @@ fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, level: i32, ag
     let own = level + by_age(&LEVEL_BY_AGE, age);
     let mind = by_age(&MIND_BY_AGE, age);
     let body = -mind * Family::Mental.attrs().len() as i32 / Family::Physical.attrs().len() as i32;
+    // his level is the mean of these four alone: what one has more, another has less
+    let [line, hands] = [rng.range(-3, 3), rng.range(-3, 3)];
     for (family, shift) in [
         (Family::Technical, 0),
         (Family::Mental, mind),
@@ -556,7 +558,14 @@ fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, level: i32, ag
                     let aside = if keeper && !keeping { 40 } else { 0 };
                     // rounded at random: the mean is `own`, to the tenth
                     let level = own + shift - aside + rng.range(0, 9);
-                    level.div_euclid(10) + rng.range(-3, 3)
+                    let apart = match a {
+                        Attr::ShotStopping => line,
+                        Attr::Sweeping => -line,
+                        Attr::Handling => hands,
+                        Attr::HighBalls => -hands,
+                        _ => rng.range(-3, 3),
+                    };
+                    level.div_euclid(10) + apart
                 }
             };
             p.attrs[a as usize] = value.clamp(1, 20) as u8;
@@ -698,6 +707,20 @@ mod tests {
         let systems = (0..w.clubs.len()).map(|c| w.system_of(ClubId::from_index(c), start));
         let systems: std::collections::BTreeSet<usize> = systems.collect();
         assert!(systems.len() > 2, "{systems:?}");
+    }
+
+    /// The level of a keeper is the mean of four attributes, that of the others of many more.
+    #[test]
+    fn keepers_are_no_more_often_the_best_players_than_the_others() {
+        let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
+        let players = w.persons.iter().filter(|p| p.is_player());
+        let mut all: Vec<(i32, bool)> = players
+            .map(|p| (p.ability(), p.best_position() == Position::Goalkeeper))
+            .collect();
+        all.sort_unstable_by_key(|p| std::cmp::Reverse(p.0));
+        let best = 1_000 * all[..320].iter().filter(|p| p.1).count() / 320;
+        // three of the 25 players of a squad
+        assert!((90..150).contains(&best), "{best} ‰");
     }
 
     #[test]

@@ -3,7 +3,7 @@
 **Jeu de gestion de football libre, rapide et moddable, écrit en Rust.**
 *Open-source football management game written in Rust. [English summary below](#english-summary).*
 
-> 🚧 **Jouable, pas encore fini.** Une saison complète se joue dans une fenêtre (jalons 0 à 12) : composer, entraîner, envoyer ses recruteurs, recruter,
+> 🚧 **Jouable, pas encore fini.** Une saison complète se joue dans une fenêtre (jalons 0 à 13) : composer, entraîner, envoyer ses recruteurs, recruter,
 > mener ses matchs, parler à ses joueurs, à la presse et à la direction, ajouter ses propres pays, clubs, joueurs et règles, et
 > partager une partie entre plusieurs managers. Aucune version publiée : il faut compiler, et une partie peut ne plus s'ouvrir après une mise à jour.
 
@@ -70,6 +70,7 @@ Mesurés en intégration continue : un objectif manqué fait échouer le build.
 | 10 | Système de jeu et recrutement pour lui | une recrue d'été a sa place dans la formation du jour neuf fois sur dix |
 | 11 | Arrivées et sauvegarde | un club fait venir 8 à 12 joueurs par an, et ils jouent |
 | 12 | Sélections nationales | quatre ans de qualifications et de tournois se déroulent sans intervention |
+| 13 | Les bons joueurs ont un club | après le marché d'été, 1 % au plus des 1 000 meilleurs joueurs sont sans club |
 
 ## Jouer à plusieurs
 

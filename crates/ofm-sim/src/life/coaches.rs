@@ -866,6 +866,10 @@ mod tests {
         let me = sim.take_charge(CLUB, ("Ada", "Lune"), None).unwrap();
         let (mut all, mut fixture) = (Vec::new(), None);
         for _ in 0..150 {
+            // an unhappy player: there is more to ask about than the match
+            let group = Group::new(&sim.world, CLUB, sim.world.meta.today);
+            let sad = group.mates[0].person;
+            sim.world.persons[sad.index()].mood = 0;
             sim.advance_day();
             let press = sim.world().managers[me].press.expect("a conference");
             if press.fixture != fixture {

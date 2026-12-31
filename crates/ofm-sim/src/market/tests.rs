@@ -5,7 +5,7 @@ use ofm_world::{
 
 use super::deal::{asking, pay_fee};
 use super::human::{expire, leaves_to_him};
-use super::player::{Offer, answer, believed_value};
+use super::player::{Offer, answer, believed_value, length};
 use super::squad::Status;
 use super::*;
 use crate::scouting::Judge;
@@ -136,7 +136,8 @@ fn a_free_player_asks_for_less_as_months_go_by() {
     let m = player(&w, A, Status::Key);
     let offer = Offer {
         club: B,
-        wage: Some(player::reference_wage(&w, m.person)),
+        // a little less than his level is worth
+        wage: Some(player::reference_wage(&w, m.person) * 9 / 10),
         place: Status::Key,
     };
     w.contracts[m.contract.index()].end = d(2026, 6, 30);
@@ -228,25 +229,221 @@ fn a_player_who_costs_nothing_is_signed_for_what_he_gives_now() {
     assert!(value(2007, 20) < ready && value(1994, 12) < ready);
 }
 
-#[test]
-fn a_club_whose_contracts_all_end_keeps_room_for_newcomers() {
+/// The world a month before the end of its first season: at A, the contracts of `ending` end with it, those of
+/// `staying` two years later, and the others are over.
+fn before_summer(ending: &[Member], staying: &[Member]) -> World {
     let mut w = world_on(d(2027, 5, 31));
-    let end = d(2027, 6, 30);
-    let squads: Vec<Squad> = (0..w.clubs.len())
-        .map(|c| squad(&w, ClubId::from_index(c)))
-        .collect();
-    for m in squads.iter().flat_map(|s| &s.members) {
-        w.contracts[m.contract.index()].end = end;
+    for m in squad(&w, A).members {
+        let among = |all: &[Member]| all.iter().any(|o| o.person == m.person);
+        w.contracts[m.contract.index()].end = match (among(ending), among(staying)) {
+            (true, _) => d(2027, 6, 30),
+            (_, true) => d(2029, 6, 30),
+            _ => w.meta.today.add_days(-1),
+        };
     }
-    let most = w.rules.market.full_squad() - usize::from(w.rules.market.newcomers);
+    w
+}
+
+/// Whether A keeps a player after the season.
+fn extended(w: World, m: &Member) -> bool {
     let mut sim = Simulation::new(w);
     let nations = nations(&sim.world);
     renew::renewals(&mut sim, &nations);
-    let kept = |s: &Squad| {
-        let signed = |m: &&Member| sim.world.contracts[m.contract.index()].end > end;
-        s.members.iter().filter(signed).count()
+    sim.world.contracts[m.contract.index()].end > d(2027, 6, 30)
+}
+
+/// The best player of A, one of its bench who plays elsewhere on the pitch, and the others.
+fn star_and_bench() -> (Member, Member, Vec<Member>) {
+    let w = world_on(d(2027, 5, 31));
+    let s = squad(&w, A);
+    let outfield = s
+        .members
+        .iter()
+        .filter(|m| m.position != Position::Goalkeeper);
+    let star = *(outfield.clone())
+        .max_by_key(|m| (m.ability, m.person))
+        .unwrap();
+    let bench = outfield.filter(|m| {
+        let age = w.persons[m.person.index()].birth.age_on(w.meta.today);
+        s.status(m.person) == Some(Status::Rotation)
+            && (24..30).contains(&age)
+            && m.position != star.position
+    });
+    let bench = *bench.max_by_key(|m| (m.ability, m.person)).unwrap();
+    let known = [star.person, bench.person];
+    let others = s.members.iter().filter(|m| !known.contains(&m.person));
+    // first those who start: he stays on the bench
+    let mut others: Vec<Member> = others.copied().collect();
+    others.sort_by_key(|m| (m.position != bench.position, Reverse(m.here), m.person));
+    (star, bench, others)
+}
+
+#[test]
+fn a_club_keeps_places_for_newcomers_but_never_at_the_cost_of_a_starter() {
+    let (star, bench, others) = star_and_bench();
+    let w = world_on(d(2027, 5, 31));
+    let most = w.rules.market.full_squad() - usize::from(w.rules.market.newcomers);
+    let kept = |m: &Member, already: usize| extended(before_summer(&[*m], &others[..already]), m);
+    assert!(kept(&bench, most - 1));
+    assert!(!kept(&bench, most));
+    assert!(kept(&star, most - 1) && kept(&star, most));
+}
+
+#[test]
+fn the_place_of_a_starter_who_has_not_answered_is_not_for_the_bench() {
+    let (star, bench, others) = star_and_bench();
+    let w = world_on(d(2027, 5, 31));
+    let most = w.rules.market.full_squad() - usize::from(w.rules.market.newcomers);
+    let mut w = before_summer(&[star, bench], &others[..most - 1]);
+    w.talks.push(Talk {
+        on: w.meta.today,
+        club: A,
+        person: star.person,
+        end: TalkEnd::Declined(Marks::default()),
+    });
+    assert!(!extended(w, &bench));
+}
+
+#[test]
+fn a_starter_no_better_than_the_others_is_not_kept() {
+    let (star, _, others) = star_and_bench();
+    let mut w = before_summer(&[star], &others[..12]);
+    let level = |w: &mut World, all: &[Member], level: u8| {
+        for m in all {
+            w.persons[m.person.index()].attrs = [level; Attr::COUNT];
+        }
     };
-    assert_eq!(squads.iter().map(kept).max(), Some(most));
+    level(&mut w, &others, 15);
+    level(&mut w, &[star], 16);
+    assert!(extended(w.clone(), &star), "le meilleur de tous");
+    // five are better: he must be worth the best third of such a squad
+    level(&mut w, &others[..5], 17);
+    assert!(!extended(w.clone(), &star));
+    w.rules.market.spread = 0;
+    assert!(extended(w, &star));
+}
+
+#[test]
+fn a_club_always_keeps_a_team() {
+    let (_, _, others) = star_and_bench();
+    // the weakest, whom a club would do without
+    let weak = *others.iter().min_by_key(|m| (m.ability, m.person)).unwrap();
+    let others: Vec<Member> = others
+        .into_iter()
+        .filter(|m| m.person != weak.person)
+        .collect();
+    assert!(extended(before_summer(&[weak], &others[..10]), &weak));
+    assert!(!extended(before_summer(&[weak], &others[..11]), &weak));
+}
+
+#[test]
+fn a_club_signs_for_longer_those_it_builds_its_team_on() {
+    let mut rng = Rng::substream(1, Stream::Market, 0);
+    let mut seasons = |most, builds_on| {
+        let all: std::collections::BTreeSet<i32> =
+            (0..50).map(|_| length(most, builds_on, &mut rng)).collect();
+        all.into_iter().collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (seasons(5, true), seasons(5, false)),
+        (vec![4, 5], vec![2, 3])
+    );
+    assert_eq!((seasons(1, true), seasons(1, false)), (vec![1], vec![1]));
+}
+
+#[test]
+fn a_club_short_of_players_keeps_enough_to_fill_its_other_places() {
+    let mut w = world_on(d(2026, 7, 10));
+    let s = squad(&w, A);
+    assert_eq!((s.members.len(), s.offer(&w)), (25, s.room(&w)));
+    for m in &s.members[..5] {
+        w.contracts[m.contract.index()].end = w.meta.today;
+    }
+    let s = squad(&w, A);
+    let least = s.wage(&w, s.target - i32::from(w.rules.market.spread));
+    assert_eq!(s.offer(&w), s.room(&w) - 4 * least);
+    assert!(least < s.offer(&w));
+}
+
+#[test]
+fn a_club_with_wages_to_spare_looks_for_better_than_its_usual_level() {
+    let mut w = world_on(d(2026, 7, 10));
+    let look = |w: &World| {
+        let s = squad(w, A);
+        let best = s.needs(w).iter().map(|n| n.range.1).max();
+        (s.target, best.unwrap_or(0))
+    };
+    let (target, best) = look(&w);
+    assert!(best <= target + 20);
+    for m in squad(&w, A).members {
+        w.contracts[m.contract.index()].weekly_wage /= 2;
+    }
+    let (same, best) = look(&w);
+    assert!(
+        same == target && best > target + 20,
+        "{target} {same} {best}"
+    );
+}
+
+#[test]
+fn a_club_talks_to_a_free_player_better_than_those_it_looks_for() {
+    let mut w = world_on(d(2026, 7, 10));
+    let on = w.meta.today.add_days(1);
+    let person = (0..w.persons.len())
+        .map(PersonId::from_index)
+        .find(|&p| w.persons[p.index()].is_player() && w.owner_contract(p, on).is_none())
+        .unwrap();
+    let place = w.persons[person.index()].best_position();
+    let club = ClubId(23);
+    w.rules.market.talks = 100;
+    for m in squad(&w, club).at(place) {
+        w.persons[m.person.index()].fit_from = on.add_days(200);
+    }
+    let level = (squad(&w, club).target + 30) as u8 / 10;
+    let p = &mut w.persons[person.index()];
+    (p.birth, p.attrs, p.potential) = (d(2000, 1, 1), [level; Attr::COUNT], level);
+    (p.nation, p.fit_from) = (NationId(0), on);
+    let scouts = Scouting::new(&w);
+    let free = scouts.free(&w, 2, on);
+    let mut out = Vec::new();
+    let mut rng = Rng::substream(1, Stream::Market, 0);
+    free.sample(&mut rng, (NationId(0), place), (0, 255), 10_000, &mut out);
+    assert!(out.contains(&person));
+    assert!(out.iter().all(|&p| w.owner_contract(p, on).is_none()));
+    let known = Known {
+        players: &scouts,
+        free,
+        offered: Scouting::of(&w, std::iter::empty()),
+        refused: Vec::new(),
+    };
+    let t = think(&w, &known, club, Mode::Window);
+    let met = (t.deals.iter().map(|d| d.person)).chain(t.talks.iter().map(|t| t.person));
+    assert!(met.into_iter().any(|p| p == person));
+}
+
+#[test]
+fn a_tenth_of_level_counts_twice_in_what_a_club_needs() {
+    let w = world_on(d(2026, 7, 10));
+    let person = (0..w.persons.len())
+        .map(PersonId::from_index)
+        .find(|p| w.persons[p.index()].is_player() && w.contracts_of_person(*p).is_empty())
+        .unwrap();
+    let judge = Judge::new(&w, Some(A));
+    let level = judge.of(person).level;
+    let need = |middle: i32| {
+        let need = Need {
+            position: w.persons[person.index()].best_position(),
+            urgency: 70,
+            range: (middle - 10, middle + 10),
+        };
+        let day = (Mode::Free, w.meta.today.add_days(1));
+        let marks = weigh(&w, &judge, &squad(&w, A), &need, person, day);
+        marks.expect("free to come").need
+    };
+    assert_eq!(
+        [need(level), need(level - 10), need(level - 40)],
+        [60, 80, 85]
+    );
 }
 
 #[test]
@@ -609,8 +806,30 @@ fn a_club_that_pays_too_much_offers_its_dearest_players() {
     w.contracts[star.contract.index()].weekly_wage *= 2;
     w.account_mut(A).wage_budget = squad(&w, A).bill;
     assert!(!on_offer(&w), "il reste dans son budget");
-    w.account_mut(A).wage_budget /= 2;
+    w.account_mut(A).wage_budget -= 1;
     assert!(on_offer(&w));
+    // or simply too good for what it can pay
+    w.contracts[star.contract.index()].weekly_wage = 1;
+    w.account_mut(A).wage_budget = squad(&w, A).bill / 2;
+    assert!(star.ability > squad(&w, A).target && on_offer(&w));
+}
+
+#[test]
+fn a_club_that_pays_too_much_sells_before_it_can_sign_anyone() {
+    let mut w = world_on(d(2026, 7, 10));
+    let least = usize::from(w.rules.market.squad[0]);
+    for m in &squad(&w, A).members[least..] {
+        w.contracts[m.contract.index()].end = w.meta.today;
+    }
+    let spared = |w: &World| {
+        let s = squad(w, A);
+        assert_eq!(s.members.len(), least);
+        s.members.iter().filter(|m| s.can_spare(w, m)).count()
+    };
+    w.account_mut(A).wage_budget = squad(&w, A).bill;
+    assert_eq!(spared(&w), 0);
+    w.account_mut(A).wage_budget -= 1;
+    assert!(spared(&w) > 0);
 }
 
 #[test]

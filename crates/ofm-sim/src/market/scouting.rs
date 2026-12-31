@@ -1,8 +1,10 @@
 //! Players by nation, position and ability, to search in: derived from the world, never saved.
 
-use ofm_core::Rng;
+use ofm_core::{Date, Rng};
 use ofm_rules::Position;
 use ofm_world::{NationId, PersonId, World};
+
+use crate::in_parallel;
 
 pub(crate) struct Scouting {
     /// One list per nation and position, the weakest first.
@@ -29,6 +31,14 @@ impl Scouting {
         for list in &mut lists {
             list.sort_unstable();
         }
+        Scouting { lists }
+    }
+
+    /// Those of its players who have no club on `on`.
+    pub fn free(&self, w: &World, threads: usize, on: Date) -> Scouting {
+        let without = |e: &(u8, PersonId)| w.owner_contract(e.1, on).is_none();
+        let kept = |i: usize| self.lists[i].iter().copied().filter(without).collect();
+        let lists = in_parallel(threads, self.lists.len(), || (), |(), i| kept(i));
         Scouting { lists }
     }
 

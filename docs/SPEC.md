@@ -628,12 +628,27 @@ qu'il connaît le mieux parmi ceux de la formation, avec son niveau à ce poste 
 n'est pas prolongé. Changer d'entraîneur change donc les besoins, les statuts et les ventes. *Reporté :* choisir un entraîneur selon l'effectif.
 
 **Dans le jeu (jalon 11) : l'effectif tourne.** Un club fait venir huit à dix joueurs par an : environ six sur dix sont libres, un quart
-achetés, un dixième prêtés. Quand il prolonge, il garde les meilleurs et s'arrête à 16 : les neuf autres places sont pour les recrues (`newcomers`). Un contrat dure en
+achetés, un dixième prêtés. Un club laisse des places aux recrues quand il prolonge (`newcomers`, voir le jalon 13). Un contrat dure en
 moyenne un peu plus de deux ans en première division et un peu plus d'un an ailleurs, dès le monde de départ. Un joueur libre est
 jugé sur ce qu'il donne aujourd'hui (le mieux noté a de 22 à 29 ans), un joueur acheté aussi sur ce qu'il deviendra. Un club ne cède pas un joueur
 dont il a besoin pour remplir une feuille de match, sauf clause libératoire. **Un joueur que personne n'appelle finit par arrêter** : deux ans après son dernier contrat, quel que soit
-son âge ; s'il n'a jamais signé, un sur quatre renonce chaque semestre. *Reporté :* un joueur qui va au bout de son contrat pour choisir son club ;
-des clubs relégués qui vendent davantage quand leurs salaires les dépassent.
+son âge ; s'il n'a jamais signé, un sur quatre renonce chaque semestre. *Reporté :* un joueur qui va au bout de son contrat pour choisir son club.
+
+**Dans le jeu (jalon 13) : un bon joueur a un club.** Au 5 septembre, une dizaine au plus des 1 000 meilleurs joueurs n'ont pas de club (13 au pire,
+mesuré sur dix saisons).
+
+- **Prolonger au mérite.** Un club examine ses fins de contrat du meilleur au moins bon. Il garde toujours ses cinq meilleurs et un onze complet, un
+  titulaire s'il vaut le meilleur tiers d'un effectif de son niveau (`spread`), un espoir de 22 ans au plus. Le reste du banc s'arrête à 13 joueurs
+  engagés : les douze autres places sont pour les recrues. Tant qu'un joueur n'a pas répondu, sa place et son salaire sont mis de côté.
+- **Des durées selon le statut.** Un contrat proche du plus long possible pour un titulaire ou un espoir, la moitié pour les autres.
+- **Savoir ce qu'on peut payer.** Le niveau visé tient compte de ce que les cadres coûtent bien plus que les autres. Un club à qui il manque
+  plusieurs joueurs garde de quoi payer les suivants ; un club qui a de la place salariale cherche mieux que son niveau habituel.
+- **Voir les joueurs libres.** Un club regarde ceux de son pays et d'ailleurs même s'ils sont meilleurs que ce qu'il cherchait : ils ne coûtent
+  qu'un salaire. Le niveau d'un joueur compte deux fois plus qu'avant dans la note de besoin.
+- **Vendre quand on paie trop.** Dès que ses salaires dépassent son budget, un club propose ses joueurs trop bons ou trop chers pour lui, même avec un
+  effectif court : c'est le cas de beaucoup de relégués.
+
+*Reporté :* résiliation négociée, exigences salariales qui suivent le marché année après année.
 
 **Dans le jeu (jalon 5).** Un club sans entraîneur est confié à un adjoint pendant trois à vingt et un jours, puis
 choisit parmi une quarantaine de candidats selon cinq notes gardées comme raison : compétence, réputation, pays,
@@ -722,6 +737,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 10 | Système de jeu et recrutement pour lui | sur deux saisons, une recrue d'été a sa place dans la formation du jour neuf fois sur dix ; une équipe joue sa formation principale dans 60 à 85 % de ses matchs |
 | 11 | Arrivées et sauvegarde | sur deux graines, un club fait venir 8 à 12 joueurs par an et ses recrues d'été jouent 16 à 30 % des minutes en première division ; moins de joueurs sans club que sous contrat |
 | 12 | Sélections nationales | sur deux graines et quatre ans, chaque compétition a son vainqueur ; tout match tombe dans une fenêtre ou un tournoi ; 8 à 17 matchs par nation et par an (17 pour un finaliste) ; personne ne joue pour son club et sa sélection à la fois |
+| 13 | Les bons joueurs ont un club | sur deux graines, chaque 5 septembre de 2027 à 2031, au plus 1 % des 320 et des 1 000 meilleurs joueurs sont sans club, 3 % des 3 000 meilleurs |
 
 ---
 

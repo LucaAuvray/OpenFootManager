@@ -212,7 +212,7 @@ fn weigh(
     };
     let part = |amount: i64, of: i64| (amount * 100 / of.max(1)).clamp(0, 100) as i32;
     let cost = part(price, account.transfer_budget);
-    let wage = part(squad.wage(w, ability), squad.room(w));
+    let wage = part(squad.wage(w, ability), squad.offer(w));
     // he earns much more than the club pays
     let earns = contract.map_or(0, |c| i64::from(w.contracts[c.index()].weekly_wage));
     if earns * 10 > squad.wage(w, ability) * 14 {
@@ -236,7 +236,7 @@ fn weigh(
         50 - (end.days() - today.days()).min(1_825) * 50 / 1_825
     });
     Some(Interest {
-        need: (need.urgency / 2 + (25 + ability - middle).clamp(0, 50)) as i16,
+        need: (need.urgency / 2 + (25 + 2 * (ability - middle)).clamp(0, 50)) as i16,
         value: value.clamp(0, 100) as i16,
         finances: (100 - cost.max(wage)) as i16,
         timing: timing as i16,
@@ -246,6 +246,8 @@ fn weigh(
 /// What every club knows on a day.
 struct Known<'a> {
     players: &'a Scouting,
+    /// Those without a club.
+    free: Scouting,
     /// Under the nation of their club.
     offered: Scouting,
     refused: Refused,
@@ -295,10 +297,14 @@ fn think(w: &World, known: &Known, club: ClubId, mode: Mode) -> Thought {
             &mut found,
         );
     }
+    // he may be better than those the club looks for: it has only his wage to pay
+    let any = (need.range.0, i32::from(u8::MAX));
+    (known.free).sample(&mut rng, (nation, place), any, half, &mut found);
     for _ in 0..ABROAD {
         let other = NationId(rng.below(w.nations.len() as u32));
         let count = half / ABROAD;
         scouts.sample(&mut rng, (other, place), need.range, count, &mut found);
+        (known.free).sample(&mut rng, (other, place), any, count, &mut found);
         // a player on offer can be better than those the club could pay
         let better = (need.range.0, need.range.1 + 15);
         let lender = if rng.below(4) > 0 { nation } else { other };
@@ -354,6 +360,7 @@ fn hold(sim: &mut Simulation, clubs: &[(ClubId, Mode)]) {
     );
     let known = Known {
         players: &scouts,
+        free: scouts.free(w, sim.threads, tomorrow),
         offered: Scouting::of(w, offered.into_iter().flatten()),
         refused: refused(w),
     };

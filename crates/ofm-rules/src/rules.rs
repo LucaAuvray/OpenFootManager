@@ -1391,6 +1391,22 @@ mod tests {
     }
 
     #[test]
+    fn a_club_knows_what_its_best_players_cost_when_it_sets_its_level() {
+        let market = &RuleSet::load_dir(&data_dir()).unwrap().market;
+        let spread = i64::from(market.spread);
+        for level in [90, 120, 150, 170] {
+            let mean = market.mean_wage(level);
+            let ends = [level - spread, level + spread].map(|l| market.wage.at(l));
+            assert!((ends[0]..ends[1]).contains(&mean));
+            // more than if they were all alike
+            assert!(mean > market.wage.at(level), "{level}");
+            assert_eq!(market.level_paid(mean), level);
+            assert_eq!(market.level_paid(mean - 1), level - 1);
+        }
+        assert_eq!([0, i64::MAX].map(|w| market.level_paid(w)), [50, 200]);
+    }
+
+    #[test]
     fn absurd_match_rules_are_refused_with_their_key() {
         let cases = [
             (
@@ -1554,7 +1570,7 @@ mod tests {
             ("market.toml", "outfield = 22", "outfield = 40", "squad"),
             (
                 "market.toml",
-                "newcomers = 9",
+                "newcomers = 12",
                 "newcomers = 15",
                 "newcomers",
             ),
@@ -1581,8 +1597,8 @@ mod tests {
             ),
             (
                 "market.toml",
-                "[200, 500_000]]",
-                "[200, 50_000_000]]",
+                "[200, 420_000]]",
+                "[200, 42_000_000]]",
                 "wage",
             ),
         ];

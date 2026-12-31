@@ -11,6 +11,8 @@ use crate::scouting::Judgement;
 /// Ages at which players without a contract stop, and what a goalkeeper adds.
 const LAST_AGES: (i32, i32) = (34, 38);
 const KEEPER_EXTRA: i32 = 2;
+/// Last age of a promising player.
+pub(super) const HOPE: i32 = 22;
 
 /// Price of a player between clubs that have no reason to hurry.
 pub fn value(w: &World, person: PersonId, on: Date) -> i64 {
@@ -60,6 +62,13 @@ pub(crate) fn seasons_offered(w: &World, person: PersonId, start: Date) -> i32 {
         5
     };
     most.min(legal).min(last_age(w, person) - age).max(0)
+}
+
+/// Seasons a club signs a player for, out of the most it could: long for those it builds its team on, a season
+/// or two for the others.
+pub(crate) fn length(most: i32, builds_on: bool, rng: &mut Rng) -> i32 {
+    let most = if builds_on { most } else { (most + 1) / 2 };
+    (most - rng.below(2) as i32).max(1)
 }
 
 /// What a club puts on the table.

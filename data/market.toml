@@ -2,8 +2,12 @@
 # millièmes, courbes comme dans finance.toml. « Capacité » : en dixièmes de niveau.
 
 # Par capacité : salaire hebdomadaire de référence ; valeur au meilleur âge, à trois ans de la fin du contrat.
-wage = [[50, 23], [60, 46], [70, 96], [80, 174], [90, 317], [100, 610], [110, 1_160], [120, 1_920], [130, 3_100], [140, 5_500], [150, 10_400], [160, 26_000], [165, 52_000], [170, 120_000], [180, 230_000], [190, 360_000], [200, 500_000]]
+wage = [[50, 18], [60, 34], [70, 68], [80, 150], [90, 330], [100, 585], [110, 1_010], [120, 1_700], [130, 2_400], [140, 3_700], [150, 6_000], [160, 13_500], [165, 27_000], [170, 68_000], [180, 158_000], [190, 276_000], [200, 420_000]]
 value = [[60, 1_000], [70, 3_000], [80, 8_000], [90, 20_000], [100, 50_000], [110, 130_000], [120, 350_000], [130, 900_000], [140, 2_200_000], [150, 5_500_000], [160, 14_000_000], [165, 25_000_000], [170, 42_000_000], [180, 85_000_000], [190, 130_000_000], [200, 180_000_000]]
+# Écart entre le milieu d'un effectif et son meilleur tiers, ou son moins bon, en dixièmes de niveau : les cadres
+# coûtent bien plus que les autres, un club en tient compte pour savoir quel niveau il peut se payer. C'est aussi
+# ce qu'un titulaire doit valoir de plus que les autres pour être prolongé.
+spread = 14
 # Part de l'écart entre capacité et potentiel qui compte dans la valeur, par âge.
 promise = [[16, 350], [18, 300], [20, 200], [22, 120], [24, 40], [26, 0]]
 value_by_age = [[15, 600], [18, 800], [21, 1_000], [26, 1_000], [28, 850], [30, 550], [32, 280], [34, 100], [36, 20], [40, 0]]
@@ -19,8 +23,9 @@ top_wage = 200
 # bornes entre lesquelles un club vend et achète.
 keepers = 3
 outfield = 22
-# Places laissées aux recrues quand un club prolonge ses joueurs : il s'arrête à keepers + outfield - newcomers.
-newcomers = 9
+# Places laissées aux recrues quand un club prolonge ses joueurs : pour le banc, il s'arrête à
+# keepers + outfield - newcomers. Ses titulaires et ses espoirs n'en dépendent pas.
+newcomers = 12
 squad = [20, 28]
 # Réflexion d'un club : un jour sur `every` pendant une fenêtre, tant de joueurs regardés, tant de
 # négociations ouvertes ; un refus est retenu `memory` jours.
@@ -50,4 +55,4 @@ obligation = 100
 human = { days = 5, margin = 1_100, tries = 3, chance = 10, blocked = -8 }
 
 # Réponse d'un joueur : somme de notes, accord à partir de 0.
-answer = { raise = 50, free = 900, free_first = 1_150, free_step = 100, free_least = 700, wage = 50, playing_time = 20, reputation = 40, level = 30, home = 10, unhappy = 40, wants_away = 40 }
+answer = { raise = 50, free = 750, free_first = 1_000, free_step = 100, free_least = 600, wage = 50, playing_time = 20, reputation = 40, level = 30, home = 10, unhappy = 40, wants_away = 40 }

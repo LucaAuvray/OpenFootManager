@@ -147,11 +147,11 @@ impl Squad {
         members.sort_unstable_by_key(Member::order);
         let budget = w.account(club).wage_budget;
         let wanted = rules.full_squad() as i64;
-        let target = rules.wage.reach((budget - others).max(0) / wanted);
+        let target = rules.level_paid((budget - others).max(0) / wanted);
         let paid: i64 = (members.iter())
             .map(|m| rules.wage.at(i64::from(m.ability)))
             .sum();
-        let missing = (wanted - members.len() as i64).max(0) * rules.wage.at(target);
+        let missing = (wanted - members.len() as i64).max(0) * rules.mean_wage(target);
         Squad {
             club,
             nation,
@@ -233,7 +233,18 @@ impl Squad {
     pub fn can_spare(&self, w: &World, member: &Member) -> bool {
         let at = member.position;
         let least = self.starters[at as usize] + u8::from(at == Position::Goalkeeper);
-        self.members.len() > w.rules.market.squad[0].into() && self.at(at).len() > least.into()
+        // a club that pays too much sells first: it has nothing left to sign anyone with
+        let few = if self.overspends() {
+            MATCH_SQUAD
+        } else {
+            w.rules.market.squad[0].into()
+        };
+        self.members.len() > few && self.at(at).len() > least.into()
+    }
+
+    /// Whether it pays more than its budget.
+    pub fn overspends(&self) -> bool {
+        self.bill > self.budget
     }
 
     /// Mean ability, in tenths.
@@ -264,6 +275,17 @@ impl Squad {
         (budget - self.bill).max(least)
     }
 
+    /// The most it offers one more player: it keeps enough to fill the other places with the least of them.
+    pub fn offer(&self, w: &World) -> i64 {
+        let rules = &w.rules.market;
+        let (room, least) = (
+            self.room(w),
+            self.wage(w, self.target - i32::from(rules.spread)),
+        );
+        let others = rules.full_squad().saturating_sub(self.members.len() + 1);
+        (room - others as i64 * least).max(room.min(least))
+    }
+
     /// Weekly wage the club pays a player of this ability.
     pub fn wage(&self, w: &World, ability: i32) -> i64 {
         let rules = &w.rules.market;
@@ -288,6 +310,9 @@ impl Squad {
         // a squad of the right size only looks for clearly better players
         let full = self.members.len() >= rules.full_squad();
         let step = if full { 8 } else { 4 };
+        // the best it can pay: more than its usual level when it has wages to spare
+        let within = rules.wage.reach(self.offer(w) * 1_000 / self.scale.max(1));
+        let best = self.target.max(within as i32);
         let mut needs: Vec<Need> = (Position::ALL.into_iter())
             .filter(|at| self.starters[*at as usize] > 0)
             .filter_map(|position| {
@@ -309,11 +334,11 @@ impl Squad {
                 }
                 // every place is taken: a better starter, if the budget pays for one
                 let weakest = have[first - 1].here;
-                let gap = self.target + 8 - weakest;
+                let gap = best + 8 - weakest;
                 (gap >= step).then_some(Need {
                     position,
                     urgency: (15 + gap).min(50),
-                    range: (weakest + step, self.target + 20),
+                    range: (weakest + step, best + 20),
                 })
             })
             .collect();

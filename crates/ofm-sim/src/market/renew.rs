@@ -3,12 +3,13 @@
 use std::cmp::Reverse;
 
 use ofm_core::{Date, Rng, Stream};
+use ofm_rules::ELEVEN;
 use ofm_world::{
     ClubId, ContractId, ContractKind, NationId, PersonId, Talk, TalkEnd, World, share,
 };
 
 use super::deal::LEAST_WAGE;
-use super::player::{Offer, answer, seasons_offered};
+use super::player::{HOPE, Offer, answer, length, seasons_offered};
 use super::squad::{Squad, Status};
 use super::{Refused, contract_end, cut, refused};
 use crate::development::outlook;
@@ -16,15 +17,14 @@ use crate::{Simulation, in_parallel};
 
 /// Wage offered over what the club pays at this level, round after round.
 const ROUNDS: [i64; 3] = [950, 1_050, 1_200];
-/// How far under the level of its squad, in tenths, a club still keeps a starter, and a player of
-/// its bench.
-const SLACK: (i32, i32) = (30, 5);
-/// Age from which it keeps only its starters, and age of a promising player.
-const AGES: (i32, i32) = (34, 22);
+/// How far under the usual level of its squad, in tenths, a club still keeps a player of its bench.
+const SLACK: i32 = 5;
+/// Players it keeps whatever they are worth: its best ones.
+const BEST: usize = 5;
+/// Age from which it keeps only its starters.
+const OLD: i32 = 34;
 /// Longest contract, from the day it is signed: in years, for a minor then for an adult.
 const LONGEST: [i32; 2] = [3, 5];
-/// What a club keeps of its wages for newcomers, in thousandths.
-const KEPT: i64 = 80;
 
 struct Renewal {
     contract: ContractId,
@@ -107,39 +107,47 @@ fn consider(
         squad.level(),
         rules.full_squad() - usize::from(rules.newcomers),
     );
+    let usual = level.min(squad.target);
     let last_months = season_end.days() - today.days() < 100;
     for (ability, id) in ending {
         let c = &w.contracts[id.index()];
         let person = c.person;
         let key = 1 << 46 | (today.days() as u64) << 26 | u64::from(person.0);
         let mut rng = Rng::substream(w.meta.seed, Stream::Market, key);
-        // not every case is looked at every month, until time runs short
-        if (!last_months && rng.below(3) > 0) || refused.binary_search(&(club, person)).is_ok() {
-            continue;
-        }
         let p = &w.persons[person.index()];
         let place = squad.place(w, person, ability);
         let age = p.birth.age_on(next);
+        // a starter it could replace with better leaves; the richest could pay for better players than there are
         let kept = match place {
-            Status::Key => ability >= squad.target - SLACK.0,
-            Status::Rotation => ability >= squad.target - SLACK.1 && age < AGES.0,
+            Status::Key => ability >= usual + i32::from(rules.spread),
+            Status::Rotation => ability >= usual - SLACK && age < OLD,
             Status::Surplus => false,
         };
-        let kept = kept || (age <= AGES.1 && outlook(w, person, today) >= squad.target);
-        if !kept || squad.members.len() >= places {
+        let promising = age <= HOPE && outlook(w, person, today) >= usual;
+        let better = squad.members.iter().filter(|m| m.ability > ability);
+        let best = better.count() < BEST;
+        // it cannot sign a whole team in a few days
+        let team = squad.members.len() < ELEVEN;
+        // it lets none of these go for want of a place; the others leave theirs to newcomers
+        let first = promising || best || place == Status::Key;
+        if !(kept || promising || best || team) || (!first && squad.members.len() >= places) {
             continue;
         }
         let latest = latest_end(w, person);
         let longest = seasons_offered(w, person, next).min(squad.longest(w));
         let most = (1..=longest).rfind(|&s| contract_end(w, nation, next, s) <= latest);
         let Some(most) = most else { continue };
-        let seasons = (most - rng.below(2) as i32).max(1);
-        let room = share(squad.budget, 1_000 - KEPT) - squad.bill;
+        let seasons = length(most, first, &mut rng);
+        let (room, wanted) = (squad.offer(w), squad.wage(w, ability));
+        // until he answers, his place and his wage are not for those who count less
+        squad.add(w, person, id, wanted, next);
+        // not every case is looked at every month, until time runs short
+        if (!last_months && rng.below(3) > 0) || refused.binary_search(&(club, person)).is_ok() {
+            continue;
+        }
         let mut last = None;
         for round in ROUNDS {
-            let wage = share(squad.wage(w, ability), round)
-                .min(room)
-                .max(LEAST_WAGE);
+            let wage = share(wanted, round).min(room).max(LEAST_WAGE);
             let offer = Offer {
                 club,
                 wage: Some(wage),
@@ -153,17 +161,19 @@ fn consider(
                     end: contract_end(w, nation, next, seasons),
                     wage,
                 });
-                squad.add(w, person, id, wage, next);
+                squad.bill += wage - wanted;
                 last = None;
                 break;
             }
         }
-        talks.extend(last.map(|marks| Talk {
-            on: today,
-            club,
-            person,
-            end: TalkEnd::Declined(marks),
-        }));
+        if let Some(marks) = last {
+            talks.push(Talk {
+                on: today,
+                club,
+                person,
+                end: TalkEnd::Declined(marks),
+            });
+        }
     }
     (renewals, talks)
 }

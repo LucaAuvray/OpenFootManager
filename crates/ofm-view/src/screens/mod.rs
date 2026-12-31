@@ -355,7 +355,7 @@ mod tests {
             .squad_at(w.senior_team(ClubId(8)), w.meta.today)
             .filter(|p| w.persons[p.index()].is_player())
             .collect();
-        // the first who agrees to come
+        // the first who agrees to come to a weaker club, for more than the usual wage
         let sent = squad.into_iter().find(|&p| {
             let v = view(sim.world(), Some(me), &Screen::Player(p));
             assert!(
@@ -364,9 +364,14 @@ mod tests {
                 texts(&v)
             );
             let mut offers = v.intents().into_iter();
-            let offer = offers.find(|i| matches!(i, Intent::Offer(o) if !o.loan));
+            let offer = offers.find_map(|i| match i {
+                Intent::Offer(o) if !o.loan => Some(o),
+                _ => None,
+            });
+            let mut offer = offer.unwrap();
+            offer.wage = offer.wage * 5 / 4;
             matches!(
-                sim.submit(me, offer.unwrap()),
+                sim.submit(me, Intent::Offer(offer)),
                 Ok(ofm_sim::Reaction::Sent(_))
             )
         });

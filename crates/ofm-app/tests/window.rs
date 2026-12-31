@@ -67,7 +67,8 @@ fn a_player_is_changed_from_the_pitch() {
     let other = {
         let names = h.get_all_by_label_contains("(GB, ");
         let mut names = names.filter_map(|n| n.accesskit_node().label());
-        names.next_back().expect("another goalkeeper")
+        let family = before.split(' ').next_back().unwrap();
+        (names.find(|n| !n.contains(family))).expect("another goalkeeper")
     };
     click(&mut h, &other);
     assert_ne!(keeper(&h), before, "chosen: {other}");

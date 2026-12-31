@@ -8,7 +8,8 @@ use ofm_world::{
 };
 
 use super::player::{
-    Offer, answer, approachable, believed_value, clubs_since, last_age, seasons_offered, value,
+    HOPE, Offer, answer, approachable, believed_value, clubs_since, last_age, length,
+    seasons_offered, value,
 };
 use super::squad::{MATCH_SQUAD, Member, Need, Squad, Status, academy};
 use super::{Mode, contract_end, cut, season_start, sign};
@@ -135,7 +136,7 @@ pub(crate) fn asking(
     if league(buyer) == league(seller.club) {
         part += i64::from(rules.rival);
     }
-    if w.account(seller.club).cash() < 0 || seller.bill > seller.budget {
+    if w.account(seller.club).cash() < 0 || seller.overspends() {
         part -= i64::from(rules.debt);
     }
     let usual = || round_amount(share(value(w, person, on), part));
@@ -174,7 +175,7 @@ pub(crate) fn can_be_lent(w: &World, contract: ContractId, on: Date) -> bool {
 }
 
 /// The players a club offers to the others, with its nation: those it would rather see play
-/// elsewhere for a season and, when it pays far more than its budget, those it can no longer
+/// elsewhere for a season and, when it pays more than its budget, those it can no longer
 /// afford.
 pub(crate) fn offered(w: &World, club: ClubId, on: Date) -> Vec<(NationId, PersonId)> {
     let nation = w.nation_of_team(w.senior_team(club));
@@ -186,9 +187,10 @@ pub(crate) fn offered(w: &World, club: ClubId, on: Date) -> Vec<(NationId, Perso
     let season_end = contract_end(w, nation, on, 1);
     let lasting = |c: ContractId| w.contracts[c.index()].end > season_end;
     let squad = Squad::new(w, club, on);
-    let ruined = squad.bill * 10 > squad.budget * 11;
+    let ruined = squad.overspends();
     let too_dear = |m: &Member| {
-        ruined && i64::from(w.contracts[m.contract.index()].weekly_wage) > squad.wage(w, m.ability)
+        let wage = i64::from(w.contracts[m.contract.index()].weekly_wage);
+        ruined && (m.ability > squad.target || wage > squad.wage(w, m.ability))
     };
     let seniors = (squad.members.iter())
         .filter(|m| !m.borrowed && (too_dear(m) || lasting(m.contract)))
@@ -276,7 +278,7 @@ pub(crate) fn negotiate(
 
     let place = squad.place(w, person, seen.level);
     let own = squad.wage(w, seen.level);
-    let room = squad.room(w);
+    let room = squad.offer(w);
     let mut deal = Deal {
         club: squad.club,
         person,
@@ -307,7 +309,8 @@ pub(crate) fn negotiate(
         };
     }
     let longest = seasons_offered(w, person, start).min(squad.longest(w));
-    let seasons = (longest - rng.below(3) as i32).max(1);
+    let hope = p.birth.age_on(start) <= HOPE && seen.potential >= squad.target;
+    let seasons = length(longest, place == Status::Key || hope, rng);
     deal.end = contract_end(w, squad.nation, start, seasons);
     for round in ROUNDS {
         let wage = share(own, round).min(room).max(LEAST_WAGE);

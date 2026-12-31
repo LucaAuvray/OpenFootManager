@@ -300,6 +300,8 @@ pub struct Market {
     /// Reference weekly wage and transfer value, by ability in tenths of a level. The value is
     /// that of a player at his best age, three years before the end of his contract.
     pub wage: Curve,
+    /// Tenths of a level between the middle of a squad and its best third, or its weakest.
+    pub spread: u8,
     pub value: Curve,
     /// Share of what separates a player from his potential that counts in his value, by age.
     pub promise: Curve,
@@ -406,6 +408,28 @@ impl Market {
     /// Players of a full senior squad.
     pub fn full_squad(&self) -> usize {
         usize::from(self.keepers) + usize::from(self.outfield)
+    }
+
+    /// Weekly wage of the players of a squad of this level, on average.
+    pub fn mean_wage(&self, level: i64) -> i64 {
+        let spread = i64::from(self.spread);
+        let all = [level - spread, level, level + spread].map(|l| self.wage.at(l));
+        all.iter().sum::<i64>() / 3
+    }
+
+    /// The highest level of a squad whose players cost at most `wage` a week on average.
+    pub fn level_paid(&self, wage: i64) -> i64 {
+        let points = &self.wage.0;
+        let (mut low, mut high) = (points[0][0], points[points.len() - 1][0]);
+        while low < high {
+            let middle = (low + high + 1) / 2;
+            if self.mean_wage(middle) <= wage {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        low
     }
 
     pub(crate) fn check(&self) -> Result<(), RulesError> {
