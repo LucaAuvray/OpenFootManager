@@ -175,13 +175,15 @@ fn refused(w: &World) -> Refused {
     all
 }
 
-/// Weighs a player for a place to fill, as far as the club knows him; `None` if it cannot have him.
+/// Weighs a player for a place to fill, as far as the club knows him; `None` if it cannot have him. A player too
+/// `dear` for his own club may come on loan, which pays the rest, or for less.
 fn weigh(
     w: &World,
     judge: &Judge,
     squad: &Squad,
     need: &Need,
     person: PersonId,
+    dear: bool,
     (mode, start): (Mode, Date),
 ) -> Option<Interest> {
     let today = w.meta.today;
@@ -211,19 +213,25 @@ fn weigh(
         _ => 0,
     };
     let part = |amount: i64, of: i64| (amount * 100 / of.max(1)).clamp(0, 100) as i32;
-    let cost = part(price, account.transfer_budget);
+    let mut cost = part(price, account.transfer_budget);
     let wage = part(squad.wage(w, ability), squad.offer(w));
     // he earns much more than the club pays
     let earns = contract.map_or(0, |c| i64::from(w.contracts[c.index()].weekly_wage));
-    if earns * 10 > squad.wage(w, ability) * 14 {
+    let costly = earns * 10 > squad.wage(w, ability) * 14;
+    if costly && !dear {
         return None;
     }
     // too dear to buy, or not for sale: he could still come on loan
     if let (Mode::Window, Some(contract)) = (mode, contract)
-        && (cost == 100 || just_arrived(w, contract, today))
-        && !can_be_lent(w, contract, today)
+        && (cost == 100 || costly || just_arrived(w, contract, today))
     {
-        return None;
+        if !dear && !can_be_lent(w, contract, today) {
+            return None;
+        }
+        // no one pays for a loan
+        if dear {
+            cost = 0;
+        }
     }
     let age = p.birth.age_on(today);
     let value = if price > 0 {
@@ -250,6 +258,8 @@ struct Known<'a> {
     free: Scouting,
     /// Under the nation of their club.
     offered: Scouting,
+    /// Those their club can no longer pay, sorted.
+    dear: Vec<PersonId>,
     refused: Refused,
 }
 
@@ -315,7 +325,11 @@ fn think(w: &World, known: &Known, club: ClubId, mode: Mode) -> Thought {
     let judge = Judge::before_an_offer(w, club);
     let mut rated: Vec<(PersonId, Interest)> = (found.into_iter())
         .filter(|p| known.refused.binary_search(&(club, *p)).is_err())
-        .filter_map(|p| Some((p, weigh(w, &judge, &squad, &need, p, (mode, start))?)))
+        .filter_map(|p| {
+            let dear = known.dear.binary_search(&p).is_ok();
+            let interest = weigh(w, &judge, &squad, &need, p, dear, (mode, start))?;
+            Some((p, interest))
+        })
         .collect();
     rated.sort_by_key(|(p, interest)| (Reverse(interest.total()), *p));
     for (person, interest) in rated.into_iter().take(usize::from(rules.talks)) {
@@ -357,11 +371,17 @@ fn hold(sim: &mut Simulation, clubs: &[(ClubId, Mode)]) {
         lenders,
         || (),
         |(), i| offered(w, ClubId::from_index(i), tomorrow),
-    );
+    )
+    .concat();
+    let mut dear: Vec<PersonId> = (offered.iter().filter(|o| o.dear))
+        .map(|o| o.person)
+        .collect();
+    dear.sort_unstable();
     let known = Known {
         players: &scouts,
         free: scouts.free(w, sim.threads, tomorrow),
-        offered: Scouting::of(w, offered.into_iter().flatten()),
+        offered: Scouting::of(w, offered.iter().map(|o| (o.nation, o.person))),
+        dear,
         refused: refused(w),
     };
     let thoughts = in_parallel(

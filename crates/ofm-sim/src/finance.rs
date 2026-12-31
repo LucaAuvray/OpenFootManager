@@ -335,10 +335,10 @@ mod tests {
     }
 
     #[test]
-    fn sponsors_follow_a_club_that_goes_up() {
+    fn sponsors_follow_a_club_up_and_fewer_of_them_down() {
         let mut rules = rules();
         // more than any division pays, so that the rule alone settles their income
-        rules.finance.loyalty = 20_000;
+        (rules.finance.loyalty, rules.finance.loyalty_down) = (20_000, 10_000);
         let mut sim = new_game(&GenParams::preset(WorldSize::Demo), rules, 7).unwrap();
         sim.advance_seasons(1);
         let w = sim.world();
@@ -352,13 +352,12 @@ mod tests {
             };
             let paid = w.accounts[past.index()].line(Line::Commercial);
             let now = w.accounts[now.index()].commercial;
-            let followed = share(paid, w.rules.finance.loyalty);
             let (before, after) = (w.tier_in(club, *old), w.tier_in(club, *new));
             if after < before {
-                assert_eq!(now, followed, "{club:?} : {paid} puis {now}");
+                assert_eq!(now, share(paid, 20_000), "{club:?} : {paid} puis {now}");
                 up += 1;
             } else if after > before {
-                assert!(now < followed, "{club:?} : {paid} puis {now}");
+                assert_eq!(now, share(paid, 10_000), "{club:?} : {paid} puis {now}");
                 down += 1;
             }
         }

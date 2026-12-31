@@ -19,8 +19,9 @@ crowd_by_place = [[0, 1_800], [30, 1_200], [70, 750], [100, 500]]
 # divisions voisines gagnent presque autant : monter ne doit pas appauvrir un club.
 place_gap = [[80, 200], [120, 200], [140, 400], [155, 700], [165, 1_000]]
 
-# Part de ses revenus commerciaux qu'un club garde au moins d'une saison à l'autre, sauf s'il descend.
+# Part de ses revenus commerciaux qu'un club garde au moins d'une saison à l'autre, puis l'année où il descend.
 loyalty = 900
+loyalty_down = 650
 
 # Droits de diffusion : parts égales, au classement final, à l'audience.
 broadcast_split = [500, 250, 250]

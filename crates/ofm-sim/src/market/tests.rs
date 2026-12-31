@@ -179,6 +179,25 @@ fn minors_sign_for_three_years_at_most_and_stay_in_their_country() {
 }
 
 #[test]
+fn a_raise_waits_for_as_long_as_the_club_cannot_pay_it() {
+    // whether the star of A extends on a day, on a wage of 1, with this much of its budget left
+    let raised = |day: Date, spare: i64| {
+        let mut w = world_on(day);
+        let (star, ..) = star_and_bench();
+        let c = &mut w.contracts[star.contract.index()];
+        (c.end, c.weekly_wage) = (d(2027, 6, 30), 1);
+        w.account_mut(A).wage_budget = squad(&w, A).bill + spare;
+        extended(w, &star)
+    };
+    // not every contract is looked at every month
+    let mut days = (1..30).map(|day| d(2026, 10, day));
+    let day = (days.find(|&day| raised(day, 1_000_000))).expect("a day when he is looked at");
+    assert!(!raised(day, 0));
+    // then the others may talk to him
+    assert!(raised(d(2027, 5, 31), 0));
+}
+
+#[test]
 fn a_player_too_good_for_his_team_does_not_extend() {
     let mut w = world_on(d(2027, 5, 31));
     let m = player(&w, ClubId(23), Status::Key);
@@ -217,7 +236,7 @@ fn a_player_who_costs_nothing_is_signed_for_what_he_gives_now() {
         };
         let judge = Judge::new(&w, Some(A));
         let day = (Mode::Free, w.meta.today.add_days(1));
-        let marks = weigh(&w, &judge, &squad(&w, A), &need, person, day);
+        let marks = weigh(&w, &judge, &squad(&w, A), &need, person, false, day);
         marks.expect("free to come").value
     };
     let ready = value(2001, 20);
@@ -414,6 +433,7 @@ fn a_club_talks_to_a_free_player_better_than_those_it_looks_for() {
         players: &scouts,
         free,
         offered: Scouting::of(&w, std::iter::empty()),
+        dear: Vec::new(),
         refused: Vec::new(),
     };
     let t = think(&w, &known, club, Mode::Window);
@@ -437,7 +457,7 @@ fn a_tenth_of_level_counts_twice_in_what_a_club_needs() {
             range: (middle - 10, middle + 10),
         };
         let day = (Mode::Free, w.meta.today.add_days(1));
-        let marks = weigh(&w, &judge, &squad(&w, A), &need, person, day);
+        let marks = weigh(&w, &judge, &squad(&w, A), &need, person, false, day);
         marks.expect("free to come").need
     };
     assert_eq!(
@@ -622,6 +642,58 @@ fn a_player_in_excess_is_lent_to_a_club_that_cannot_buy() {
     );
 }
 
+#[test]
+fn a_club_that_pays_too_much_lends_its_best_players_and_pays_the_rest() {
+    let mut w = world_on(d(2026, 7, 10));
+    let star = player(&w, A, Status::Key);
+    w.persons[star.person.index()].birth = d(2000, 1, 1);
+    buyer(&mut w, B);
+    (w.clubs[A.index()].reputation, w.clubs[B.index()].reputation) = (5_000, 5_000);
+    human(&mut w, C);
+    // far more than B pays
+    let paid = 10 * squad(&w, B).wage(&w, star.ability);
+    w.contracts[star.contract.index()].weekly_wage = paid as u32;
+    let weighed = |w: &World, dear| {
+        let p = &w.persons[star.person.index()];
+        let need = Need {
+            position: p.best_position(),
+            urgency: 90,
+            range: (0, 200),
+        };
+        let when = (Mode::Window, w.meta.today.add_days(1));
+        let judge = Judge::before_an_offer(w, B);
+        weigh(w, &judge, &squad(w, B), &need, star.person, dear, when)
+    };
+    w.account_mut(A).wage_budget = squad(&w, A).bill;
+    let kind = |w: &World| talk(w, B, star.person).map(|d| d.kind);
+    assert_ne!(kind(&w), Ok(ContractKind::Loan), "his club can pay him");
+    assert!(!quote(&w, C, star.person).unwrap().loan);
+    w.account_mut(A).wage_budget -= 1;
+    let deal = talk(&w, B, star.person).unwrap();
+    assert_eq!(deal.kind, ContractKind::Loan);
+    assert!(deal.wage < paid / 2, "{} sur {paid}", deal.wage);
+    assert!(quote(&w, C, star.person).unwrap().loan);
+    // who earns too much is not even looked at, unless his club pays the rest
+    assert!(weighed(&w, false).is_none() && weighed(&w, true).is_some());
+    let on_offer = offered(&w, A, w.meta.today.add_days(1));
+    assert!(on_offer.iter().any(|o| o.person == star.person && o.dear));
+    // his price is nothing to a club that borrows him
+    let rich = weighed(&w, true);
+    w.account_mut(B).transfer_budget = 0;
+    assert_eq!(weighed(&w, true), rich);
+    // in his last season he cannot be lent, but he takes a little less from a bigger club that buys him
+    w.account_mut(B).transfer_budget = 1_000_000_000;
+    w.clubs[B.index()].reputation = 9_000;
+    let paid = squad(&w, B).wage(&w, star.ability) * 3 / 2;
+    let c = &mut w.contracts[star.contract.index()];
+    (c.end, c.weekly_wage) = (d(2027, 6, 30), paid as u32);
+    w.account_mut(A).wage_budget = squad(&w, A).bill - 1;
+    assert!(weighed(&w, false).is_none() && weighed(&w, true).is_some());
+    let deal = talk(&w, B, star.person).unwrap();
+    assert_eq!(deal.kind, ContractKind::Permanent);
+    assert!(deal.wage < paid, "{} au lieu de {paid}", deal.wage);
+}
+
 /// Lends a player of A to B until the end of the season, with a clause, and plays its last day.
 fn after_loan(kind: ClauseKind, strong: bool) -> (Simulation, Member) {
     let mut w = world_on(d(2026, 7, 10));
@@ -706,7 +778,8 @@ fn a_banned_club_still_fields_a_team_of_players_without_a_club() {
     let signed = &sim.world.contracts[known..];
     let team = sim.world.senior_team(A);
     assert!((signed.iter().filter(|c| c.team == team)).all(|c| c.fee == 0));
-    // enough players: the ban holds
+    // enough players, none of whom it has to sell: the ban holds
+    sim.world.account_mut(A).wage_budget = now.bill;
     let known = sim.world.contracts.len();
     sim.advance_until(d(2027, 3, 1));
     let w = &sim.world;
@@ -800,7 +873,7 @@ fn a_club_that_pays_too_much_offers_its_dearest_players() {
     let star = player(&w, A, Status::Key);
     let on_offer = |w: &World| {
         let all = offered(w, A, w.meta.today.add_days(1));
-        all.contains(&(NationId(0), star.person))
+        all.iter().any(|o| o.person == star.person)
     };
     assert!(!on_offer(&w));
     w.contracts[star.contract.index()].weekly_wage *= 2;
@@ -816,20 +889,22 @@ fn a_club_that_pays_too_much_offers_its_dearest_players() {
 
 #[test]
 fn a_club_that_pays_too_much_sells_before_it_can_sign_anyone() {
-    let mut w = world_on(d(2026, 7, 10));
-    let least = usize::from(w.rules.market.squad[0]);
-    for m in &squad(&w, A).members[least..] {
-        w.contracts[m.contract.index()].end = w.meta.today;
-    }
-    let spared = |w: &World| {
-        let s = squad(w, A);
-        assert_eq!(s.members.len(), least);
-        s.members.iter().filter(|m| s.can_spare(w, m)).count()
+    // how many can leave a squad of this size when it pays this much over its budget
+    let spared = |size: usize, over: i64| {
+        let mut w = world_on(d(2026, 7, 10));
+        for m in &squad(&w, A).members[size..] {
+            w.contracts[m.contract.index()].end = w.meta.today;
+        }
+        w.account_mut(A).wage_budget = squad(&w, A).bill - over;
+        let s = squad(&w, A);
+        assert_eq!(s.members.len(), size);
+        s.members.iter().filter(|m| s.can_spare(&w, m)).count()
     };
-    w.account_mut(A).wage_budget = squad(&w, A).bill;
-    assert_eq!(spared(&w), 0);
-    w.account_mut(A).wage_budget -= 1;
-    assert!(spared(&w) > 0);
+    let least = usize::from(demo().rules.market.squad[0]);
+    assert_eq!(spared(least, 0), 0);
+    // it finds others for less once they are gone, but never goes without a team
+    assert!(spared(least, 1) > 0 && spared(MATCH_SQUAD, 1) > 0);
+    assert_eq!(spared(MATCH_SQUAD - 3, 1), 0);
 }
 
 #[test]

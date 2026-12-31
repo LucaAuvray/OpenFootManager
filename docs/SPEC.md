@@ -627,8 +627,8 @@ renonce à celui qui sera absent plus d'un mois et cherche un remplaçant à cel
 qu'il connaît le mieux parmi ceux de la formation, avec son niveau à ce poste ; celui qui n'en connaît aucun est en trop : il coûte moins cher et
 n'est pas prolongé. Changer d'entraîneur change donc les besoins, les statuts et les ventes. *Reporté :* choisir un entraîneur selon l'effectif.
 
-**Dans le jeu (jalon 11) : l'effectif tourne.** Un club fait venir huit à dix joueurs par an : environ six sur dix sont libres, un quart
-achetés, un dixième prêtés. Un club laisse des places aux recrues quand il prolonge (`newcomers`, voir le jalon 13). Un contrat dure en
+**Dans le jeu (jalon 11) : l'effectif tourne.** Un club fait venir une dizaine de joueurs par an : un peu plus de la moitié sont libres, un quart
+achetés, un cinquième prêtés. Un club laisse des places aux recrues quand il prolonge (`newcomers`, voir le jalon 13). Un contrat dure en
 moyenne un peu plus de deux ans en première division et un peu plus d'un an ailleurs, dès le monde de départ. Un joueur libre est
 jugé sur ce qu'il donne aujourd'hui (le mieux noté a de 22 à 29 ans), un joueur acheté aussi sur ce qu'il deviendra. Un club ne cède pas un joueur
 dont il a besoin pour remplir une feuille de match, sauf clause libératoire. **Un joueur que personne n'appelle finit par arrêter** : deux ans après son dernier contrat, quel que soit
@@ -649,6 +649,15 @@ mesuré sur dix saisons).
   effectif court : c'est le cas de beaucoup de relégués.
 
 *Reporté :* résiliation négociée, exigences salariales qui suivent le marché année après année.
+
+**Dans le jeu (jalon 14) : un club paie ce que son budget permet.** Au 5 septembre, 2 à 4 % des clubs paient plus de 5 % au-dessus de leur budget de
+salaires (6 % au pire, mesuré sur dix ans), et environ un relégué de l'année sur vingt.
+
+- **Prêter en payant une partie du salaire.** Un club qui dépasse son budget prête ses joueurs trop bons ou trop chers pour lui, même ses cadres. Les
+  autres clubs les étudient sans compter leur prix ni leur salaire : l'emprunteur paie ce qu'il paierait pour ce niveau, le prêteur le reste.
+- **Une augmentation attend.** À plus de six mois de la fin d'un contrat, un club ne prolonge que s'il a de quoi payer le nouveau salaire tout de suite.
+- **Vendre avant d'acheter.** Un club qui dépasse peut descendre à 15 joueurs, puis se complète en quelques jours.
+- **Des sponsors qui restent un peu.** Un relégué garde au moins 65 % de ses revenus commerciaux la première année (`loyalty_down`).
 
 **Dans le jeu (jalon 5).** Un club sans entraîneur est confié à un adjoint pendant trois à vingt et un jours, puis
 choisit parmi une quarantaine de candidats selon cinq notes gardées comme raison : compétence, réputation, pays,
@@ -738,6 +747,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 11 | Arrivées et sauvegarde | sur deux graines, un club fait venir 8 à 12 joueurs par an et ses recrues d'été jouent 16 à 30 % des minutes en première division ; moins de joueurs sans club que sous contrat |
 | 12 | Sélections nationales | sur deux graines et quatre ans, chaque compétition a son vainqueur ; tout match tombe dans une fenêtre ou un tournoi ; 8 à 17 matchs par nation et par an (17 pour un finaliste) ; personne ne joue pour son club et sa sélection à la fois |
 | 13 | Les bons joueurs ont un club | sur deux graines, chaque 5 septembre de 2027 à 2031, au plus 1 % des 320 et des 1 000 meilleurs joueurs sont sans club, 3 % des 3 000 meilleurs |
+| 14 | Des salaires à la mesure du budget | sur deux graines, chaque 5 septembre de 2027 à 2031, au plus 6 % des clubs paient plus de 5 % au-dessus de leur budget de salaires et 1,5 % plus de 25 % ; parmi les relégués de l'année, 12 % et 3 % |
 
 ---
 

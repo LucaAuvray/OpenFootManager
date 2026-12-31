@@ -49,6 +49,8 @@ impl Member {
 
 /// Players a match needs, the bench included.
 pub(crate) const MATCH_SQUAD: usize = 18;
+/// Players a club that pays too much goes without for a few days, before it signs others for less.
+const REPLACED: usize = 3;
 
 /// The senior squad of a club on a day, and its wages.
 pub(crate) struct Squad {
@@ -235,7 +237,7 @@ impl Squad {
         let least = self.starters[at as usize] + u8::from(at == Position::Goalkeeper);
         // a club that pays too much sells first: it has nothing left to sign anyone with
         let few = if self.overspends() {
-            MATCH_SQUAD
+            MATCH_SQUAD - REPLACED
         } else {
             w.rules.market.squad[0].into()
         };
@@ -245,6 +247,15 @@ impl Squad {
     /// Whether it pays more than its budget.
     pub fn overspends(&self) -> bool {
         self.bill > self.budget
+    }
+
+    /// Whether it pays too much, and he is one of those who cost it more than it can afford: too good for its
+    /// budget, or on more than it pays at his level.
+    pub fn too_dear(&self, w: &World, member: &Member) -> bool {
+        let wage = i64::from(w.contracts[member.contract.index()].weekly_wage);
+        self.overspends()
+            && !member.borrowed
+            && (member.ability > self.target || wage > self.wage(w, member.ability))
     }
 
     /// Mean ability, in tenths.

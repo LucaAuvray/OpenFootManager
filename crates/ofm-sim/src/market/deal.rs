@@ -174,24 +174,46 @@ pub(crate) fn can_be_lent(w: &World, contract: ContractId, on: Date) -> bool {
     (LENT.0..=LENT.1).contains(&age)
 }
 
-/// The players a club offers to the others, with its nation: those it would rather see play
-/// elsewhere for a season and, when it pays more than its budget, those it can no longer
-/// afford.
-pub(crate) fn offered(w: &World, club: ClubId, on: Date) -> Vec<(NationId, PersonId)> {
+/// Whether a club lends one of its players: one it can do without, a boy who does not start, or one it can no
+/// longer pay.
+pub(crate) fn lends(w: &World, seller: &Squad, person: PersonId, on: Date) -> bool {
+    let member = seller.members.iter().find(|m| m.person == person);
+    let contract = w.owner_contract(person, on);
+    match seller.status(person) {
+        Some(Status::Surplus) => true,
+        _ if member.is_some_and(|m| seller.too_dear(w, m)) => true,
+        Some(Status::Rotation) | None => contract.is_some_and(|c| can_be_lent(w, c, on)),
+        Some(Status::Key) => false,
+    }
+}
+
+/// A player on offer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OnOffer {
+    pub nation: NationId,
+    pub person: PersonId,
+    /// His club can no longer pay him: it lends him or, in his last season, sells him to who pays him less.
+    pub dear: bool,
+}
+
+/// The players a club offers to the others: those it would rather see play elsewhere for a season and, when it
+/// pays more than its budget, those it can no longer afford.
+pub(crate) fn offered(w: &World, club: ClubId, on: Date) -> Vec<OnOffer> {
     let nation = w.nation_of_team(w.senior_team(club));
+    let shown = |person, dear| OnOffer {
+        nation,
+        person,
+        dear,
+    };
     if let Some(m) = w.recruiter(club) {
         let there = |p: &PersonId| w.club_on(*p, on) == Some(club);
         let listed = w.managers[m].listed.iter().map(|l| l.person);
-        return listed.filter(there).map(|p| (nation, p)).collect();
+        return (listed.filter(there)).map(|p| shown(p, false)).collect();
     }
     let season_end = contract_end(w, nation, on, 1);
     let lasting = |c: ContractId| w.contracts[c.index()].end > season_end;
     let squad = Squad::new(w, club, on);
-    let ruined = squad.overspends();
-    let too_dear = |m: &Member| {
-        let wage = i64::from(w.contracts[m.contract.index()].weekly_wage);
-        ruined && (m.ability > squad.target || wage > squad.wage(w, m.ability))
-    };
+    let too_dear = |m: &Member| squad.too_dear(w, m);
     let seniors = (squad.members.iter())
         .filter(|m| !m.borrowed && (too_dear(m) || lasting(m.contract)))
         .filter(|m| match squad.status(m.person) {
@@ -200,12 +222,12 @@ pub(crate) fn offered(w: &World, club: ClubId, on: Date) -> Vec<(NationId, Perso
             Some(Status::Rotation) => can_be_lent(w, m.contract, on),
             _ => false,
         });
-    let mut all: Vec<_> = seniors.map(|m| (nation, m.person)).collect();
+    let mut all: Vec<OnOffer> = seniors.map(|m| shown(m.person, too_dear(m))).collect();
     let academy = w.team_of_kind(club, TeamKind::Under19);
     for &id in w.contracts_of_team(academy) {
         let c = &w.contracts[id.index()];
         if (c.start..=c.end).contains(&on) && lasting(id) && can_be_lent(w, id, on) {
-            all.push((nation, c.person));
+            all.push(shown(c.person, false));
         }
     }
     all
@@ -251,11 +273,7 @@ pub(crate) fn negotiate(
             asked + agents(w, asked, 0) <= budget,
             (asked <= most || clause) && !kept,
         );
-        let lent = match status(seller) {
-            Status::Surplus => true,
-            Status::Rotation => can_be_lent(w, contract, today),
-            Status::Key => false,
-        };
+        let lent = lends(w, seller, person, today);
         // a human who has put him on the list has said how he leaves
         let human = w.recruiter(seller.club);
         let listed = human.and_then(|m| w.managers[m].listed.iter().find(|l| l.person == person));

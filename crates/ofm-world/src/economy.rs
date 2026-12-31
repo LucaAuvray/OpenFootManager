@@ -586,16 +586,20 @@ impl World {
         )
     }
 
-    /// The commercial income that follows a club from the season before, unless it went down.
+    /// The commercial income that follows a club from the season before: less of it when it went down.
     fn followed(&self, club: ClubId, season: SeasonId) -> i64 {
         let Some(past) = self.accounts_of(club).last() else {
             return 0;
         };
         let past = &self.accounts[past.index()];
-        if self.tier_in(club, past.season) < self.tier_in(club, season) {
-            return 0;
-        }
-        share(past.line(Line::Commercial), self.rules.finance.loyalty)
+        let rules = &self.rules.finance;
+        let down = self.tier_in(club, past.season) < self.tier_in(club, season);
+        let kept = if down {
+            rules.loyalty_down
+        } else {
+            rules.loyalty
+        };
+        share(past.line(Line::Commercial), kept)
     }
 
     /// The division a club plays in, 1 for the first.

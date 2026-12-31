@@ -11,7 +11,7 @@ use ofm_world::{
 use super::deal::LEAST_WAGE;
 use super::player::{HOPE, Offer, answer, length, seasons_offered};
 use super::squad::{Squad, Status};
-use super::{Refused, contract_end, cut, refused};
+use super::{AHEAD, Refused, contract_end, cut, refused};
 use crate::development::outlook;
 use crate::{Simulation, in_parallel};
 
@@ -100,6 +100,9 @@ fn consider(
         return (renewals, talks);
     }
     ending.sort_unstable_by_key(|&(ability, id)| (Reverse(ability), id));
+    // what is left of the wages of this season: a new contract is paid from tomorrow
+    let now = Squad::new(w, club, today.add_days(1));
+    let mut spare = now.budget - now.bill;
     // those already sure to be there next season
     let mut squad = Squad::new(w, club, next);
     let rules = &w.rules.market;
@@ -108,7 +111,8 @@ fn consider(
         rules.full_squad() - usize::from(rules.newcomers),
     );
     let usual = level.min(squad.target);
-    let last_months = season_end.days() - today.days() < 100;
+    let left = season_end.days() - today.days();
+    let last_months = left < 100;
     for (ability, id) in ending {
         let c = &w.contracts[id.index()];
         let person = c.person;
@@ -145,6 +149,11 @@ fn consider(
         if (!last_months && rng.below(3) > 0) || refused.binary_search(&(club, person)).is_ok() {
             continue;
         }
+        // a raise it cannot pay yet waits for the day the others may talk to him
+        let paid = i64::from(c.weekly_wage);
+        if left >= AHEAD && wanted - paid > spare.max(0) {
+            continue;
+        }
         let mut last = None;
         for round in ROUNDS {
             let wage = share(wanted, round).min(room).max(LEAST_WAGE);
@@ -162,6 +171,7 @@ fn consider(
                     wage,
                 });
                 squad.bill += wage - wanted;
+                spare -= wage - paid;
                 last = None;
                 break;
             }

@@ -395,9 +395,11 @@ mod tests {
     #[test]
     fn whoever_is_with_his_nation_is_said_to_be() {
         let w = autumn();
-        let c = w.call_ups[0];
-        let until = format!("en sélection jusqu'au {}", short(c.until));
-        assert_eq!(absence(w, c.person), until);
+        // one who misses his club for no other reason
+        let (c, until) = (w.call_ups.iter())
+            .map(|c| (c, format!("en sélection jusqu'au {}", short(c.until))))
+            .find(|(c, until)| absence(w, c.person) == *until)
+            .expect("a player away with his nation");
         let club = w.club_on(c.person, w.meta.today).unwrap();
         assert!(says(&look(w, Screen::Squad(club)), &until));
         let v = look(w, Screen::Player(c.person));

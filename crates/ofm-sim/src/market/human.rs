@@ -11,8 +11,8 @@ use ofm_world::{
 use serde::{Deserialize, Serialize};
 
 use super::deal::{
-    Barrier, Deal, LEAST_WAGE, MEDICAL, agents, asking, barrier, can_be_lent, conclude,
-    just_arrived, release_player, round_amount,
+    Barrier, Deal, LEAST_WAGE, MEDICAL, agents, asking, barrier, conclude, just_arrived, lends,
+    release_player, round_amount,
 };
 use super::player::{
     Offer, answer, approachable, believed_value, expected_wage, seasons_offered, value,
@@ -134,15 +134,10 @@ fn way(
     }
 }
 
-/// Whether the club of a player lends him: one it can do without, or a boy who does not start.
-fn lends(w: &World, seller: &Squad, person: PersonId, contract: ContractId, on: Date) -> bool {
-    let season_end = contract_end(w, seller.nation, on, 1);
-    w.contracts[contract.index()].end > season_end
-        && match seller.status(person) {
-            Some(Status::Surplus) => true,
-            Some(Status::Rotation) | None => can_be_lent(w, contract, on),
-            Some(Status::Key) => false,
-        }
+/// Whether the club of a player lends him, under a contract that goes on after the season.
+fn can_borrow(w: &World, seller: &Squad, contract: ContractId, on: Date) -> bool {
+    let c = &w.contracts[contract.index()];
+    c.end > contract_end(w, seller.nation, on, 1) && lends(w, seller, c.person, on)
 }
 
 /// What a club says it wants, a little over what it will take.
@@ -191,7 +186,7 @@ pub fn quote(w: &World, club: ClubId, person: PersonId) -> Result<Quote, Barrier
             .filter(|_| clause || human || !just_arrived(w, id, today))
             .map(|a| if clause || human { a } else { shown(w, a) })
             .map(|a| if told { a } else { guess(w, person, &seen, a) });
-        loan = human || lends(w, &seller, person, id, today);
+        loan = human || can_borrow(w, &seller, id, today);
     }
     Ok(Quote {
         way,
@@ -304,7 +299,7 @@ pub(crate) fn propose(
     };
     if let (Way::Now, Some(id), Some(seller)) = (way, from, &seller) {
         if loan {
-            if human.is_none() && !lends(w, seller, person, id, today) {
+            if human.is_none() && !can_borrow(w, seller, id, today) {
                 return fails(sim, club, person, TalkEnd::NoReplacement);
             }
             deal.kind = ContractKind::Loan;

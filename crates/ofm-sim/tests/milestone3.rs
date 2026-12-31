@@ -184,7 +184,8 @@ fn check_money(w: &World) {
 /// Enough players everywhere, no one retired among them: an eleven, a bench and a keeper, but for
 /// the first month of a season, when many have just left. One club in 16 000 starts it with 10 or 11: its
 /// under-19s fill the sheets until it has signed others. A release clause cannot be refused either: a club that
-/// loses a player that way has a few days to find another.
+/// loses a player that way has a few days to find another, and so has one that sells up to three players it can
+/// no longer pay.
 fn check_squads(w: &World) {
     let today = w.meta.today;
     for club in clubs(w) {
@@ -204,8 +205,13 @@ fn check_squads(w: &World) {
         };
         let taken = w.contracts_of_team(w.senior_team(club)).iter();
         let taken = taken.filter(release).count();
+        let sold = (w.squad_at(w.senior_team(club), lately))
+            .filter(|p| w.persons[p.index()].is_player())
+            .filter(|&p| w.club_on(p, today).is_some_and(|c| c != club))
+            .count();
+        let sold = sold.saturating_sub(taken).min(3);
         assert!(
-            squad.len() + taken >= if settled { 18 } else { 8 },
+            squad.len() + taken + sold >= if settled { 18 } else { 8 },
             "{club:?} {today} : {} joueurs",
             squad.len()
         );
