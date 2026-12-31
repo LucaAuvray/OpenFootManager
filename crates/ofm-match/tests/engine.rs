@@ -197,7 +197,7 @@ fn a_match_depends_on_its_input_alone() {
 }
 
 /// Golden value: any change of the engine or of its data moves it. Update it knowingly.
-const ENGINE_FINGERPRINT: u64 = 15_127_237_215_849_628_483;
+const ENGINE_FINGERPRINT: u64 = 942_315_196_167_506_400;
 
 #[test]
 fn the_engine_plays_the_matches_it_played() {

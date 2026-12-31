@@ -2,7 +2,8 @@
 # freedom (quitter son poste), long_shots (tirer de loin), marking (serrer son adversaire).
 # Une formation place onze joueurs, le gardien d'abord : depth de 0 (dernière ligne) à 100 (pointe),
 # side de 0 (touche gauche) à 100 (touche droite). popularity : combien d'entraîneurs en font leur système, sur le total
-# des formations ; 0 pour une formation que seul un humain choisit.
+# des formations ; 0 pour une formation que seul un humain choisit. Les depth sont réglées pour qu'à joueurs égaux aucune
+# formation ne s'écarte de plus de 0,25 but par match de la moyenne (ofm-match/tests/tactics.rs).
 
 roles = [
   { key = "keeper", name = "Gardien" },
@@ -47,10 +48,10 @@ slots = [
   { position = "centre_back", role = "libero", depth = 0, side = 62 },
   { position = "full_back", role = "wing_back", depth = 6, side = 88 },
   { position = "defensive_mid", role = "anchor", depth = 28, side = 50 },
-  { position = "central_mid", role = "box_to_box", depth = 48, side = 32 },
-  { position = "central_mid", role = "playmaker", depth = 48, side = 68 },
-  { position = "winger", role = "winger", depth = 86, side = 12 },
-  { position = "winger", role = "winger", depth = 86, side = 88 },
+  { position = "central_mid", role = "box_to_box", depth = 39, side = 32 },
+  { position = "central_mid", role = "playmaker", depth = 39, side = 68 },
+  { position = "winger", role = "winger", depth = 80, side = 12 },
+  { position = "winger", role = "winger", depth = 80, side = 88 },
   { position = "striker", role = "target_man", depth = 100, side = 50 },
 ]
 
@@ -81,10 +82,10 @@ slots = [
   { position = "centre_back", role = "stopper", depth = 0, side = 62 },
   { position = "full_back", role = "full_back", depth = 6, side = 88 },
   { position = "defensive_mid", role = "anchor", depth = 26, side = 50 },
-  { position = "wide_mid", role = "wide_midfielder", depth = 60, side = 10 },
+  { position = "wide_mid", role = "wide_midfielder", depth = 65, side = 10 },
   { position = "central_mid", role = "box_to_box", depth = 50, side = 36 },
   { position = "central_mid", role = "playmaker", depth = 50, side = 64 },
-  { position = "wide_mid", role = "wide_midfielder", depth = 60, side = 90 },
+  { position = "wide_mid", role = "wide_midfielder", depth = 65, side = 90 },
   { position = "striker", role = "target_man", depth = 100, side = 50 },
 ]
 
@@ -96,11 +97,11 @@ slots = [
   { position = "centre_back", role = "stopper", depth = 0, side = 26 },
   { position = "centre_back", role = "libero", depth = 0, side = 50 },
   { position = "centre_back", role = "stopper", depth = 0, side = 74 },
-  { position = "full_back", role = "wing_back", depth = 34, side = 6 },
+  { position = "full_back", role = "wing_back", depth = 43, side = 6 },
   { position = "defensive_mid", role = "anchor", depth = 28, side = 50 },
   { position = "central_mid", role = "box_to_box", depth = 48, side = 34 },
   { position = "central_mid", role = "playmaker", depth = 48, side = 66 },
-  { position = "full_back", role = "wing_back", depth = 34, side = 94 },
+  { position = "full_back", role = "wing_back", depth = 43, side = 94 },
   { position = "striker", role = "target_man", depth = 96, side = 42 },
   { position = "striker", role = "runner", depth = 100, side = 58 },
 ]
@@ -110,14 +111,14 @@ name = "5-3-2"
 popularity = 7
 slots = [
   { position = "goalkeeper", role = "keeper", depth = 0, side = 50 },
-  { position = "full_back", role = "wing_back", depth = 12, side = 8 },
+  { position = "full_back", role = "wing_back", depth = 40, side = 8 },
   { position = "centre_back", role = "stopper", depth = 0, side = 30 },
   { position = "centre_back", role = "libero", depth = 0, side = 50 },
   { position = "centre_back", role = "stopper", depth = 0, side = 70 },
-  { position = "full_back", role = "wing_back", depth = 12, side = 92 },
-  { position = "central_mid", role = "box_to_box", depth = 46, side = 28 },
+  { position = "full_back", role = "wing_back", depth = 40, side = 92 },
+  { position = "central_mid", role = "box_to_box", depth = 54, side = 28 },
   { position = "defensive_mid", role = "anchor", depth = 36, side = 50 },
-  { position = "central_mid", role = "box_to_box", depth = 46, side = 72 },
+  { position = "central_mid", role = "box_to_box", depth = 54, side = 72 },
   { position = "striker", role = "second_striker", depth = 88, side = 42 },
   { position = "striker", role = "runner", depth = 100, side = 58 },
 ]

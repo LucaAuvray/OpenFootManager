@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Totals, fixture, mass, player, rules};
+use common::{Totals, fixture, mass, player, rules, team};
 use ofm_core::Rng;
 use ofm_match::{Engine, Event, Kind, MatchInput, TeamInput, shot};
 use ofm_rules::{Attr, Orders, Position};
@@ -179,6 +179,32 @@ fn no_order_is_a_free_win() {
             if gain.abs() > 0.35 {
                 free.push(format!("{name} {level:+} : {gain:+.2}"));
             }
+        }
+    }
+    assert!(free.is_empty(), "{free:?}");
+}
+
+/// Between players as good as each other, none makes the winner by its formation either.
+#[test]
+fn no_formation_is_a_free_win() {
+    let rules = rules();
+    let mut free = Vec::new();
+    for (own, formation) in rules.tactics.formations.iter().enumerate() {
+        let t = mass(&rules, 2_400, |seed| {
+            let mut input = fixture(&rules, seed, 150, 150);
+            let mut rng = Rng::from_seed(seed);
+            input.neutral = true;
+            input.teams[0] = team(&rules, &mut rng, own, 150);
+            input
+        });
+        let scored = t.mean("home goals");
+        let net = 2.0 * scored - t.mean("goals");
+        eprintln!(
+            "{} : {scored:.2} but marqué, {net:+.2} d'écart",
+            formation.name
+        );
+        if net.abs() > 0.25 {
+            free.push(format!("{} : {net:+.2}", formation.name));
         }
     }
     assert!(free.is_empty(), "{free:?}");

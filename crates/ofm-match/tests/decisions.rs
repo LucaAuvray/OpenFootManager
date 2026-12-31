@@ -94,9 +94,12 @@ fn a_change_is_made_when_the_ball_is_next_dead() {
         let ask = asked(&input, clock, 0, Call::Change { off: 7, on: 14 });
         let trace = engine.play(&ask);
         let all = changes(trace, 0);
-        let Some(first) = all.iter().find(|c| c.1 != SubReason::Injury) else {
-            panic!("no change: {all:?}");
-        };
+        let hurt = |c: &(u16, SubReason, u8, u8)| c.1 == SubReason::Injury && (c.2, c.3) != (7, 14);
+        if all.iter().any(|c| hurt(c) && (c.2 == 7 || c.3 == 14)) {
+            return; // one of the two was no longer there to change
+        }
+        let first = all.iter().find(|c| c.1 != SubReason::Injury);
+        let first = first.unwrap_or_else(|| panic!("no change: {all:?}"));
         if (first.2, first.3) != (7, 14) {
             return; // one of the two was hurt first
         }
