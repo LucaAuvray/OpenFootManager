@@ -507,7 +507,7 @@ mod tests {
                             let cell = &row[level];
                             assert!(cell.text.contains(" à "), "{:?} {cell:?}", v.screen);
                             guessed += 1;
-                            right += usize::from(cell.key == Some(p.ability().into()));
+                            right += usize::from(cell.key == Some(p.ability(&w.rules).into()));
                         }
                         for money in ["Valeur", "Salaire"].iter().filter_map(|c| at(c)) {
                             let text = &row[money].text;

@@ -1542,7 +1542,13 @@ mod tests {
                 "stories[16]",
             ),
             ("match.toml", "odds = [25,", "odds = [95,", "weather"),
-            ("match.toml", "striker = [", "winger2 = [", ""),
+            ("match.toml", "shooting      = [", "shoting = [", ""),
+            (
+                "match.toml",
+                "heading       = [0, 7",
+                "heading = [0, 70",
+                "positions.needs.heading",
+            ),
             (
                 "tactics.toml",
                 "position = \"goalkeeper\"",

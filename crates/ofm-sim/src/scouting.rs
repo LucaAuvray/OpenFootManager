@@ -147,7 +147,7 @@ impl<'a> Judge<'a> {
 
     /// The level alone, for those who look at many players: the same as in `of`.
     pub fn level(&self, person: PersonId) -> i32 {
-        let ability = self.w.persons[person.index()].ability();
+        let ability = self.w.persons[person.index()].ability(&self.w.rules);
         if self.owns(person) {
             return ability;
         }
@@ -157,7 +157,7 @@ impl<'a> Judge<'a> {
 
     pub fn of(&self, person: PersonId) -> Judgement {
         let (w, rules, today) = (self.w, &self.w.rules.scouting, self.w.meta.today);
-        let ability = w.persons[person.index()].ability();
+        let ability = w.persons[person.index()].ability(&w.rules);
         let hope = outlook(w, person, today);
         if self.owns(person) {
             return Judgement {
@@ -581,7 +581,10 @@ mod tests {
             let (p, j) = (&w.persons[person.index()], judge.of(person));
             assert_eq!(j, judge.of(person), "the same answer twice");
             let (low, high) = j.range();
-            assert!((low..=high).contains(&p.ability()), "{person:?} {j:?}");
+            assert!(
+                (low..=high).contains(&p.ability(&w.rules)),
+                "{person:?} {j:?}"
+            );
             for a in Attr::ALL {
                 let (low, high) = j.attr(p, a);
                 assert!(
@@ -594,7 +597,7 @@ mod tests {
             let his = (w.contracts_at(person, w.meta.today)).any(|c| w.club_of(c) == club);
             assert_eq!(j.margin == 0, his, "{person:?} {j:?}");
             own += usize::from(his);
-            off += usize::from(j.level != p.ability());
+            off += usize::from(j.level != p.ability(&w.rules));
             differ += usize::from(j.level != other.of(person).level);
         }
         assert!(
@@ -615,7 +618,10 @@ mod tests {
             if !w.persons[person.index()].is_player() {
                 continue;
             }
-            let (seen, ability) = (judge.of(person), w.persons[person.index()].ability());
+            let (seen, ability) = (
+                judge.of(person),
+                w.persons[person.index()].ability(&w.rules),
+            );
             assert!((10..=200).contains(&seen.level) && (10..=200).contains(&seen.potential));
             assert!(
                 (seen.range().0..=seen.range().1).contains(&ability),
@@ -690,7 +696,9 @@ mod tests {
                 done: None,
             }];
             let j = known(&w);
-            assert!((j.range().0..=j.range().1).contains(&w.persons[person.index()].ability()));
+            assert!(
+                (j.range().0..=j.range().1).contains(&w.persons[person.index()].ability(&w.rules))
+            );
             learnt.push(j.known);
         }
         assert!(
@@ -755,7 +763,7 @@ mod tests {
         let (_, there) = far_league(w);
         let best = |p: &&PersonId| {
             let p = &w.persons[p.index()];
-            (p.played_on, p.ability())
+            (p.played_on, p.ability(&w.rules))
         };
         let regular = *there.iter().max_by_key(best).unwrap();
         let boy = players(w)
@@ -799,7 +807,7 @@ mod tests {
             let w = sim.world();
             let j = Judge::new(w, Some(CLUB)).of(regular);
             let (low, high) = j.range();
-            assert!((low..=high).contains(&w.persons[regular.index()].ability()));
+            assert!((low..=high).contains(&w.persons[regular.index()].ability(&w.rules)));
             margins.push(j.margin);
             told.extend(
                 crate::stops(w, CLUB)

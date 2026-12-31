@@ -391,7 +391,7 @@ pub fn team_strength(world: &World, team: TeamId, on: Date) -> u8 {
         if person.role != Role::Player {
             continue;
         }
-        let level = u32::from(person.level());
+        let level = u32::from(person.level(&world.rules));
         if person.best_position() == Position::Goalkeeper {
             keeper = keeper.max(level);
         } else {

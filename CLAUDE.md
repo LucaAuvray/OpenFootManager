@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 14 terminé** (des salaires à la mesure du budget), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
+**État : jalon 15 terminé** (des qualités selon le poste), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
 
 ## Documents de référence (source de vérité)
 
@@ -69,6 +69,7 @@ crates/
                direction, parler, reunion, ecarter, reintegrer, presse, demander, recruteurs, suivre, delaisser, prospecter, rappeler, demissionner ; `content.rs` : contenu, greffon ; `host.rs` : heberger
   ofm-rules/   règles en TOML (calendriers, formats, classement, match, tactiques, confédération),
                algorithmes purs (places continentales, phase de ligue, tableau final, coefficients) ;
+               `positions.rs` : ce que chaque poste demande de chaque qualité, donc le niveau et le profil d'un joueur ;
                `economy.rs` : règles du marché, des finances, des effectifs et du contrôle ;
                `development.rs` : progression, entraînement, fatigue et risque de blessure ;
                `life.rs` : moral, confiance, paroles, direction, supporters, entraîneurs, presse ;
@@ -116,7 +117,8 @@ data/          règles livrées, lues par `ofm nouveau` puis copiées dans la pa
                calibration_targets_hold et nation_levels_are_calibrated), market.toml et finance.toml (valeur, salaires,
                négociation, recettes et dépenses, vérifiés par milestone3 ; places laissées aux recrues, par milestone11 ; joueurs sans club, par milestone13 ; salaires et budgets, par milestone14), development.toml (progression,
                entraînement, fatigue, vérifiés par milestone4), dressing_room.toml et press.toml (vestiaire, direction,
-               entraîneurs ; questions et réponses, vérifiés par milestone5), scouting.toml (recruteurs, vérifié par milestone9), news.toml (sujets, textes et arrêts du fil d'actualités), match.toml (réglages du moteur, liste des
+               entraîneurs ; questions et réponses, vérifiés par milestone5), scouting.toml (recruteurs, vérifié par milestone9), news.toml (sujets, textes et arrêts du fil d'actualités), match.toml (réglages du moteur, ce que chaque poste
+               demande de chaque qualité, vérifié par milestone15, liste des
                blessures, calibrés par ofm-match/tests/ et les deux tests précédents), tactics.toml
                (formations, leur fréquence et rôles, vérifiés par milestone10)
 ```

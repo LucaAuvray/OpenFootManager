@@ -93,7 +93,7 @@ fn a_french_spreadsheet_is_read_like_any_other() {
         .persons
         .iter()
         .find(|p| w.names.get(p.last_name) == "Kelm");
-    assert_eq!(kelm.unwrap().ability(), 145);
+    assert_eq!(kelm.unwrap().ability(&w.rules), 145);
 }
 
 #[test]

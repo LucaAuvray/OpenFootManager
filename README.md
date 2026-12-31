@@ -72,6 +72,7 @@ Mesurés en intégration continue : un objectif manqué fait échouer le build.
 | 12 | Sélections nationales | quatre ans de qualifications et de tournois se déroulent sans intervention |
 | 13 | Les bons joueurs ont un club | après le marché d'été, 1 % au plus des 1 000 meilleurs joueurs sont sans club |
 | 14 | Des salaires à la mesure du budget | après le marché d'été, 6 % au plus des clubs dépassent leur budget de salaires de plus de 5 % |
+| 15 | Des qualités selon le poste | à niveau égal, un défenseur central tacle et marque bien mieux qu'un attaquant, qui tire bien mieux que lui |
 
 ## Jouer à plusieurs
 

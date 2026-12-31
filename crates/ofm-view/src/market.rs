@@ -193,7 +193,7 @@ pub fn contract_lines(w: &World, club: ClubId) -> Vec<String> {
         .collect();
     rows.sort_by_key(|(id, c)| {
         let p = &w.persons[c.person.index()];
-        (p.best_position(), Reverse(p.ability()), *id)
+        (p.best_position(), Reverse(p.ability(&w.rules)), *id)
     });
     let width = (rows.iter())
         .map(|(_, c)| person_name(w, c.person).chars().count())
@@ -232,7 +232,7 @@ pub fn contract_lines(w: &World, club: ClubId) -> Vec<String> {
             position_text(p.best_position()),
             person_name(w, c.person),
             p.birth.age_on(today),
-            level_text(p.ability()),
+            level_text(p.ability(&w.rules)),
             trend_text(trend(w, c.person)),
             money(player_value(w, c.person, today)),
             money(c.weekly_wage.into()),

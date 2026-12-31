@@ -677,7 +677,7 @@ pub(crate) fn end_of_loan(sim: &mut Simulation, loan: ContractId) {
     };
     let squad = Squad::new(w, club, start);
     let seasons = seasons_offered(w, person, start).min(squad.longest(w));
-    let ability = w.persons[person.index()].ability();
+    let ability = w.persons[person.index()].ability(&w.rules);
     let place = squad.place(w, person, ability);
     let wage = i64::from(w.contracts[from.index()].weekly_wage);
     let offer = Offer {

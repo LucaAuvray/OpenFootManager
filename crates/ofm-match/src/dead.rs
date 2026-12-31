@@ -48,7 +48,12 @@ impl Engine {
             (r.free_kick, 1.2, self.skill(p, |s| s.set_piece))
         } else {
             let crowd = self.crowd(team, x, y).min(3.0);
-            let pressure = if header { 0.3 } else { self.s.pressure };
+            let pressure = if header {
+                0.3
+            } else {
+                let marks = self.skill(self.s.marker, |s| s.mark) - self.skill(p, |s| s.shield);
+                self.s.pressure * (1.0 + self.rules.duel.marking * marks).clamp(0.4, 1.6)
+            };
             let skill = if header {
                 self.skill(p, |s| s.header)
             } else {

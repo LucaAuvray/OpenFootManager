@@ -30,7 +30,7 @@ fn foreigners(w: &World, club: ClubId) -> Vec<PersonId> {
         w.squad_at(w.senior_team(team.unwrap()), w.meta.today)
             .map(|q| &w.persons[q.index()])
             .filter(|q| q.is_player() && q.best_position() == own.best_position())
-            .all(|q| q.ability() <= own.ability())
+            .all(|q| q.ability(&w.rules) <= own.ability(&w.rules))
     };
     let mut all: Vec<PersonId> = (0..w.clubs.len())
         .map(|c| w.senior_team(ClubId(c as u32)))
@@ -39,12 +39,17 @@ fn foreigners(w: &World, club: ClubId) -> Vec<PersonId> {
         .filter(|p| w.persons[p.index()].is_player() && judge.of(*p).margin >= 20)
         .filter(first)
         .collect();
-    all.sort_by_key(|p| (std::cmp::Reverse(w.persons[p.index()].ability()), *p));
+    all.sort_by_key(|p| {
+        (
+            std::cmp::Reverse(w.persons[p.index()].ability(&w.rules)),
+            *p,
+        )
+    });
     all
 }
 
 fn holds(w: &World, person: PersonId, j: &Judgement) {
-    let truth = w.persons[person.index()].ability();
+    let truth = w.persons[person.index()].ability(&w.rules);
     assert!(
         (j.range().0..=j.range().1).contains(&truth),
         "{truth} {j:?}"
@@ -124,7 +129,7 @@ fn a_foreigner_is_found_out_in_half_a_season() {
         let seen = report(0).map_or(0, |r| r.seen);
         eprintln!(
             "{} : ±{} sans être suivi ; ±{} après {seen} matchs vus",
-            w.persons[p.index()].ability(),
+            w.persons[p.index()].ability(&w.rules),
             still.margin,
             a.margin
         );

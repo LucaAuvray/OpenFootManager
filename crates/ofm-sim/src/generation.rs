@@ -28,8 +28,10 @@ const HOPE: (i32, i32) = (10, 20);
 const FIRST_CONTRACT: i32 = 3;
 /// First wage of a professional from the academy, in thousandths of that of a signing.
 const FIRST_WAGE: i64 = 600;
-/// Days without a club after which a player gives up.
-const GIVES_UP: i32 = 730;
+/// Days without a club after which a player gives up: in his last years, then before.
+const GIVES_UP: [i32; 2] = [180, 730];
+/// Years before his last one from which nobody waits for long.
+const LAST_YEARS: i32 = 4;
 /// One player out of so many who have never signed gives up each time, twice a year: no one knows since when he waits.
 const NEVER_SIGNED: u32 = 4;
 
@@ -89,7 +91,7 @@ fn leave_academy(sim: &mut Simulation, club: ClubId, nation: NationId) {
         let p = &w.persons[c.person.index()];
         if p.birth.age_on(start) >= LEAVES_ACADEMY {
             let hope = outlook(w, c.person, today);
-            youths.push((Reverse(hope), Reverse(p.ability()), id));
+            youths.push((Reverse(hope), Reverse(p.ability(&w.rules)), id));
         } else if c.end == today && w.next_contract(c.person, today).is_none() {
             younger.push(id);
         }
@@ -109,7 +111,7 @@ fn leave_academy(sim: &mut Simulation, club: ClubId, nation: NationId) {
         let missing = squad.lacks(w, person);
         let hope = outlook(w, person, today) - squad.target;
         let short = squad.members.len() < MATCH_SQUAD;
-        let wage = share(squad.wage(w, p.ability()), FIRST_WAGE).max(LEAST_WAGE);
+        let wage = share(squad.wage(w, p.ability(&w.rules)), FIRST_WAGE).max(LEAST_WAGE);
         let kept = !signed
             && ((missing && (short || hope >= HOPE.0))
                 || (hope >= HOPE.1 && wage <= squad.room(w)))
@@ -164,7 +166,7 @@ fn join_academy(
                 ages: NEWCOMERS,
             };
             let person = add_newcomer(w, &mut rng, namesakes, &new, start);
-            let ability = i64::from(w.persons[person.index()].ability());
+            let ability = i64::from(w.persons[person.index()].ability(&w.rules));
             let wage = (w.rules.market.wage.at(ability) / 4).max(LEAST_WAGE) as u32;
             sign(
                 sim,
@@ -205,11 +207,14 @@ pub(crate) fn retire(sim: &mut Simulation) {
             let end = (w.contracts_of_person(id).iter())
                 .map(|c| w.contracts[c.index()].end)
                 .max();
+            let left = last_age(w, id) - p.birth.age_on(today);
             match end {
                 Some(end) if end >= today => false,
-                Some(end) if today.days() - end.days() >= GIVES_UP => true,
-                None if gives_up(w, id) => true,
-                _ => p.birth.age_on(today) >= last_age(w, id),
+                Some(end) => {
+                    let waits = GIVES_UP[usize::from(left > LAST_YEARS)];
+                    left <= 0 || today.days() - end.days() >= waits
+                }
+                None => left <= 0 || gives_up(w, id),
             }
         })
         .collect();
@@ -271,7 +276,8 @@ mod tests {
             .map(PersonId::from_index)
             .filter(|p| w.persons[p.index()].is_player() && w.contracts_of_person(*p).is_empty());
         let old = free.next().unwrap();
-        // two years without a club at 21, one year at 29, still under contract at 40
+        // two years without a club at 21, one year at 29, still under contract at 40; then a year and a month, both two
+        // years before the end of their career
         let mut ended = |club: u32, birth: Date, end: Date| {
             let team = w.contracts_of_team(w.senior_team(ClubId(club)));
             let plays =
@@ -285,12 +291,19 @@ mod tests {
         let waited = ended(0, d(2007, 1, 1), d(2026, 6, 30));
         let waiting = ended(1, d(1999, 1, 1), d(2027, 7, 31));
         let playing = ended(2, d(1988, 1, 1), d(2029, 6, 30));
+        let veteran = ended(3, d(1994, 1, 1), d(2027, 7, 31));
+        let released = ended(4, d(1994, 1, 1), d(2028, 6, 30));
         w.persons[old.index()].birth = d(1987, 1, 1);
+        for p in [veteran, released] {
+            w.persons[p.index()].birth = d(2028 - last_age(&w, p) + 2, 1, 1);
+        }
         let mut sim = Simulation::new(w);
         retire(&mut sim);
         let role = |p: PersonId| sim.world.persons[p.index()].role;
-        assert_eq!((role(old), role(waited)), (Role::Retired, Role::Retired));
-        for p in [waiting, playing] {
+        for p in [old, waited, veteran] {
+            assert_eq!(role(p), Role::Retired);
+        }
+        for p in [waiting, playing, released] {
             assert_ne!(role(p), Role::Retired);
         }
     }

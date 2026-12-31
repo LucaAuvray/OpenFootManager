@@ -90,7 +90,7 @@ impl Bench<'_> {
             if leaving.is_none() && self.stuck().is_none() {
                 let fit = |on: u8| {
                     let of = &w.persons[self.person(on).index()];
-                    (of.positions[slot.position as usize], of.ability())
+                    (of.positions[slot.position as usize], of.ability(&w.rules))
                 };
                 let mut waiting = self.now.bench.waiting.clone();
                 waiting.sort_by_key(|on| (std::cmp::Reverse(fit(*on)), *on));
@@ -120,7 +120,7 @@ impl Bench<'_> {
             "{} ({}, {}, {} %)",
             person_name(w, person),
             position_text(of.best_position()),
-            level_text(of.ability()),
+            level_text(of.ability(&w.rules)),
             sheet.energy[usize::from(on)]
         )
     }

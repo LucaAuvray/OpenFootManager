@@ -6,10 +6,10 @@
 base = 55
 step = 150
 # Part des minutes attendue, en % : joueur en trop, remplaçant, titulaire ; puis ce qu'il en reste selon l'âge.
-expected_time = [8, 30, 66]
+expected_time = [8, 31, 68]
 patience = [[17, 300], [19, 550], [22, 900], [24, 1_000], [32, 1_000], [35, 700]]
 # Écart entre la part jouée et la part attendue, en points de %.
-playing_time = [[-70, -38], [-35, -22], [-15, -6], [-5, 0], [10, 3], [40, 8]]
+playing_time = [[-70, -46], [-35, -30], [-15, -8], [-5, 0], [10, 4], [40, 9]]
 # Points gagnés de plus que prévu ces derniers temps, en centièmes.
 results = [[-600, -16], [-250, -7], [0, 0], [250, 6], [600, 11]]
 # Salaire contre celui que son club paie à ce niveau, en %.
@@ -83,7 +83,7 @@ made = 9
 kept = 10
 broken = -24
 # Entraîneur géré par l'ordinateur : avantage donné au joueur à qui il a promis du temps de jeu, en millièmes.
-kept_by = 120
+kept_by = 180
 
 # Mise à l'écart et retour : le joueur, puis ses amis et, s'il est cadre, tout le groupe.
 [words.aside]

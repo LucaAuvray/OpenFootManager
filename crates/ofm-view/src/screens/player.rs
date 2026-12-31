@@ -534,7 +534,7 @@ pub(super) fn short_of(eye: &Eye, person: PersonId) -> String {
         "{}, {} ans, niveau {}, valeur {}",
         position_text(p.best_position()),
         p.birth.age_on(eye.today),
-        level_text(p.ability()),
+        level_text(p.ability(&eye.w.rules)),
         money(player_value(eye.w, person, eye.today))
     )
 }

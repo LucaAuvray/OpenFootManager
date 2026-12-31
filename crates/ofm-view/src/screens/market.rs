@@ -369,7 +369,7 @@ fn matching(eye: &Eye, s: &Search) -> (Vec<PersonId>, usize) {
         if !fits {
             continue;
         }
-        let (person, ability) = (PersonId::from_index(i), p.ability());
+        let (person, ability) = (PersonId::from_index(i), p.ability(&w.rules));
         if ability + far < least {
             continue;
         }

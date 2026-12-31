@@ -91,7 +91,7 @@ fn consider(
         })
         .map(|&id| {
             (
-                w.persons[w.contracts[id.index()].person.index()].ability(),
+                w.persons[w.contracts[id.index()].person.index()].ability(&w.rules),
                 id,
             )
         })

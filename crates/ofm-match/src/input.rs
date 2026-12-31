@@ -79,26 +79,16 @@ pub struct MatchInput {
     pub decisions: Vec<Decision>,
 }
 
-/// Fitness of a player for a position, on the scale of the attributes: the mean of his
-/// attributes, those the position needs counted twice, less what he lacks in familiarity.
+/// Fitness of a player for a position, on the scale of the attributes: his level there, less what he lacks in
+/// familiarity.
 pub fn aptitude(
     attrs: &[u8; Attr::COUNT],
     familiarity: &[u8; Position::COUNT],
     position: Position,
     rules: &MatchRules,
 ) -> f32 {
-    let (outfield, keeping) = attrs.split_at(Attr::COUNT - Attr::GOALKEEPING.len());
-    let family = if position == Position::Goalkeeper {
-        keeping
-    } else {
-        outfield
-    };
-    let keys = &rules.positions[&position];
-    let sum = |values: &mut dyn Iterator<Item = u8>| values.map(u32::from).sum::<u32>();
-    let total =
-        sum(&mut family.iter().copied()) + sum(&mut keys.iter().map(|&a| attrs[a as usize]));
-    let mean = total as f32 / (family.len() + keys.len()) as f32;
-    mean * familiarity_factor(familiarity[position as usize], rules)
+    let (sum, all) = rules.positions.weigh(attrs, position);
+    sum as f32 / all as f32 * familiarity_factor(familiarity[position as usize], rules)
 }
 
 /// Share of his skills a player keeps in a position he knows this well.

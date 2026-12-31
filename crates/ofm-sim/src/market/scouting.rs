@@ -26,7 +26,7 @@ impl Scouting {
             let p = &w.persons[person.index()];
             let at = nation.index() * Position::COUNT + p.best_position() as usize;
             // at most 200, in tenths of a level
-            lists[at].push((p.ability() as u8, person));
+            lists[at].push((p.ability(&w.rules) as u8, person));
         }
         for list in &mut lists {
             list.sort_unstable();

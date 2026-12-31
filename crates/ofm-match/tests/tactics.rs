@@ -2,9 +2,10 @@
 
 mod common;
 
-use common::{Totals, fixture, mass, rules};
-use ofm_match::{Engine, Event, Kind, MatchInput, shot};
-use ofm_rules::Orders;
+use common::{Totals, fixture, mass, player, rules};
+use ofm_core::Rng;
+use ofm_match::{Engine, Event, Kind, MatchInput, TeamInput, shot};
+use ofm_rules::{Attr, Orders, Position};
 
 const MATCHES: u64 = 240;
 
@@ -209,4 +210,78 @@ fn a_team_that_plays_against_its_coach_loses_points() {
     });
     eprintln!("vestiaire perdu : {lost:.2} point par match");
     assert!((0.15..=0.8).contains(&lost), "{lost:.2}");
+}
+
+/// The same matches when the home players of some positions are poor, then good, at something.
+fn skilled(attr: Attr, at: &[Position]) -> [Totals; 2] {
+    let rules = rules();
+    [6, 18].map(|value| {
+        mass(&rules, 3_000, |seed| {
+            let mut input = fixture(&rules, seed, 130, 130);
+            let TeamInput {
+                formation, players, ..
+            } = &mut input.teams[0];
+            for (slot, p) in formation.slots.iter().zip(players) {
+                if at.contains(&slot.position) {
+                    p.attrs[attr as usize] = value;
+                }
+            }
+            input
+        })
+    })
+}
+
+#[test]
+fn good_markers_leave_poorer_chances() {
+    let t = skilled(Attr::Marking, &[Position::CentreBack, Position::FullBack]);
+    let [poor, good] = [&t[0], &t[1]].map(|t| t.mean("away expected"));
+    eprintln!("buts attendus adverses : {poor:.3} puis {good:.3}");
+    assert!(good < poor * 0.96, "{poor:.3} puis {good:.3}");
+}
+
+#[test]
+fn good_passers_at_the_back_and_in_midfield_open_up_more_chances() {
+    let from = [
+        Position::CentreBack,
+        Position::DefensiveMid,
+        Position::CentralMid,
+    ];
+    let t = skilled(Attr::Passing, &from);
+    let [poor, good] = [&t[0], &t[1]].map(|t| t.mean("home expected"));
+    eprintln!("buts attendus : {poor:.3} puis {good:.3}");
+    assert!(good > poor * 1.08, "{poor:.3} puis {good:.3}");
+}
+
+/// Goals expected for and against a team, over those it has with the right men, when it plays men of `from` at `at`, as
+/// good as the others and used to the place.
+fn misplaced(at: &[Position], from: Position) -> [f64; 2] {
+    let rules = rules();
+    let expected = |wrong: bool| {
+        let t = mass(&rules, 4_000, |seed| {
+            let mut input = fixture(&rules, seed, 130, 130);
+            let team = &mut input.teams[0];
+            let mut rng = Rng::from_seed(seed);
+            for (slot, p) in team.formation.slots.iter().zip(&mut team.players) {
+                if at.contains(&slot.position) {
+                    let made_for = if wrong { from } else { slot.position };
+                    p.attrs = player(&rules, &mut rng, made_for, 130).attrs;
+                }
+            }
+            input
+        });
+        [t.mean("home expected"), t.mean("away expected")]
+    };
+    let (right, wrong) = (expected(false), expected(true));
+    [wrong[0] / right[0], wrong[1] / right[1]]
+}
+
+#[test]
+fn players_are_worth_more_where_they_are_made_to_play() {
+    use Position::{CentreBack, FullBack, Striker, Winger};
+    let back = misplaced(&[CentreBack, FullBack], Striker);
+    let front = misplaced(&[Winger, Striker], CentreBack);
+    eprintln!(
+        "attaquants en défense : {back:.2?} ; défenseurs devant : {front:.2?}, buts attendus pour et contre"
+    );
+    assert!(back[1] > 1.04 && front[0] < 0.95, "{back:.2?} {front:.2?}");
 }

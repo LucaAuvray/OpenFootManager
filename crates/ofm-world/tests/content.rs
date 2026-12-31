@@ -210,16 +210,16 @@ fn given_players_take_the_place_of_invented_ones() {
     };
     let kelm = named(&senior, "Kelm");
     assert_eq!(kelm.birth, star.birth);
-    assert_eq!((kelm.ability(), kelm.potential), (163, 18));
+    assert_eq!((kelm.ability(&w.rules), kelm.potential), (163, 18));
     assert_eq!(
         (kelm.foot, kelm.height_cm, kelm.weight_kg),
         (Foot::Left, 171, 66)
     );
-    assert_eq!(kelm.reputation, kelm.deserved_reputation());
+    assert_eq!(kelm.reputation, kelm.deserved_reputation(&w.rules));
     assert_eq!(named(&senior, "Orsk").attr(Attr::Heading), 19);
     let vint = named(&squad(marine, TeamKind::Under19), "Vint");
     assert_eq!(
-        (vint.ability(), vint.best_position()),
+        (vint.ability(&w.rules), vint.best_position()),
         (70, Position::Goalkeeper)
     );
     assert_eq!(vint.nation, NationId(0), "aucun pays inventé où le loger");

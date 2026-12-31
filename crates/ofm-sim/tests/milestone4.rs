@@ -115,7 +115,10 @@ fn a_player_evolves_credibly_over_ten_seasons() {
         let start = w.meta.today;
         let squad = seniors(w);
         let mean = |w: &World, of: &[PersonId]| {
-            let sum: i32 = of.iter().map(|p| w.persons[p.index()].ability()).sum();
+            let sum: i32 = of
+                .iter()
+                .map(|p| w.persons[p.index()].ability(&w.rules))
+                .sum();
             f64::from(sum) / of.len() as f64
         };
         levels.push(mean(w, &squad));
@@ -184,19 +187,19 @@ fn a_player_evolves_credibly_over_ten_seasons() {
             years.push(Year {
                 age,
                 position: old.best_position(),
-                room: i32::from(old.potential) * 10 - old.ability(),
-                change: new.ability() - old.ability(),
+                room: i32::from(old.potential) * 10 - old.ability(&w.rules),
+                change: new.ability(&w.rules) - old.ability(&w.rules),
                 minutes: played,
             });
         }
         if season == 0 {
             careers = (squad.iter().copied())
                 .filter(|p| before[p.index()].birth.age_on(start) <= 18)
-                .map(|p| (p, vec![before[p.index()].ability()]))
+                .map(|p| (p, vec![before[p.index()].ability(&w.rules)]))
                 .collect();
         }
         for (id, levels) in &mut careers {
-            levels.push(w.persons[id.index()].ability());
+            levels.push(w.persons[id.index()].ability(&w.rules));
         }
     }
     let w = sim.world();
@@ -246,10 +249,15 @@ fn a_player_evolves_credibly_over_ten_seasons() {
     assert!(peaks[0] < peaks[1] && peaks[1] <= 30, "défense");
     assert!(peaks[1] < peaks[2] && peaks[2] <= 33, "gardiens");
 
-    // no one changes beyond recognition in a year
-    let widest = years.iter().map(|y| y.change.abs()).max().unwrap();
-    eprintln!("plus grand changement en un an : {widest} dixièmes");
-    assert!(widest <= 25);
+    // no one changes beyond recognition in a year; the level of a goalkeeper, made of fewer qualities, moves more
+    for (who, most) in [(false, 25), (true, 29)] {
+        let of = years
+            .iter()
+            .filter(|y| (y.position == Position::Goalkeeper) == who);
+        let widest = of.map(|y| y.change.abs()).max().unwrap();
+        eprintln!("plus grand changement en un an, gardiens {who} : {widest} dixièmes");
+        assert!(widest <= most);
+    }
 
     // playing makes the difference between boys of equal promise
     let boys = |minutes: RangeInclusive<u32>| {

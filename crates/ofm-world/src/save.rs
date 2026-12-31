@@ -16,7 +16,7 @@ use crate::names::Names;
 use crate::world::{IntegrityError, World};
 
 pub const MAGIC: [u8; 8] = *b"OFMSAVE\0";
-pub const FORMAT_VERSION: u32 = 18;
+pub const FORMAT_VERSION: u32 = 19;
 /// Largest uncompressed section accepted on load: a forged size never triggers a huge allocation.
 pub const MAX_SECTION_BYTES: usize = 1 << 30;
 /// Largest uncompressed `RULE`, `CEDT` or `PACK` section: they hold `Vec` and `String` inside their rows,

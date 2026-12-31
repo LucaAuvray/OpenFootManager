@@ -124,6 +124,17 @@ aptitudes particulières (gestes techniques signature), réputation, potentiel, 
 Le potentiel n'est **pas** un chiffre affiché : c'est une borne interne, connue approximativement
 par le club formateur, révélée progressivement par les performances et le temps de jeu.
 
+**Dans le jeu (jalon 15) : des qualités selon le poste.** Une seule table, `[positions.needs]` (`data/match.toml`), dit ce que chaque
+poste demande de chaque qualité, de 0 à 9. Tout en découle :
+
+- le niveau d'un joueur est la moyenne de ses qualités, pesées par ce que demande son meilleur poste. À un autre poste, on pèse avec les besoins de
+  cet autre poste, puis on retire ce qu'il perd à ne pas le connaître ; un club qui recrute en tient compte ;
+- un joueur est fait pour son poste : à niveau égal, un défenseur central a 5 points de tacle et 6 de marquage de plus qu'un attaquant, qui a 5 points
+  de tir de plus que lui. Un point vaut autant à tous les postes : un attaquant et un défenseur de niveau 12 se valent ;
+- la taille suit le poste (189 cm pour un gardien, 187 pour un central, 177 pour un ailier, à 12 cm près).
+
+Mesures, sources et choix : `docs/superpowers/specs/2026-12-31-jalon-15-qualites-par-poste-design.md`.
+
 ### 6.2 État
 
 Chaque personne porte un état courant : condition physique, forme, moral, fatigue accumulée,
@@ -152,7 +163,8 @@ vient d'abord et part le premier, à partir de 29 ans ; le mental gagne encore a
 entiers, arrondis au sort : aucun état fractionnaire à sauvegarder. Mesuré sur dix saisons (`milestone4`) : pic à
 27 ans pour l'attaque, 28 pour la défense, 31 pour les gardiens ; à marge égale, un jeune qui joue progresse une
 fois et demie plus vite que sur le banc. `ofm joueur` montre chaque raison. Les clubs ne lisent pas le potentiel
-mais une estimation (`outlook`), fausse de 3,5 niveaux au plus à 16 ans, exacte à 24.
+mais une estimation (`outlook`), fausse de 3,5 niveaux au plus à 16 ans, exacte à 24. L'entraînement renforce d'abord la qualité la plus en
+retard sur ce que demande le poste (jalon 15) : après cinq saisons, les écarts entre les postes sont les mêmes qu'à la création.
 
 ### 6.4 Blessures
 
@@ -452,6 +464,11 @@ entraîneur géré par l'ordinateur : un humain qui n'a rien choisi garde celui 
 son système quatre fois sur cinq, et en change quand les joueurs du jour rendent une autre formation nettement meilleure (`coach.faith`).
 Mesures, sources et choix : `docs/superpowers/specs/2026-12-30-jalon-10-systeme-de-jeu-design.md`.
 
+**Dans le jeu (jalon 15) : les défenseurs comptent.** Un bon marqueur lâche moins son adversaire et le gêne quand il tire ; un bon passeur trouve des
+intervalles que l'adversaire ne coupe pas, selon la lecture du jeu de celui-ci. Un point de plus partout chez un défenseur vaut maintenant un tiers de ce
+qu'il vaut chez un ailier, contre un sixième avant. Des attaquants alignés en défense, à niveau égal, donnent 7 % de buts attendus de plus
+à l'adversaire.
+
 Conception, cibles de calibrage et choix du jalon 2 :
 `docs/superpowers/specs/2026-12-28-jalon-2-moteur-de-match-design.md`.
 
@@ -487,7 +504,7 @@ résultats) et une **attente** chiffrée, sinon le système est incompréhensibl
 - **Mise à l'écart** : il ne joue plus ; ses compatriotes le prennent mal, et tout le groupe s'il est cadre.
 
 Aucune étude ne chiffre les joueurs mécontents ni les vestiaires perdus : la fréquence visée (environ 4 % de
-mécontents, environ un club sur cent dont le vestiaire est perdu à un moment donné) est une estimation. *Reporté :* liens stockés
+mécontents, environ un club sur cent dont le vestiaire est perdu à un moment donné) est une estimation ; on en mesure 2,6 % au jalon 15. *Reporté :* liens stockés
 entre joueurs, conflits entre deux joueurs, mises à l'écart décidées par l'ordinateur.
 
 ---
@@ -631,8 +648,8 @@ n'est pas prolongé. Changer d'entraîneur change donc les besoins, les statuts 
 achetés, un cinquième prêtés. Un club laisse des places aux recrues quand il prolonge (`newcomers`, voir le jalon 13). Un contrat dure en
 moyenne un peu plus de deux ans en première division et un peu plus d'un an ailleurs, dès le monde de départ. Un joueur libre est
 jugé sur ce qu'il donne aujourd'hui (le mieux noté a de 22 à 29 ans), un joueur acheté aussi sur ce qu'il deviendra. Un club ne cède pas un joueur
-dont il a besoin pour remplir une feuille de match, sauf clause libératoire. **Un joueur que personne n'appelle finit par arrêter** : deux ans après son dernier contrat, quel que soit
-son âge ; s'il n'a jamais signé, un sur quatre renonce chaque semestre. *Reporté :* un joueur qui va au bout de son contrat pour choisir son club.
+dont il a besoin pour remplir une feuille de match, sauf clause libératoire. **Un joueur que personne n'appelle finit par arrêter** : deux ans après son dernier contrat, six mois
+dans ses quatre dernières années de carrière (jalon 15) ; s'il n'a jamais signé, un sur quatre renonce chaque semestre. *Reporté :* un joueur qui va au bout de son contrat pour choisir son club.
 
 **Dans le jeu (jalon 13) : un bon joueur a un club.** Au 5 septembre, une dizaine au plus des 1 000 meilleurs joueurs n'ont pas de club (13 au pire,
 mesuré sur dix saisons).
@@ -748,6 +765,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 12 | Sélections nationales | sur deux graines et quatre ans, chaque compétition a son vainqueur ; tout match tombe dans une fenêtre ou un tournoi ; 8 à 17 matchs par nation et par an (17 pour un finaliste) ; personne ne joue pour son club et sa sélection à la fois |
 | 13 | Les bons joueurs ont un club | sur deux graines, chaque 5 septembre de 2027 à 2031, au plus 1 % des 320 et des 1 000 meilleurs joueurs sont sans club, 3 % des 3 000 meilleurs |
 | 14 | Des salaires à la mesure du budget | sur deux graines, chaque 5 septembre de 2027 à 2031, au plus 6 % des clubs paient plus de 5 % au-dessus de leur budget de salaires et 1,5 % plus de 25 % ; parmi les relégués de l'année, 12 % et 3 % |
+| 15 | Des qualités selon le poste | sur deux graines, à la création et après cinq saisons, à niveau égal, un central a au moins 4 points de tacle et de marquage de plus qu'un attaquant, et un attaquant 4 points de tir de plus qu'un central ; le niveau moyen ne dépend pas du poste ; en match, marquage, passe et bon poste comptent |
 
 ---
 

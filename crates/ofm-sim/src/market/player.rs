@@ -16,7 +16,7 @@ pub(super) const HOPE: i32 = 22;
 
 /// Price of a player between clubs that have no reason to hurry.
 pub fn value(w: &World, person: PersonId, on: Date) -> i64 {
-    let ability = w.persons[person.index()].ability();
+    let ability = w.persons[person.index()].ability(&w.rules);
     price(w, person, on, ability, outlook(w, person, on))
 }
 
@@ -40,7 +40,7 @@ fn price(w: &World, person: PersonId, on: Date, ability: i32, potential: i32) ->
 
 /// Weekly wage of his level, before what his club can pay.
 pub(crate) fn reference_wage(w: &World, person: PersonId) -> i64 {
-    let ability = w.persons[person.index()].ability();
+    let ability = w.persons[person.index()].ability(&w.rules);
     w.rules.market.wage.at(i64::from(ability))
 }
 
@@ -137,7 +137,7 @@ pub(crate) fn answer(
     let most = i32::from(rules.level);
     let level = if staying {
         // too good for his team, he looks elsewhere
-        (level + 10 - p.ability()).clamp(-most, 0)
+        (level + 10 - p.ability(&w.rules)).clamp(-most, 0)
     } else {
         let known = present.map_or(i32::from(p.reputation), |(club, _)| fame(club));
         // on loan he steps down for a season only, to play

@@ -406,7 +406,7 @@ pub(crate) fn extend(
         return Err(Refusal::Barred(Barrier::Wages));
     }
     let p = &w.persons[person.index()];
-    let place = squad.place(w, person, p.ability());
+    let place = squad.place(w, person, p.ability(&w.rules));
     let offer = Offer {
         club,
         wage: Some(wage),

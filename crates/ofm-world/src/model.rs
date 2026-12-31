@@ -1,5 +1,5 @@
 use ofm_core::Date;
-use ofm_rules::{Attr, Position};
+use ofm_rules::{Attr, Position, RuleSet};
 use serde::{Deserialize, Serialize};
 
 use crate::ids::*;
@@ -297,8 +297,8 @@ impl Person {
     }
 
     /// Reputation of a player whose ability everybody knows.
-    pub fn deserved_reputation(&self) -> u16 {
-        (self.ability() * 40) as u16
+    pub fn deserved_reputation(&self, rules: &RuleSet) -> u16 {
+        (self.ability(rules) * 40) as u16
     }
 
     pub fn is_staff(&self) -> bool {
@@ -325,21 +325,15 @@ impl Person {
         self.role == Role::Player
     }
 
-    /// Mean of the goalkeeping attributes for a goalkeeper, of the other 25 otherwise, in whole
-    /// levels.
-    pub fn level(&self) -> u8 {
-        (self.ability() / 10) as u8
+    /// Mean of his attributes, each as much as his best position needs it, in whole levels.
+    pub fn level(&self, rules: &RuleSet) -> u8 {
+        (self.ability(rules) / 10) as u8
     }
 
     /// The same, in tenths of a level.
-    pub fn ability(&self) -> i32 {
-        let (outfield, keeping) = self.attrs.split_at(Attr::COUNT - Attr::GOALKEEPING.len());
-        let used = if self.best_position() == Position::Goalkeeper {
-            keeping
-        } else {
-            outfield
-        };
-        used.iter().map(|&a| i32::from(a)).sum::<i32>() * 10 / used.len() as i32
+    pub fn ability(&self, rules: &RuleSet) -> i32 {
+        let positions = &rules.matches.positions;
+        positions.level(&self.attrs, self.best_position())
     }
 }
 
@@ -405,14 +399,15 @@ mod tests {
 
     #[test]
     fn level_uses_goalkeeping_attributes_for_goalkeepers() {
+        let rules = crate::world::test_rules();
         let mut p = sample_player();
         p.attrs = [10; Attr::COUNT];
         for a in Attr::GOALKEEPING {
             p.attrs[a as usize] = 18;
         }
         p.positions[Position::Striker as usize] = 20;
-        assert_eq!(p.level(), 10);
+        assert_eq!(p.level(&rules), 10);
         p.positions[Position::Goalkeeper as usize] = 20;
-        assert_eq!(p.level(), 18);
+        assert_eq!(p.level(&rules), 18);
     }
 }

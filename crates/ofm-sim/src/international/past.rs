@@ -21,7 +21,7 @@ pub(crate) fn invent(w: &mut World) {
     let mut best: Vec<Vec<(i32, PersonId)>> = vec![Vec::new(); w.nations.len()];
     for (i, p) in w.persons.iter().enumerate() {
         if p.is_player() && p.birth.age_on(today) >= rules.debut.into() {
-            best[p.nation.index()].push((p.ability(), PersonId::from_index(i)));
+            best[p.nation.index()].push((p.ability(&w.rules), PersonId::from_index(i)));
         }
     }
     let competition = find(w, CompetitionKind::Friendly, 0);

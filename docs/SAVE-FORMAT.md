@@ -46,7 +46,7 @@ précèdent la compression :
 occupaient ensemble : les compétitions d'un même joueur se suivent, et la table perd un huitième de son poids.
 
 Le monde complet pèse 20 Mo à la création et 43,8 après dix saisons, jouées pour de vrai, pour un budget de 50 (48,7 au jalon 10, 43,6 au
-jalon 11, avant les sélections ; 44,5 au jalon 13 et 45,1 au jalon 14, d'après le calcul ci-dessous).
+jalon 11, avant les sélections ; 44,5 au jalon 13, 45,1 au jalon 14 et 46,6 au jalon 15, d'après le calcul ci-dessous).
 `milestone4` le vérifie à chaque fois à partir de dix saisons du monde standard : la table des personnes est ramenée au nombre de personnes du monde
 complet, le reste à son nombre de matchs, et 5 % sont ajoutés, car le vrai monde pèse 4 % de plus que ce calcul (43,9 Mo).
 Les personnes n'en font plus qu'un tiers : un joueur sans club finit par arrêter (SPEC §18) et ne garde alors que son nom, sa naissance et son pays s'il n'a
@@ -162,6 +162,7 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 19** (jalon 15) : les règles du match portent ce que chaque poste demande (`positions`), et gagnent `marking`, `lapse`, `lapse_step` et `precision`.
 - **Version 18** (jalon 14) : les finances gagnent `loyalty_down`.
 - **Version 17** (jalon 13) : le marché gagne `spread`.
 - **Version 16** (jalon 12) : section `CALL`, joueurs appelés en sélection ; équipes nationales dans `TEAM`, éditions des compétitions de

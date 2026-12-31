@@ -225,6 +225,8 @@ pub(crate) struct State {
     /// How play is about to start again, the ball at the feet of the taker: nobody challenges him.
     pub restart: Option<Kind>,
     pub pressure: f32,
+    /// The opponent nearest to the carrier.
+    pub marker: usize,
     pub weather: WeatherEffect,
     pub strictness: f32,
     pub stakes: f32,
@@ -298,6 +300,7 @@ impl State {
             strains_at: 0,
             restart: None,
             pressure: 0.0,
+            marker: 0,
             weather: WeatherEffect::default(),
             strictness: 0.0,
             stakes: 0.0,

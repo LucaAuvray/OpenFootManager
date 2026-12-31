@@ -136,6 +136,7 @@ impl Engine {
             }
         }
         self.s.pressure = ((5.0 - near) / 4.0).clamp(0.0, 1.0);
+        self.s.marker = rival;
         let in_hands = c.is_multiple_of(SIDE) && seen_by(team, x, y).0 < PENALTY_AREA;
         // an opponent set in his way holds the carrier up: he must beat him to run on
         let (rx, ry) = (self.s.x[rival] - x, self.s.y[rival] - y);
@@ -240,10 +241,12 @@ impl Engine {
         c.value_base + c.value_advance * along * along + c.value_goal / (1.0 + near)
     }
 
-    fn lane(&self, team: usize, from: (f32, f32), to: (f32, f32), speed: f32) -> Lane {
+    /// Those who may cut a pass of `c`.
+    fn lane(&self, c: usize, from: (f32, f32), to: (f32, f32), speed: f32) -> Lane {
         let r = &self.rules.pass;
         let s = &self.s;
-        let base = (1 - team) * SIDE;
+        let base = (1 - side_of(c)) * SIDE;
+        let given = self.skill(c, |s| s.pass);
         let (dx, dy) = (to.0 - from.0, to.1 - from.1);
         let square = dx * dx + dy * dy + 1e-3;
         let time = square.sqrt() / speed;
@@ -258,7 +261,9 @@ impl Engine {
             let d = (ex * ex + ey * ey).sqrt();
             // half a second to react
             let reach = (r.reach + r.reach_speed * (at * time - 0.5).max(0.0)) * s.reach[base + k];
-            lane.risks[k] = ((reach - d) / (reach + 0.5)).clamp(0.0, 1.0) * r.cut;
+            let read = self.skill(base + k, |s| s.intercept) - given;
+            let cut = r.cut * (1.0 + r.precision * read).clamp(0.4, 1.6);
+            lane.risks[k] = (((reach - d) / (reach + 0.5)).clamp(0.0, 1.0) * cut).min(1.0);
             lane.at[k] = at;
         }
         lane
@@ -434,7 +439,7 @@ impl Engine {
             left[j] = f32::MIN;
             let (aim, lost) = ((m.aim_x[j], m.aim_y[j]), m.lost[j]);
             let speed = self.pass_speed(m.length[j]);
-            let chance = m.odds[j] * self.lane(team, from, aim, speed).open();
+            let chance = m.odds[j] * self.lane(c, from, aim, speed).open();
             let pass = Action::Pass {
                 to: base + j,
                 aim,
@@ -459,7 +464,7 @@ impl Engine {
                 let race = shift(0.5, (gap / (self.s.top[q] + 0.1) - time) * 2.0);
                 let odds = self.given(c, length, false) * race;
                 let speed = self.pass_speed(length);
-                let chance = odds * self.lane(team, from, aim, speed).open();
+                let chance = odds * self.lane(c, from, aim, speed).open();
                 let direct = 1.0 + rules.direct_step * plan.directness * (length / 25.0).min(1.5);
                 let worth = ahead_of_all(self.value(ax + ahead, ay), ax + ahead) * direct.max(0.1);
                 let pass = Action::Pass {
@@ -559,7 +564,7 @@ impl Engine {
         let offside = !spared && receiver > self.offside_line(team) + 0.1;
         let mut cut = None;
         if !high {
-            let lane = self.lane(team, start, aim, speed);
+            let lane = self.lane(c, start, aim, speed);
             for k in 0..SIDE {
                 if self.duel.happens(lane.risks[k]) && cut.is_none_or(|(at, _, _)| lane.at[k] < at)
                 {

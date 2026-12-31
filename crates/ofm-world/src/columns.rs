@@ -2,7 +2,7 @@
 //! rows do.
 
 use ofm_core::Date;
-use ofm_rules::Attr;
+use ofm_rules::{Attr, Position};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -185,6 +185,18 @@ const OUTFIELD: usize = Attr::COUNT - Attr::GOALKEEPING.len();
 /// What separates a height from a weight, more or less.
 const BUILD: u8 = 105;
 
+/// Plain mean of the attributes a goalkeeper needs, or of those the others do, in tenths: near his level, and known
+/// without the rules.
+fn rough_level(p: &Person) -> i32 {
+    let (outfield, keeping) = p.attrs.split_at(OUTFIELD);
+    let used = if p.best_position() == Position::Goalkeeper {
+        keeping
+    } else {
+        outfield
+    };
+    used.iter().map(|&a| i32::from(a)).sum::<i32>() * 10 / used.len() as i32
+}
+
 impl Related for Person {
     /// Each outfield attribute becomes its distance from the mean of those before it: the
     /// attributes of a player are close to his level, whatever this level is. The goalkeeping ones
@@ -198,8 +210,8 @@ impl Related for Person {
         }
         Person {
             attrs,
-            reputation: self.reputation.wrapping_sub(self.deserved_reputation()),
-            potential: self.potential.wrapping_sub(self.level()),
+            reputation: (self.reputation).wrapping_sub((rough_level(self) * 40) as u16),
+            potential: (self.potential).wrapping_sub((rough_level(self) / 10) as u8),
             weight_kg: self
                 .weight_kg
                 .wrapping_sub(self.height_cm.wrapping_sub(BUILD)),
@@ -213,8 +225,9 @@ impl Related for Person {
             *a = a.wrapping_add((sum / i as u32) as u8);
             sum += u32::from(*a);
         }
-        self.reputation = self.reputation.wrapping_add(self.deserved_reputation());
-        self.potential = self.potential.wrapping_add(self.level());
+        let level = rough_level(&self);
+        self.reputation = self.reputation.wrapping_add((level * 40) as u16);
+        self.potential = self.potential.wrapping_add((level / 10) as u8);
         self.weight_kg = (self.weight_kg).wrapping_add(self.height_cm.wrapping_sub(BUILD));
         self
     }

@@ -93,7 +93,7 @@ pub(crate) fn is_keeper(w: &World, person: PersonId) -> bool {
 
 /// Tenths of a level he gains or loses in a year at his present rate.
 pub fn trend(w: &World, person: PersonId) -> i64 {
-    progress(w, person).yearly(is_keeper(w, person))
+    progress(w, person).yearly
 }
 
 /// The player named `query`, of a club or of the clubs of a nation when they are given: under
@@ -146,7 +146,7 @@ pub(crate) fn progress_lines(found: &Progress, keeper: bool) -> Vec<String> {
     };
     let mut lines = vec![format!(
         "Progression : {} par an au rythme actuel",
-        trend_text(found.yearly(keeper))
+        trend_text(found.yearly)
     )];
     let mut factors = vec![
         format!("temps de jeu {}", times(found.playing_time)),
@@ -285,7 +285,7 @@ pub fn player_lines(w: &World, person: PersonId) -> Vec<String> {
     }
     lines.push(format!(
         "  niveau {}, potentiel estimé par les clubs {}",
-        level_text(p.ability()),
+        level_text(p.ability(&w.rules)),
         level_text(outlook(w, person, today))
     ));
 

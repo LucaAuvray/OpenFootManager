@@ -180,14 +180,14 @@ fn minors_sign_for_three_years_at_most_and_stay_in_their_country() {
 
 #[test]
 fn a_raise_waits_for_as_long_as_the_club_cannot_pay_it() {
-    // whether the star of A extends on a day, on a wage of 1, with this much of its budget left
+    // whether a starter of A extends on a day, on a wage of 1, with this much of its budget left
     let raised = |day: Date, spare: i64| {
         let mut w = world_on(day);
-        let (star, ..) = star_and_bench();
-        let c = &mut w.contracts[star.contract.index()];
+        let starter = player(&w, A, Status::Key);
+        let c = &mut w.contracts[starter.contract.index()];
         (c.end, c.weekly_wage) = (d(2027, 6, 30), 1);
         w.account_mut(A).wage_budget = squad(&w, A).bill + spare;
-        extended(w, &star)
+        extended(w, &starter)
     };
     // not every contract is looked at every month
     let mut days = (1..30).map(|day| d(2026, 10, day));
@@ -271,7 +271,7 @@ fn extended(w: World, m: &Member) -> bool {
     sim.world.contracts[m.contract.index()].end > d(2027, 6, 30)
 }
 
-/// The best player of A, one of its bench who plays elsewhere on the pitch, and the others.
+/// The best player of A, one of its bench who plays elsewhere on the pitch and is not among its best, and the others.
 fn star_and_bench() -> (Member, Member, Vec<Member>) {
     let w = world_on(d(2027, 5, 31));
     let s = squad(&w, A);
@@ -284,7 +284,9 @@ fn star_and_bench() -> (Member, Member, Vec<Member>) {
         .unwrap();
     let bench = outfield.filter(|m| {
         let age = w.persons[m.person.index()].birth.age_on(w.meta.today);
+        let better = s.members.iter().filter(|o| o.ability > m.ability);
         s.status(m.person) == Some(Status::Rotation)
+            && better.count() >= 10
             && (24..30).contains(&age)
             && m.position != star.position
     });
@@ -1665,7 +1667,7 @@ fn a_player_counts_where_the_formation_has_a_place_for_him() {
     p.attrs = [20; Attr::COUNT];
     p.positions = [0; Position::COUNT];
     p.positions[Position::Winger as usize] = 20;
-    let level = p.ability();
+    let level = p.ability(&w.rules);
     let status = |w: &World| squad(w, A).status(striker);
     let place = |w: &World| squad(w, A).place(w, striker, level);
     let member = |w: &World| {
@@ -1689,6 +1691,36 @@ fn a_player_counts_where_the_formation_has_a_place_for_him() {
     let m = member(&w);
     assert_eq!((m.position, m.here), (Position::Winger, level));
     assert_eq!(w.validate(), Ok(()));
+}
+
+#[test]
+fn a_player_is_judged_on_the_qualities_of_the_place_he_would_take() {
+    let mut w = world_on(d(2026, 7, 10));
+    plays(&mut w, A, "4-4-2");
+    let id = natural(&w, A, Position::Striker)[0];
+    let positions = w.rules.matches.positions.clone();
+    let p = &mut w.persons[id.index()];
+    for a in Attr::ALL {
+        p.attrs[a as usize] = ((13_000 + positions.apart(Position::Winger, a)) / 1_000) as u8;
+    }
+    p.positions = [0; Position::COUNT];
+    p.positions[Position::Winger as usize] = 20;
+    let own = p.ability(&w.rules);
+    // no winger in this formation
+    let mut here = |at: Position| {
+        w.persons[id.index()].positions = [0; Position::COUNT];
+        w.persons[id.index()].positions[Position::Winger as usize] = 20;
+        w.persons[id.index()].positions[at as usize] = 19;
+        let all = squad(&w, A).members;
+        let m = *all.iter().find(|m| m.person == id).unwrap();
+        assert_eq!((m.position, m.ability), (at, own));
+        m.here
+    };
+    let (side, back) = (here(Position::WideMid), here(Position::CentreBack));
+    assert!(
+        side > own - 8 && back < own - 15,
+        "{own} : {side} sur le côté, {back} derrière"
+    );
 }
 
 /// Everybody knows everything about everybody.

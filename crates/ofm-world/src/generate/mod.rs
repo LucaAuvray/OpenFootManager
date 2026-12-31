@@ -687,7 +687,7 @@ mod tests {
                 .flat_map(|&t| w.contracts_of_team(t))
                 .map(|c| {
                     w.persons[w.contracts[c.index()].person.index()]
-                        .level()
+                        .level(&w.rules)
                         .into()
                 })
                 .filter(|&level| level > 0)

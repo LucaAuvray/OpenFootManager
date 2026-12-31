@@ -112,8 +112,9 @@ Les attributs : `first_touch`, `passing`, `shooting`, `dribbling`, `heading`, `t
 `anticipation`, `composure`, `concentration`, `creativity`, `decisions`, `determination`, `leadership`, `positioning`, `teamwork`,
 `acceleration`, `pace`, `stamina`, `strength`, `jumping`, `agility`, `balance`, `shot_stopping`, `handling`, `high_balls`, `sweeping`.
 
-`level` règle les attributs qui comptent à son poste et que vous n'avez pas donnés ; un attribut donné n'est jamais changé. Le
-jeu complète l'effectif avec des joueurs inventés aux postes qui manquent, et invente contrats et salaires d'après le budget du club.
+`level` règle les attributs qui comptent à son poste et que vous n'avez pas donnés ; un attribut donné n'est jamais changé. Le niveau
+est la moyenne des attributs, pesés par ce que demande le poste (`[positions.needs]` de `match.toml`) : ce que vous ne donnez pas est inventé
+pour ce poste, la taille aussi. Le jeu complète l'effectif avec des joueurs inventés aux postes qui manquent, et invente contrats et salaires d'après le budget du club.
 
 ### Les CSV et les tableurs
 

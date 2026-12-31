@@ -1,7 +1,7 @@
 //! Every four weeks, players grow, level off or decline, each for reasons that can be told.
 
 use ofm_core::{Date, Rng, Stream};
-use ofm_rules::{Attr, Family, Position, WeekKind};
+use ofm_rules::{Attr, Family, Position, RuleSet, WeekKind};
 use ofm_world::{Change, ClubId, Focus, Job, Person, PersonId, TeamId, TeamKind, World};
 
 use crate::medical::{Character, character, load_at};
@@ -62,7 +62,7 @@ impl Setting {
         let squad: Vec<i64> = (w.squad_at(team, on))
             .map(|p| &w.persons[p.index()])
             .filter(|p| p.is_player())
-            .map(|p| p.ability().into())
+            .map(|p| p.ability(&w.rules).into())
             .collect();
         Setting {
             // boys train at the rhythm of their club
@@ -117,23 +117,8 @@ pub struct Progress {
     /// Points each family gains or loses in a year at this rate, in millionths, all its attributes
     /// together.
     pub points: [i64; Family::COUNT],
-}
-
-impl Progress {
     /// Tenths of a level gained or lost in a year at this rate.
-    pub fn yearly(&self, keeper: bool) -> i64 {
-        let [technical, mental, physical, keeping] = self.points;
-        let (points, attrs) = if keeper {
-            (keeping, Attr::GOALKEEPING.len())
-        } else {
-            (
-                technical + mental + physical,
-                Attr::COUNT - Attr::GOALKEEPING.len(),
-            )
-        };
-        let half = attrs as i64 * POINT / 2;
-        (points * 10 + half * points.signum()) / (attrs as i64 * POINT)
-    }
+    pub yearly: i64,
 }
 
 /// Months of a body on `on`: the age of the player, moved by his position and his own rhythm.
@@ -178,7 +163,7 @@ pub(crate) fn evolve(w: &World, person: PersonId, on: Date, setting: Option<&Set
     let who = character(w, person);
     let age = body_age(w, p, &who, on);
     let keeper = p.best_position() == Position::Goalkeeper;
-    let ability = i64::from(p.ability());
+    let ability = i64::from(p.ability(&w.rules));
     let away = on.days() - p.played_on.days() > i32::from(rules.medical.long_absence);
     let factors = &rules.factors;
     let mut found = Progress {
@@ -193,6 +178,7 @@ pub(crate) fn evolve(w: &World, person: PersonId, on: Date, setting: Option<&Set
         free: 1_000,
         out: p.fit_from > on,
         points: [0; Family::COUNT],
+        yearly: 0,
     };
     match setting {
         Some(s) => {
@@ -232,10 +218,12 @@ pub(crate) fn evolve(w: &World, person: PersonId, on: Date, setting: Option<&Set
     }
     let size = |f: Family| f.attrs().len() as i64;
     let share = |f: Family| rules.families.of(f).share.at_months(age);
+    let part = |f: Family| w.rules.matches.positions.share(p.best_position(), f);
     // the families of an outfield player share the gain; those of a goalkeeper follow his hands
     let outfield = [Family::Technical, Family::Mental, Family::Physical];
     let (all, weights) = (outfield.iter()).fold((0, 0), |(all, weights), &f| {
-        (all + size(f), weights + size(f) * share(f))
+        let counts = if keeper { size(f) } else { part(f).0 };
+        (all + counts, weights + counts * share(f))
     });
     for (i, family) in Family::ALL.into_iter().enumerate() {
         let own = rules.families.of(family);
@@ -259,6 +247,13 @@ pub(crate) fn evolve(w: &World, person: PersonId, on: Date, setting: Option<&Set
         let aside = (extra - own.loss.at_months(age) - rust) * size(family) * (POINT / 1_000);
         found.points[i] = gain + aside;
     }
+    // a point is worth what his position makes of it
+    let (level, whole) =
+        (Family::ALL.into_iter().zip(found.points)).fold((0, 1), |sum, (f, points)| {
+            let (counts, whole) = part(f);
+            (sum.0 + points * counts / size(f), whole)
+        });
+    found.yearly = (level * 10 + whole * POINT / 2 * level.signum()) / (whole * POINT);
     found
 }
 
@@ -287,7 +282,7 @@ pub fn training_week(w: &World, club: ClubId) -> WeekKind {
 pub fn outlook(w: &World, person: PersonId, on: Date) -> i32 {
     let (p, rules) = (&w.persons[person.index()], &w.rules.development);
     let months = i64::from(on.days() - p.birth.days()) * 48 / 1_461;
-    let ability = p.ability();
+    let ability = p.ability(&w.rules);
     let most = rules.misjudged.at_months(months);
     let error = if most > 0 {
         (most * character(w, person).misjudged / 1_000) as i32
@@ -303,6 +298,7 @@ fn draw(w: &World, person: PersonId, on: Date, found: &Progress, out: &mut Vec<C
     let key = u64::from(person.0) << 12 | (on.days() / REVIEW_DAYS) as u64 & 0xFFF;
     let mut rng = Rng::substream(w.meta.seed, Stream::Development, key);
     let mut attrs = p.attrs;
+    let (positions, at) = (&w.rules.matches.positions, p.best_position());
     for (family, yearly) in Family::ALL.into_iter().zip(found.points) {
         if yearly == 0 {
             continue;
@@ -315,14 +311,10 @@ fn draw(w: &World, person: PersonId, on: Date, found: &Progress, out: &mut Vec<C
         for _ in 0..expected / POINT + i64::from(odd) {
             let list = family.attrs();
             let (attr, by) = if yearly > 0 {
-                // training mends what is weakest: the lower of two attributes drawn
+                // training mends what is weakest for his position: the further behind of two attributes drawn
                 let (a, b) = (*rng.pick(list), *rng.pick(list));
-                let weaker = if attrs[b as usize] < attrs[a as usize] {
-                    b
-                } else {
-                    a
-                };
-                (weaker, 1)
+                let ahead = |a: Attr| i32::from(attrs[a as usize]) * 1_000 - positions.apart(at, a);
+                (if ahead(b) < ahead(a) { b } else { a }, 1)
             } else {
                 let mut left = rng.below(list.iter().map(|&a| weight(a)).sum());
                 let mut found = list[0];
@@ -398,16 +390,17 @@ pub(crate) fn review(sim: &mut Simulation) {
             w.changes.push(c);
         }
     }
-    let relapse = i32::from(w.rules.development.medical.relapse_days);
-    for p in w.persons.iter_mut().filter(|p| p.is_player()) {
-        settle(p, on, relapse);
+    let World { persons, rules, .. } = w;
+    for p in persons.iter_mut().filter(|p| p.is_player()) {
+        settle(p, rules, on);
     }
     sim.scouts = None;
 }
 
 /// Reputation follows ability, and what no longer matters is forgotten: it takes no room.
-fn settle(p: &mut Person, on: Date, relapse: i32) {
-    let gap = (i32::from(p.deserved_reputation()) - i32::from(p.reputation)) / REPUTATION_STEP;
+fn settle(p: &mut Person, rules: &RuleSet, on: Date) {
+    let relapse = i32::from(rules.development.medical.relapse_days);
+    let gap = (i32::from(p.deserved_reputation(rules)) - i32::from(p.reputation)) / REPUTATION_STEP;
     let step = gap.signum() * (gap.abs() + REPUTATION_LAG - 1) / REPUTATION_LAG;
     p.reputation = (i32::from(p.reputation) + step * REPUTATION_STEP) as u16;
     if on.days() - p.played_on.days() > FORGOTTEN {
@@ -497,7 +490,7 @@ mod tests {
         let on = w.meta.today;
         let yearly = |w: &mut World, years| {
             let id = aged(w, years, on);
-            evolve(w, id, on, Some(&usual())).yearly(false)
+            evolve(w, id, on, Some(&usual())).yearly
         };
         let ages = [16, 19, 22, 25, 28, 31, 34, 37];
         let found: Vec<i64> = ages.iter().map(|&a| yearly(&mut w, a)).collect();
@@ -535,7 +528,7 @@ mod tests {
         let mut w = demo();
         let on = w.meta.today;
         let id = aged(&mut w, 19, on);
-        let gain = |w: &World, s: Option<&Setting>| evolve(w, id, on, s).yearly(false);
+        let gain = |w: &World, s: Option<&Setting>| evolve(w, id, on, s).yearly;
         let plain = gain(&w, Some(&usual()));
         assert!(plain > 0);
         // a season without playing: nothing in his record
@@ -659,7 +652,7 @@ mod tests {
             let p = &mut w.persons[id.index()];
             p.positions = [0; Position::COUNT];
             p.positions[position as usize] = 20;
-            evolve(&w, id, on, Some(&usual())).yearly(position == Position::Goalkeeper)
+            evolve(&w, id, on, Some(&usual())).yearly
         };
         let (keeper, back, winger) = (
             loss(Position::Goalkeeper),
@@ -670,6 +663,56 @@ mod tests {
             keeper >= 0 && back < keeper && winger < back,
             "{keeper} {back} {winger}"
         );
+    }
+
+    #[test]
+    fn a_player_stays_made_for_his_position_and_gains_what_was_announced() {
+        let mut w = demo();
+        let on = w.meta.today;
+        let id = aged(&mut w, 19, on);
+        for position in [Position::CentreBack, Position::Winger, Position::Striker] {
+            let positions = w.rules.matches.positions.clone();
+            let p = &mut w.persons[id.index()];
+            p.positions = [0; Position::COUNT];
+            p.positions[position as usize] = 20;
+            for a in Attr::ALL {
+                p.attrs[a as usize] =
+                    (8_000 + positions.apart(position, a)).div_euclid(1_000) as u8;
+            }
+            let ability = p.ability(&w.rules);
+            let mut found = evolve(&w, id, on, Some(&usual()));
+            // four levels in ten years, spread over the families as they are now
+            let scale = 40_000 / 10 / found.yearly.max(1);
+            found.points = found.points.map(|points| points * scale / 1_000);
+            let mut out = Vec::new();
+            for i in 0..130 {
+                draw(&w, id, on.add_days(REVIEW_DAYS * i), &found, &mut out);
+                for c in out.drain(..) {
+                    let value = &mut w.persons[id.index()].attrs[c.attr as usize];
+                    *value = value.saturating_add_signed(c.by);
+                }
+            }
+            let p = &w.persons[id.index()];
+            let gained = p.ability(&w.rules) - ability;
+            assert!((34..=46).contains(&gained), "{position:?} : {gained}");
+            for f in [Family::Technical, Family::Mental, Family::Physical] {
+                let mut by_need: Vec<Attr> = f.attrs().to_vec();
+                by_need.sort_by_key(|&a| positions.needs(position)[a as usize]);
+                let mean = |of: &[Attr]| {
+                    of.iter().map(|&a| i32::from(p.attr(a))).sum::<i32>() * 10 / of.len() as i32
+                };
+                let made_for = |of: &[Attr]| {
+                    of.iter()
+                        .map(|&a| positions.apart(position, a))
+                        .sum::<i32>()
+                        / of.len() as i32
+                };
+                let (least, most) = (&by_need[..2], &by_need[by_need.len() - 2..]);
+                let (gap, usual) = (mean(most) - mean(least), made_for(most) - made_for(least));
+                // at least half of what sets them apart at first
+                assert!(gap * 200 >= usual, "{position:?} {f:?} : {gap} {usual}");
+            }
+        }
     }
 
     #[test]
@@ -723,10 +766,10 @@ mod tests {
         for (i, p) in w.persons.iter().enumerate().filter(|(_, p)| p.is_player()) {
             let seen = outlook(&w, PersonId::from_index(i), on);
             let truth = i32::from(p.potential) * 10;
-            assert!(seen >= p.ability() && seen <= 200);
+            assert!(seen >= p.ability(&w.rules) && seen <= 200);
             if p.birth.age_on(on) >= 24 {
-                assert_eq!(seen, truth.max(p.ability()));
-            } else if p.birth.age_on(on) < 19 && truth - p.ability() > 40 && truth < 160 {
+                assert_eq!(seen, truth.max(p.ability(&w.rules)));
+            } else if p.birth.age_on(on) < 19 && truth - p.ability(&w.rules) > 40 && truth < 160 {
                 young += 1;
                 wrong += i32::from((seen - truth).abs() > 5);
                 sum += seen - truth;
@@ -795,7 +838,7 @@ mod tests {
         let p = &mut sim.world.persons[old.index()];
         (p.energy, p.load, p.played_on) = (500, 300, review.add_days(-61));
         (p.fit_from, p.ailment) = (review.add_days(-61), 3);
-        p.reputation = p.deserved_reputation() + 800;
+        p.reputation = p.deserved_reputation(&sim.world.rules) + 800;
         let mut alone = Simulation::new(sim.world.clone()).with_threads(1);
         let mut many = Simulation::new(sim.world.clone()).with_threads(7);
         alone.advance_day();
@@ -804,7 +847,7 @@ mod tests {
         let p = &alone.world.persons[old.index()];
         assert_eq!((p.energy, p.load, p.played_on), (1_000, 0, Date::default()));
         assert_eq!((p.fit_from, p.ailment), (Date::default(), 0));
-        let above = i32::from(p.reputation) - i32::from(p.deserved_reputation());
+        let above = i32::from(p.reputation) - i32::from(p.deserved_reputation(&alone.world.rules));
         assert!((400..800).contains(&above), "{above}");
     }
 }

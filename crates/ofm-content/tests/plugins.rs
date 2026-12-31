@@ -150,7 +150,7 @@ fn a_script_is_told_what_the_scouts_believe() {
         let person = PersonId(told[1] as u32);
         let (p, seen) = (&w.persons[person.index()], judge.of(person));
         let truth = [
-            p.ability().into(),
+            p.ability(&w.rules).into(),
             outlook(w, person, w.meta.today).into(),
             player_value(w, person, w.meta.today),
         ];
@@ -321,7 +321,7 @@ fn a_script_comments_the_news_and_may_stop_the_days() {
     );
     assert!(plugins.menu().is_empty());
     let (mut praised, mut stopped, mut listed) = (0, 0, 0);
-    for _ in 0..120 {
+    for _ in 0..240 {
         sim.advance_day();
         for told in plugins.stops(&mut sim, Some(me)) {
             assert_eq!((told.text.as_str(), told.tone), ("Aïe", Tone::Bad));

@@ -139,7 +139,7 @@ fn worth(w: &World, rules: &International, person: PersonId, p: &Person) -> i32 
     let playing = i32::from(load_at(p, w.meta.today, load)).min(REGULAR);
     let veteran = rules.call_up.veteran;
     let caps = i32::from(w.caps_of(person).0.min(veteran));
-    p.ability()
+    p.ability(&w.rules)
         + playing * rules.call_up.playing / REGULAR
         + caps * rules.call_up.experience / i32::from(veteran)
 }
@@ -166,7 +166,7 @@ fn lists(w: &World, playing: &BTreeMap<TeamId, (Date, usize)>) -> Vec<(TeamId, V
             && old_enough()
         {
             let place = &mut able[p.nation.index()][p.best_position() as usize];
-            place.push((p.ability(), PersonId::from_index(i)));
+            place.push((p.ability(&w.rules), PersonId::from_index(i)));
         }
     }
     let banned = |person: PersonId, matches: usize| {

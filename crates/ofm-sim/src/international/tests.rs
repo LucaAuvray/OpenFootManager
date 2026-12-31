@@ -160,7 +160,8 @@ fn every_edition_is_played_in_a_world_of_odd_sizes() {
 #[test]
 fn every_edition_is_played_in_a_world_of_forty_nations() {
     let w = eight_years(40);
-    check(&w, 40, 8);
+    // knocked out early, a nation has friendlies only, and may find no opponent for one of them
+    check(&w, 40, 7);
     // as in real life: groups of four, the ten winners and five play-offs for the fifteen places
     let e = (editions(&w).into_iter())
         .find(|e| rules_of(&w, *e).is_some_and(|c| c.key == "championship"))
@@ -332,11 +333,11 @@ fn a_nation_calls_up_twenty_six_fit_players_for_the_window() {
             assert_eq!((Some(c.until), on_duty(w, p, today)), (last, last));
         }
         // the best of the country are there, unless they are hurt
-        let level = |p: &ofm_world::PersonId| w.persons[p.index()].ability();
+        let level = |p: &ofm_world::PersonId| w.persons[p.index()].ability(&w.rules);
         let called = squad.iter().map(level).sum::<i32>() / 26;
         let mut all: Vec<i32> = (w.persons.iter())
             .filter(|p| p.is_player() && p.nation == n)
-            .map(|p| p.ability())
+            .map(|p| p.ability(&w.rules))
             .collect();
         all.sort_unstable_by_key(|a| std::cmp::Reverse(*a));
         let best = all[..26].iter().sum::<i32>() / 26;
@@ -425,7 +426,7 @@ fn a_suspension_with_his_nation_is_served_with_it() {
         .map(ofm_world::PersonId::from_index)
         .filter(|p| w.persons[p.index()].is_player())
         .filter(|p| w.persons[p.index()].nation == NationId(0) && w.call_up_of(*p).is_none())
-        .min_by_key(|p| w.persons[p.index()].ability())
+        .min_by_key(|p| w.persons[p.index()].ability(&w.rules))
         .unwrap();
     for person in [person, at_home] {
         w.add_ban(ofm_world::Ban {
@@ -506,7 +507,7 @@ fn the_first_ranking_puts_the_best_players_first() {
     let w = sim.world();
     let level = |n: NationId| {
         let of = w.persons.iter().filter(|p| p.is_player() && p.nation == n);
-        let mut all: Vec<i32> = of.map(|p| p.ability()).collect();
+        let mut all: Vec<i32> = of.map(|p| p.ability(&w.rules)).collect();
         all.sort_unstable_by_key(|a| std::cmp::Reverse(*a));
         all[..26].iter().sum::<i32>() / 26
     };

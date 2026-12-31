@@ -176,14 +176,20 @@ impl Engine {
             if !s.on[p] {
                 continue;
             }
-            let loose = 1.3 - s.skills[p].mark / 30.0;
+            let man = s.man[p];
+            let followed = man != NOBODY && s.on[usize::from(man)];
+            let sure = if followed {
+                r.lapse_step * (s.skills[p].mark - s.skills[usize::from(man)].support)
+            } else {
+                0.0
+            };
+            let loose = r.lapse * (1.0 - sure).clamp(0.1, 3.0);
             let mut x = back
                 + s.depth[p] * length * (1.0 + r.tired_stretch * (1.0 - s.energy[p]))
                 + s.forward[p].min(0.0) * r.forward_step * 0.5
-                + s.stray_x[p] * 0.4 * loose;
-            let mut y = MIDDLE + (s.side[p] - 0.5) * width + slide + s.stray_y[p] * 0.4 * loose;
-            let man = s.man[p];
-            if man != NOBODY && s.on[usize::from(man)] {
+                + s.stray_x[p] * loose;
+            let mut y = MIDDLE + (s.side[p] - 0.5) * width + slide + s.stray_y[p] * loose;
+            if followed {
                 let (mx, my) = seen_by(team, s.x[usize::from(man)], s.y[usize::from(man)]);
                 let reach = r.mark_radius * (1.0 + r.mark_step * s.marking[p]);
                 let near = distance(mx - x, my - y) < reach;

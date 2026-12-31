@@ -13,6 +13,7 @@ mod life;
 mod match_rules;
 mod news;
 mod player;
+mod positions;
 mod ranking;
 mod rules;
 mod schedule;
@@ -66,6 +67,7 @@ pub use match_rules::{
 };
 pub use news::{Group, NewsRules, Story, StoryRules};
 pub use player::{Attr, Position};
+pub use positions::Positions;
 pub use ranking::{Played, Ranking, Row, Separator, Split, rank, rank_from};
 pub use rules::{
     Balance, Boundary, CalendarModel, Criterion, CupRules, Defaults, Discipline, LastResort,

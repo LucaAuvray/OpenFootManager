@@ -1,7 +1,7 @@
 //! Players, staff, people outside clubs and their contracts.
 
 use ofm_core::{Date, Rng, mix64};
-use ofm_rules::{Attr, DateRule, Family, Position};
+use ofm_rules::{Attr, DateRule, Family, Position, RuleSet};
 
 use super::{KIND_FREE, naming, stream};
 use crate::content::{NationContent, PlayerContent};
@@ -201,7 +201,7 @@ pub fn add_newcomer(
     let age = rng.range(new.ages.0, new.ages.1);
     let mut p = person(rng, names, new.nation, Role::Player, age, on);
     let own = new.level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
-    fill_player(&mut p, rng, new.position, own, age);
+    fill_player(&mut p, &w.rules, rng, new.position, own, age);
     w.add_person(p)
 }
 
@@ -267,7 +267,7 @@ pub(crate) fn add_club_people(
                 };
                 let mut p = person(rng, names, nation, Role::Player, age, ctx.start);
                 let own = club_level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
-                fill_player(&mut p, rng, position, own, age);
+                fill_player(&mut p, &w.rules, rng, position, own, age);
                 let wage = first_wage(w, rng, &p, team == u19);
                 sign(w, rng, p, team, max_years, wage, ctx);
             }
@@ -299,7 +299,7 @@ fn add_club_staff(
 }
 
 fn first_wage(w: &World, rng: &mut Rng, p: &Person, young: bool) -> i64 {
-    let mut wage = w.rules.market.wage.at(i64::from(p.ability()));
+    let mut wage = w.rules.market.wage.at(i64::from(p.ability(&w.rules)));
     if young {
         wage /= 4;
     }
@@ -341,7 +341,7 @@ fn given_player(
     let drawn = club_level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
     let level = given.level.map(i32::from);
     let own = level.map_or(drawn, |l| l - by_age(&LEVEL_BY_AGE, age));
-    fill_player(&mut p, rng, given.position, own, age);
+    fill_player(&mut p, &w.rules, rng, given.position, own, age);
     for (at, &known) in given.also.iter().enumerate() {
         if known > 0 && at != given.position as usize {
             p.positions[at] = known;
@@ -353,35 +353,42 @@ fn given_player(
         }
     }
     if let Some(level) = level {
-        settle_level(&mut p, &given.attrs, level);
+        settle_level(&mut p, &w.rules, &given.attrs, level, 0);
     }
     p.foot = given.foot.unwrap_or(p.foot);
     p.height_cm = given.height_cm.unwrap_or(p.height_cm);
     p.weight_kg = given.weight_kg.unwrap_or(p.weight_kg);
-    p.potential = given.potential.unwrap_or(p.potential).max(p.level());
-    p.reputation = p.deserved_reputation();
+    p.potential = given
+        .potential
+        .unwrap_or(p.potential)
+        .max(p.level(&w.rules));
+    p.reputation = p.deserved_reputation(&w.rules);
     p
 }
 
-/// Moves the attributes that count for him and were not given, one point each in turn, until they average `level`, in
-/// tenths, or can go no further.
-fn settle_level(p: &mut Person, given: &[u8; Attr::COUNT], level: i32) {
-    let keeping = Attr::COUNT - Attr::GOALKEEPING.len();
-    let used = if p.best_position() == Position::Goalkeeper {
-        keeping..Attr::COUNT
-    } else {
-        0..keeping
-    };
-    let sum: i32 = p.attrs[used.clone()].iter().map(|&a| i32::from(a)).sum();
-    let mut left = (level * used.len() as i32 + 9).div_euclid(10) - sum;
+/// Moves the attributes that count for him and were not given, one point each in turn from the `first`, until his
+/// ability is `level`, in tenths, or can go no further.
+fn settle_level(
+    p: &mut Person,
+    rules: &RuleSet,
+    given: &[u8; Attr::COUNT],
+    level: i32,
+    first: usize,
+) {
+    let (positions, at) = (&rules.matches.positions, p.best_position());
+    let (sum, all) = positions.weigh(&p.attrs, at);
+    // the middle of what rounds down to that level
+    let mut left = (2 * level + 1) * all as i32 / 20 - sum as i32;
     let step = left.signum();
-    while left != 0 {
+    loop {
         let before = left;
-        for i in used.clone().filter(|&i| given[i] == 0) {
+        for i in (first..Attr::COUNT).chain(0..first) {
+            let need = i32::from(positions.needs(at)[i]);
             let moved = i32::from(p.attrs[i]) + step;
-            if left != 0 && (1..=20).contains(&moved) {
+            let useful = given[i] == 0 && (1..=left.abs()).contains(&need);
+            if useful && (1..=20).contains(&moved) {
                 p.attrs[i] = moved as u8;
-                left -= step;
+                left -= step * need;
             }
         }
         if left == before {
@@ -435,7 +442,7 @@ pub(crate) fn add_free_people(
             if role == Role::Player {
                 let level = rng.range(25, 125);
                 let position = *rng.pick(&positions);
-                fill_player(&mut p, &mut rng, position, level, age);
+                fill_player(&mut p, &w.rules, &mut rng, position, level, age);
             } else if p.is_staff() {
                 let skill = rng.range(4, 17);
                 p.skill = skill as u8;
@@ -536,15 +543,22 @@ fn birth_for_age(rng: &mut Rng, start: Date, age: i32) -> Date {
     earliest.add_days(rng.below((latest.days() - earliest.days() + 1) as u32) as i32)
 }
 
-/// Fills the player data for a player of `age` whose club, or worth in his prime, is at `level`,
-/// in tenths; every attribute is clamped to 1..=20.
-fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, level: i32, age: i32) {
+/// Fills the player data for a player of `age` whose club, or worth in his prime, is at `level`, in tenths: strong where
+/// his position asks for it, weak where it does not; every attribute is clamped to 1..=20.
+fn fill_player(
+    p: &mut Person,
+    rules: &RuleSet,
+    rng: &mut Rng,
+    position: Position,
+    level: i32,
+    age: i32,
+) {
+    let positions = &rules.matches.positions;
     let keeper = position == Position::Goalkeeper;
     let own = level + by_age(&LEVEL_BY_AGE, age);
     let mind = by_age(&MIND_BY_AGE, age);
-    let body = -mind * Family::Mental.attrs().len() as i32 / Family::Physical.attrs().len() as i32;
-    // his level is the mean of these four alone: what one has more, another has less
-    let [line, hands] = [rng.range(-3, 3), rng.range(-3, 3)];
+    let part = |family| positions.share(position, family).0 as i32;
+    let body = -mind * part(Family::Mental) / part(Family::Physical).max(1);
     for (family, shift) in [
         (Family::Technical, 0),
         (Family::Mental, mind),
@@ -555,23 +569,22 @@ fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, level: i32, ag
             let value = match (keeper, family == Family::Goalkeeping) {
                 (false, true) => rng.range(1, 5),
                 (keeper, keeping) => {
-                    let aside = if keeper && !keeping { 40 } else { 0 };
-                    // rounded at random: the mean is `own`, to the tenth
-                    let level = own + shift - aside + rng.range(0, 9);
-                    let apart = match a {
-                        Attr::ShotStopping => line,
-                        Attr::Sweeping => -line,
-                        Attr::Handling => hands,
-                        Attr::HighBalls => -hands,
-                        _ => rng.range(-3, 3),
+                    let apart = if keeper && !keeping {
+                        -4_000
+                    } else {
+                        positions.apart(position, a)
                     };
-                    level.div_euclid(10) + apart
+                    // rounded at random
+                    let level = (own + shift) * 100 + apart + rng.range(0, 999);
+                    level.div_euclid(1_000) + rng.range(-3, 3)
                 }
             };
             p.attrs[a as usize] = value.clamp(1, 20) as u8;
         }
     }
     p.positions[position as usize] = 20;
+    let first = rng.below(Attr::COUNT as u32) as usize;
+    settle_level(p, rules, &[0; Attr::COUNT], own, first);
     if !keeper {
         for _ in 0..rng.below(3) {
             let other = *rng.pick(NEIGHBOURS[position as usize]);
@@ -583,18 +596,16 @@ fn fill_player(p: &mut Person, rng: &mut Rng, position: Position, level: i32, ag
         70..95 => Foot::Left,
         _ => Foot::Both,
     };
-    let height = if keeper {
-        rng.range(185, 200)
-    } else {
-        rng.range(165, 195)
-    };
+    // most are near the usual height of their position
+    let height =
+        i32::from(positions.height[position as usize]) + rng.range(-6, 6) + rng.range(-6, 6);
     p.height_cm = height as u8;
     p.weight_kg = (height - 105 + rng.range(-6, 10)) as u8;
     let room = by_age(&ROOM_BY_AGE, age);
     let room = share(room.into(), 1_000 + rng.range(-ROOM_SPREAD, ROOM_SPREAD)) as i32;
     // whole levels, rounded at random too
-    p.potential = ((p.ability() + room + rng.range(0, 9)) / 10).clamp(1, 20) as u8;
-    p.reputation = p.deserved_reputation();
+    p.potential = ((p.ability(rules) + room + rng.range(0, 9)) / 10).clamp(1, 20) as u8;
+    p.reputation = p.deserved_reputation(rules);
 }
 
 /// Adds the person with a contract from the start of the nation's first season to the end of
@@ -624,6 +635,7 @@ fn sign(
 
 #[cfg(test)]
 mod tests {
+    use super::{fill_player, person};
     use crate::generate::{first_divisions, small_params as small, *};
     use crate::world::test_rules;
     use ofm_rules::{Attr, Family, Position};
@@ -715,12 +727,77 @@ mod tests {
         let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
         let players = w.persons.iter().filter(|p| p.is_player());
         let mut all: Vec<(i32, bool)> = players
-            .map(|p| (p.ability(), p.best_position() == Position::Goalkeeper))
+            .map(|p| {
+                (
+                    p.ability(&w.rules),
+                    p.best_position() == Position::Goalkeeper,
+                )
+            })
             .collect();
         all.sort_unstable_by_key(|p| std::cmp::Reverse(p.0));
         let best = 1_000 * all[..320].iter().filter(|p| p.1).count() / 320;
         // three of the 25 players of a squad
         assert!((90..150).contains(&best), "{best} ‰");
+    }
+
+    /// Mean of a figure over the seniors of each position, less that of their squad: not all clubs play the same way.
+    fn by_position(w: &World, figure: impl Fn(&Person) -> i32) -> [f64; Position::COUNT] {
+        let mut sums = [(0.0, 0.0); Position::COUNT];
+        for c in (0..w.clubs.len()).map(ClubId::from_index) {
+            let squad: Vec<(Position, f64)> = (w.squad_at(w.senior_team(c), w.meta.today))
+                .map(|p| &w.persons[p.index()])
+                .filter(|p| p.is_player())
+                .map(|p| (p.best_position(), f64::from(figure(p))))
+                .collect();
+            let mean = squad.iter().map(|p| p.1).sum::<f64>() / squad.len() as f64;
+            for (at, value) in squad {
+                let of = &mut sums[at as usize];
+                *of = (of.0 + value - mean, of.1 + 1.0);
+            }
+        }
+        sums.map(|(sum, count)| sum / count)
+    }
+
+    #[test]
+    fn players_are_made_for_their_position_and_worth_the_same() {
+        use Position::*;
+        let w = generate(&GenParams::preset(WorldSize::Standard), &test_rules(), 42);
+        let ability = by_position(&w, |p| p.ability(&w.rules));
+        for level in ability {
+            assert!(level.abs() < 2.0, "{ability:?}");
+        }
+        let better = |a: Attr, this: Position, that: Position| {
+            let of = by_position(&w, |p| p.attr(a).into());
+            of[this as usize] - of[that as usize]
+        };
+        for a in [Attr::Tackling, Attr::Marking] {
+            assert!(better(a, CentreBack, Striker) > 4.0, "{a:?}");
+        }
+        assert!(better(Attr::Shooting, Striker, CentreBack) > 4.0);
+        assert!(better(Attr::Pace, Winger, CentreBack) > 2.5);
+        assert!(better(Attr::Stamina, FullBack, CentreBack) > 2.0);
+        assert!(better(Attr::Creativity, AttackingMid, DefensiveMid) > 3.0);
+        let height = by_position(&w, |p| p.height_cm.into());
+        let usual = w.rules.matches.positions.height.map(f64::from);
+        for at in Position::ALL {
+            let gap = (height[at as usize] - height[0]) - (usual[at as usize] - usual[0]);
+            assert!(gap.abs() < 1.5, "{height:?}");
+        }
+    }
+
+    #[test]
+    fn a_player_has_the_very_level_he_was_drawn_with() {
+        let rules = test_rules();
+        let mut rng = Rng::from_seed(3);
+        for position in Position::ALL {
+            for level in [45, 88, 131, 172] {
+                let names = (NameId(0), NameId(0));
+                let start = Date::from_ymd(2026, 7, 1).unwrap();
+                let mut p = person(&mut rng, names, NationId(0), Role::Player, 31, start);
+                fill_player(&mut p, &rules, &mut rng, position, level, 31);
+                assert_eq!(p.ability(&rules), level, "{position:?}");
+            }
+        }
     }
 
     #[test]
@@ -783,7 +860,7 @@ mod tests {
         let w = generate(&small(), &test_rules(), 7);
         for p in w.persons.iter().filter(|p| p.role == Role::Player) {
             assert_eq!(p.positions[p.best_position() as usize], 20);
-            assert!((p.level()..=20).contains(&p.potential));
+            assert!((p.level(&w.rules)..=20).contains(&p.potential));
             if p.best_position() != Position::Goalkeeper {
                 assert!(Attr::GOALKEEPING.iter().all(|a| p.attr(*a) <= 5));
             }
@@ -811,12 +888,12 @@ mod tests {
                 .filter(move |(a, _)| (from..=to).contains(a))
                 .map(|(_, p)| *p)
         };
-        let ability = |from, to| mean(&mut between(from, to).map(Person::ability));
+        let ability = |from, to| mean(&mut between(from, to).map(|p| p.ability(&w.rules)));
         // the young and the old are behind those in their prime
         assert!(ability(18, 19) + 12.0 < ability(25, 29));
         assert!(ability(34, 36) + 5.0 < ability(25, 29));
         let room = |from, to| {
-            mean(&mut between(from, to).map(|p| i32::from(p.potential) * 10 - p.ability()))
+            mean(&mut between(from, to).map(|p| i32::from(p.potential) * 10 - p.ability(&w.rules)))
         };
         assert!(room(17, 19) > 20.0, "{}", room(17, 19));
         // most players stop short of their potential
@@ -924,7 +1001,7 @@ mod tests {
                     .map(|c| &w.contracts[c.index()])
                     .filter(|c| is_player(c))
                 {
-                    level += u64::from(w.persons[c.person.index()].level());
+                    level += u64::from(w.persons[c.person.index()].level(&w.rules));
                     wage += u64::from(c.weekly_wage);
                     n += 1;
                 }

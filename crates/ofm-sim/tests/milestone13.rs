@@ -21,7 +21,7 @@ fn without_a_club(w: &World) -> [usize; MOST.len()] {
         .map(PersonId::from_index)
         .filter(|p| w.persons[p.index()].is_player())
         .collect();
-    players.sort_unstable_by_key(|p| (Reverse(w.persons[p.index()].ability()), *p));
+    players.sort_unstable_by_key(|p| (Reverse(w.persons[p.index()].ability(&w.rules)), *p));
     let free = |p: &&PersonId| w.owner_contract(**p, w.meta.today).is_none();
     MOST.map(|(best, _)| players[..best].iter().filter(free).count())
 }

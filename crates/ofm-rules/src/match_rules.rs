@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::rules::{RulesError, ensure};
-use crate::{Attr, Position};
+use crate::{Attr, Positions};
 use serde::{Deserialize, Serialize};
 
 /// A table of settings with the allowed range of each.
@@ -156,6 +156,10 @@ settings! {
         /// Metres a player strays from his place, more with freedom.
         roam: 0.0..=8.0,
         roam_step: 0.0..=4.0,
+        /// Share of that a player keeps without the ball, and what each point his marking has over the runs of his man
+        /// takes off it.
+        lapse: 0.0..=4.0,
+        lapse_step: 0.0..=0.3,
         /// Metres a run behind the defence covers, and its odds at each new look.
         run_length: 0.0..=25.0,
         run_odds: 0.0..=1.0,
@@ -167,7 +171,7 @@ settings! {
         arrival: 0.0..=1.0,
         mark_radius: 0.0..=25.0,
         /// How much a tired block stretches.
-        tired_stretch: 0.0..=5.0,
+        tired_stretch: 0.0..=10.0,
         mark_pull: 0.0..=1.0,
         /// How much closer near the goal.
         mark_danger: 0.0..=2.0,
@@ -225,6 +229,9 @@ settings! {
         reach: 0.0..=3.0,
         reach_speed: 0.0..=10.0,
         cut: 0.0..=1.0,
+        /// Share of that danger added by each point the opponent reads the game better than the passer passes, and taken
+        /// away by each one less.
+        precision: 0.0..=0.1,
         /// Metres of error of a missed pass, per metre of length.
         error: 0.0..=1.0,
         /// Odds that a poor pass near the touchline runs out.
@@ -369,6 +376,9 @@ settings! {
         fatigue_loss: 0.0..=0.9,
         /// Share of skills lost in a position never played.
         unfamiliar_loss: 0.0..=0.9,
+        /// Share of the trouble a defender near by gives a shooter that each point his marking has over the way the
+        /// shooter shields the ball adds. The shooter does not see it coming.
+        marking: 0.0..=0.2,
     }
     /// Goals a match each cause of a result is worth, to explain it.
     ExplainRules {
@@ -519,8 +529,7 @@ const LONGEST_ABSENCE: u16 = 700;
 #[serde(deny_unknown_fields)]
 pub struct MatchRules {
     pub skills: SkillMixes,
-    /// Attributes counted twice to judge a player in a position.
-    pub positions: BTreeMap<Position, Vec<Attr>>,
+    pub positions: Positions,
     pub duel: DuelRules,
     pub movement: MovementRules,
     pub shape: ShapeRules,
@@ -594,13 +603,7 @@ impl MatchRules {
 
     pub(crate) fn check(&self) -> Result<(), RulesError> {
         self.skills.check()?;
-        for position in Position::ALL {
-            ensure(
-                self.positions.contains_key(&position),
-                "positions",
-                format!("poste {position:?} absent"),
-            )?;
-        }
+        self.positions.check()?;
         self.duel.check("duel")?;
         self.movement.check("movement")?;
         self.shape.check("shape")?;

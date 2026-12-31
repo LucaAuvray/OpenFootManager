@@ -91,8 +91,10 @@ fn seat(w: &World, starters: &Shape, person: PersonId, level: i32) -> (Position,
     let Some(at) = known else {
         return (own, level);
     };
-    let kept = familiarity_factor(p.positions[at as usize], &w.rules.matches);
-    (at, (level as f32 * kept) as i32)
+    let rules = &w.rules.matches;
+    let suited = rules.positions.level(&p.attrs, at) - rules.positions.level(&p.attrs, own);
+    let kept = familiarity_factor(p.positions[at as usize], rules);
+    (at, ((level + suited) as f32 * kept) as i32)
 }
 
 /// Whether a player takes one of the places of a club: old enough, and foreign or not.
@@ -131,12 +133,12 @@ impl Squad {
                 players += cost;
                 if lent.is_none() {
                     let (registered, foreign) = registration(w, c.person, nation, on);
-                    let (position, here) = seat(w, &starters, c.person, p.ability());
+                    let (position, here) = seat(w, &starters, c.person, p.ability(&w.rules));
                     members.push(Member {
                         person: c.person,
                         contract: id,
                         position,
-                        ability: p.ability(),
+                        ability: p.ability(&w.rules),
                         here,
                         borrowed,
                         registered,
@@ -206,12 +208,12 @@ impl Squad {
     pub fn add(&mut self, w: &World, person: PersonId, contract: ContractId, wage: i64, on: Date) {
         let p = &w.persons[person.index()];
         let (registered, foreign) = registration(w, person, self.nation, on);
-        let (position, here) = seat(w, &self.starters, person, p.ability());
+        let (position, here) = seat(w, &self.starters, person, p.ability(&w.rules));
         let m = Member {
             person,
             contract,
             position,
-            ability: p.ability(),
+            ability: p.ability(&w.rules),
             here,
             borrowed: false,
             registered,

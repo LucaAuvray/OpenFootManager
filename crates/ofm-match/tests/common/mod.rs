@@ -15,16 +15,17 @@ pub fn rules() -> RuleSet {
         .expect("shipped rules load")
 }
 
-/// A player around a level, made as the world generator makes them.
-pub fn player(rng: &mut Rng, position: Position, tenths: i32) -> PlayerInput {
+/// A player around a level, made for his position as the world generator makes them.
+pub fn player(rules: &RuleSet, rng: &mut Rng, position: Position, tenths: i32) -> PlayerInput {
+    let made_for = &rules.matches.positions;
     let keeper = position == Position::Goalkeeper;
-    let own = (tenths + rng.range(-15, 15) + 5).div_euclid(10);
+    let own = (tenths + rng.range(-15, 15)) * 100 + 500;
     let mut attrs = [0; Attr::COUNT];
     for a in Attr::ALL {
         let value = match (keeper, Attr::GOALKEEPING.contains(&a)) {
             (false, true) => rng.range(1, 5),
-            (true, false) => own - 4 + rng.range(-3, 3),
-            _ => own + rng.range(-3, 3),
+            (true, false) => own.div_euclid(1_000) - 4 + rng.range(-3, 3),
+            _ => (own + made_for.apart(position, a)).div_euclid(1_000) + rng.range(-3, 3),
         };
         attrs[a as usize] = value.clamp(1, 20) as u8;
     }
@@ -33,7 +34,7 @@ pub fn player(rng: &mut Rng, position: Position, tenths: i32) -> PlayerInput {
     PlayerInput {
         attrs,
         positions,
-        height_cm: rng.range(170, 196) as u8,
+        height_cm: (i32::from(made_for.height[position as usize]) + rng.range(-9, 9)) as u8,
         condition: 100,
         risk: 100,
         weak: None,
@@ -71,7 +72,7 @@ pub fn team(rules: &RuleSet, rng: &mut Rng, formation: usize, tenths: i32) -> Te
         roles,
         orders: Orders::default(),
         players: (players.into_iter())
-            .map(|(p, level)| player(rng, p, level))
+            .map(|(p, level)| player(rules, rng, p, level))
             .collect(),
         formation,
         spirit: 0,

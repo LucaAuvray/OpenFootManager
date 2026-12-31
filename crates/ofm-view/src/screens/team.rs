@@ -336,7 +336,7 @@ fn candidates(eye: &Eye, club: ClubId, at: Option<Position>) -> Vec<(PersonId, S
     };
     all.sort_by_key(|p| {
         (
-            std::cmp::Reverse((fit(p), w.persons[p.index()].ability())),
+            std::cmp::Reverse((fit(p), w.persons[p.index()].ability(&w.rules))),
             *p,
         )
     });
@@ -352,7 +352,7 @@ fn candidates(eye: &Eye, club: ClubId, at: Option<Position>) -> Vec<(PersonId, S
             "{} ({}, {}, {form} %){absent}",
             crate::matches::person_name(w, p),
             position_text(of.best_position()),
-            level_text(of.ability()),
+            level_text(of.ability(&w.rules)),
         )
     };
     all.into_iter().map(|p| (p, label(p))).collect()
@@ -435,7 +435,10 @@ pub(super) fn tactics(eye: &Eye, manager: usize, club: ClubId) -> Page {
                     .open(Screen::Player(p))
                     .hint(format!("{} à ce poste sur 20", at))
                     .tone(grade(at, 10, 15));
-                (name, format!("{} · {form} %", level_text(of.ability())))
+                (
+                    name,
+                    format!("{} · {form} %", level_text(of.ability(&w.rules))),
+                )
             }
             None => (Cell::new("—").tone(Tone::Muted), String::new()),
         };
@@ -486,7 +489,7 @@ pub(super) fn tactics(eye: &Eye, manager: usize, club: ClubId) -> Page {
                         "{} · {} · {}",
                         position_text(of.best_position()),
                         who.text,
-                        level_text(of.ability())
+                        level_text(of.ability(&w.rules))
                     ),
                     ..who
                 }

@@ -30,24 +30,55 @@ hold = { handling = 1 }
 claim = { high_balls = 1 }
 rush = { sweeping = 1 }
 
-# Attributs comptés double pour juger un joueur à un poste.
+# Les postes, toujours dans cet ordre : gardien, défenseur central, latéral, milieu défensif, milieu central, milieu de
+# côté, milieu offensif, ailier, attaquant.
 [positions]
-goalkeeper = ["shot_stopping"]
-centre_back = ["marking", "tackling", "heading", "positioning", "strength", "anticipation"]
-full_back = ["tackling", "pace", "stamina", "marking", "passing"]
-defensive_mid = ["tackling", "passing", "anticipation", "positioning", "stamina"]
-central_mid = ["passing", "first_touch", "decisions", "stamina", "teamwork"]
-wide_mid = ["passing", "dribbling", "stamina", "pace", "teamwork"]
-attacking_mid = ["passing", "first_touch", "creativity", "shooting", "decisions"]
-winger = ["dribbling", "pace", "acceleration", "passing", "shooting"]
-striker = ["shooting", "composure", "anticipation", "acceleration", "heading"]
+# Taille habituelle, en centimètres (gardiens et milieux : CIES ; centraux et ailiers : Driblab).
+height = [189, 187, 180, 182, 180, 178, 179, 177, 184]
+# Écart, en millièmes de point, entre deux qualités dont le poste demande un cran de plus à la première.
+specialised = 800
+
+# Ce que chaque poste demande de chaque qualité, de 0 (sans objet) à 9. Le niveau d'un joueur est la moyenne de ses qualités
+# pesées par ces besoins ; ses points forts et ses points faibles en viennent aussi.
+[positions.needs]
+#                GB DC LAT MDF MC ML MO AIL BU
+first_touch   = [0, 3, 4, 5, 7, 6, 8, 7, 7]
+passing       = [0, 4, 5, 7, 8, 6, 8, 5, 3]
+shooting      = [0, 1, 2, 3, 5, 6, 7, 8, 8]
+dribbling     = [0, 1, 4, 3, 5, 7, 7, 9, 5]
+heading       = [0, 7, 3, 4, 3, 2, 2, 2, 7]
+tackling      = [0, 8, 7, 8, 5, 4, 2, 2, 1]
+marking       = [0, 9, 7, 6, 4, 3, 1, 1, 1]
+set_pieces    = [0, 1, 3, 2, 3, 4, 4, 3, 2]
+aggression    = [0, 5, 4, 5, 4, 3, 2, 2, 3]
+anticipation  = [0, 8, 7, 8, 7, 6, 7, 6, 7]
+composure     = [0, 5, 4, 5, 6, 5, 7, 6, 7]
+concentration = [0, 7, 6, 6, 5, 4, 4, 4, 5]
+creativity    = [0, 1, 2, 3, 6, 5, 9, 6, 4]
+decisions     = [0, 5, 5, 6, 7, 5, 7, 5, 5]
+determination = [0, 5, 5, 5, 5, 5, 5, 5, 5]
+leadership    = [0, 5, 4, 5, 5, 4, 4, 4, 4]
+positioning   = [0, 8, 7, 7, 6, 5, 5, 5, 6]
+teamwork      = [0, 5, 5, 6, 6, 6, 5, 5, 4]
+acceleration  = [0, 3, 7, 4, 4, 7, 6, 9, 7]
+pace          = [0, 4, 8, 4, 4, 7, 5, 9, 7]
+stamina       = [0, 4, 8, 7, 8, 8, 5, 6, 4]
+strength      = [0, 8, 5, 6, 5, 3, 3, 2, 7]
+jumping       = [0, 8, 4, 4, 3, 2, 2, 2, 6]
+agility       = [0, 3, 5, 4, 5, 6, 7, 8, 6]
+balance       = [0, 4, 5, 5, 5, 6, 7, 7, 5]
+shot_stopping = [5, 0, 0, 0, 0, 0, 0, 0, 0]
+handling      = [2, 0, 0, 0, 0, 0, 0, 0, 0]
+high_balls    = [2, 0, 0, 0, 0, 0, 0, 0, 0]
+sweeping      = [1, 0, 0, 0, 0, 0, 0, 0, 0]
 
 [duel]
 skill_weight = 0.08
-underdog = 0.11
-home_edge = 0.55
+underdog = 0.2
+home_edge = 0.42
 fatigue_loss = 0.4
 unfamiliar_loss = 0.25
+marking = 0.1
 
 [movement]
 speed_base = 6.2
@@ -78,6 +109,8 @@ width_step = 0.06
 forward_step = 3.7
 roam = 3.0
 roam_step = 3.0
+lapse = 0.6
+lapse_step = 0.08
 run_length = 9.0
 run_odds = 0.19
 offside_margin = 0.8
@@ -85,7 +118,7 @@ offside_error = 4.0
 support_pull = 0.35
 arrival = 1.0
 mark_radius = 14
-tired_stretch = 4.0
+tired_stretch = 6.0
 mark_pull = 0.8
 mark_danger = 0.9
 mark_step = 0.3
@@ -128,6 +161,7 @@ long_speed = 22.0
 reach = 0.8
 reach_speed = 4.5
 cut = 0.9
+precision = 0.05
 error = 0.15
 out = 0.95
 control = 3.9
@@ -153,7 +187,7 @@ aerial_kept = 0.45
 
 [shot]
 spread = 0.40
-header = 0.28
+header = 0.34
 pressure = 0.35
 block = 0.45
 on_target = 0.3
@@ -177,7 +211,7 @@ far = 13.0
 
 [referee]
 foul = 0.21
-foul_in_area = 0.3
+foul_in_area = 0.24
 aggression = 0.04
 stakes = 0.05
 strictness = 0.3
@@ -383,7 +417,7 @@ beaten = 0.04
 # Buts d'écart par match que vaut chaque cause, pour expliquer un résultat ; mesurés par simulation de
 # masse (`the_worth_of_each_cause_matches_the_engine`).
 [explain]
-level = 0.35
+level = 0.42
 ground = 0.25
 missing = 1.2
 
