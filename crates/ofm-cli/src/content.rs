@@ -7,7 +7,9 @@ use ofm_content::{
     Files, Pack, Plugins, Problem, Setup, archive, assemble, import, read, write_dir,
 };
 
+use ofm_gather::gather;
 use ofm_sim::Simulation;
+use ofm_view::person::level_text;
 use ofm_view::view;
 use ofm_view::view::{Block, Screen};
 use ofm_world::load;
@@ -36,13 +38,19 @@ pub enum Order {
         to: PathBuf,
         data: PathBuf,
     },
+    /// Players and matches from free sources, for the content at `to`.
+    Gather {
+        survey: PathBuf,
+        to: PathBuf,
+        data: PathBuf,
+    },
 }
 
 /// The words after `contenu`.
 pub fn parse(rest: &[String]) -> Result<Order, String> {
     let (what, rest) = rest
         .split_first()
-        .ok_or("contenu : verifier, empaqueter, deballer ou importer attendu")?;
+        .ok_or("contenu : verifier, empaqueter, deballer, importer ou relever attendu")?;
     let two = |what: &str| match rest {
         [from, to] => Ok((from.into(), to.into())),
         _ => Err(format!("contenu {what} : deux chemins attendus")),
@@ -88,6 +96,22 @@ pub fn parse(rest: &[String]) -> Result<Order, String> {
                 adapter,
                 source: source.ok_or("contenu importer : --source <dossier> attendu")?,
                 to: to.ok_or("contenu importer : --vers <dossier> attendu")?,
+                data,
+            })
+        }
+        "relever" => {
+            let (survey, options) = file_and_options("contenu relever", rest)?;
+            let (mut to, mut data) = (None, PathBuf::from("data"));
+            for (option, value) in options {
+                match option {
+                    "--vers" => to = Some(value.into()),
+                    "--donnees" => data = value.into(),
+                    _ => return Err(format!("contenu relever : option inconnue : {option}")),
+                }
+            }
+            Ok(Order::Gather {
+                survey,
+                to: to.ok_or("contenu relever : --vers <contenu> attendu")?,
                 data,
             })
         }
@@ -233,6 +257,34 @@ pub fn run(order: &Order) -> Result<(), Box<dyn Error>> {
                 to.display()
             );
         }
+        Order::Gather { survey, to, data } => {
+            let tell = |what: &str| eprintln!("{what}");
+            let mut made = gather(survey, to, data, &tell).map_err(told)?;
+            made.clubs.sort_by_key(|c| std::cmp::Reverse(c.level));
+            for c in &made.clubs {
+                let level = level_text(c.level as i32);
+                println!("{level:>5} {:<28} {} joueurs", c.name, c.players);
+            }
+            made.unknown_leagues.sort_by_key(|l| std::cmp::Reverse(l.1));
+            for (league, seasons) in made.unknown_leagues.iter().take(SHOWN) {
+                println!("sans niveau : {league} ({seasons} saisons)");
+            }
+            if !made.left_out.is_empty() {
+                let (count, names) = (made.left_out.len(), made.left_out.join(", "));
+                println!(
+                    "laissés de côté, sans page ou sans date de naissance ({count}) : {names}"
+                );
+            }
+            for warning in &made.warnings {
+                println!("à revoir : {warning}");
+            }
+            println!(
+                "{} : {} joueurs, {} matchs",
+                to.display(),
+                made.players,
+                made.fixtures
+            );
+        }
     }
     Ok(())
 }
@@ -311,8 +363,17 @@ mod tests {
         ] {
             assert_eq!(parse(&args(line)), Ok(order));
         }
+        let gather = Order::Gather {
+            survey: "r.toml".into(),
+            to: "v".into(),
+            data: "d".into(),
+        };
+        let line = "relever r.toml --vers v --donnees d";
+        assert_eq!(parse(&args(line)), Ok(gather));
         for line in [
             "",
+            "relever r.toml",
+            "relever r.toml --vers v --taille 3",
             "verifier",
             "verifier --donnees d",
             "empaqueter a",

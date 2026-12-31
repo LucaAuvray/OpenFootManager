@@ -116,6 +116,8 @@ pub struct PlayerContent {
     /// Tenths of a level: his attributes average it.
     pub level: Option<u16>,
     pub potential: Option<u8>,
+    /// The year his contract ends in, with a season.
+    pub contract: Option<u16>,
     pub foot: Option<Foot>,
     pub height_cm: Option<u8>,
     pub weight_kg: Option<u8>,

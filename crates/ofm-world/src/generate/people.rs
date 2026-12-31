@@ -262,6 +262,10 @@ pub(crate) fn add_club_people(
             let p = given_player(w, rng, player, nation, club_level, ctx.start);
             let wage = first_wage(w, rng, &p, team == u19);
             sign(w, rng, p, team, max_years, wage, ctx);
+            if let Some(year) = player.contract {
+                let last = w.contracts.last_mut().expect("just signed");
+                last.end = end_of(ctx, year.into());
+            }
         }
         for (&position, &count) in Position::ALL.iter().zip(&shape) {
             let there = |p: &&PlayerContent| p.team == kind && p.position == position;
@@ -377,8 +381,11 @@ fn given_player(
         settle_level(&mut p, &w.rules, &given.attrs, level, 0);
     }
     p.foot = given.foot.unwrap_or(p.foot);
-    p.height_cm = given.height_cm.unwrap_or(p.height_cm);
-    p.weight_kg = given.weight_kg.unwrap_or(p.weight_kg);
+    let drawn = p.height_cm;
+    p.height_cm = given.height_cm.unwrap_or(drawn);
+    // as heavy for his height as the one drawn
+    let weight = i32::from(p.weight_kg) + i32::from(p.height_cm) - i32::from(drawn);
+    p.weight_kg = given.weight_kg.unwrap_or(weight as u8);
     p.potential = given
         .potential
         .unwrap_or(p.potential)
@@ -652,6 +659,17 @@ fn sign(
         kind: ContractKind::Permanent,
         fee: 0,
     });
+}
+
+/// The end of the season that ends in a year, the first one at least.
+fn end_of(ctx: &ClubContext, year: i32) -> Date {
+    let same = ctx.season_end.resolve(year);
+    let end = if same.ymd().0 > year {
+        ctx.season_end.resolve(year - 1)
+    } else {
+        same
+    };
+    end.max(ctx.season_end.resolve(ctx.first_year))
 }
 
 #[cfg(test)]

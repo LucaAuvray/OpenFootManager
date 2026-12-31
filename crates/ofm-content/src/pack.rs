@@ -143,7 +143,7 @@ pub(crate) const CLUB_COLUMNS: [&str; 16] = [
     "last_season",
     "last_cup",
 ];
-pub(crate) const PLAYER_COLUMNS: [&str; 14] = [
+pub(crate) const PLAYER_COLUMNS: [&str; 15] = [
     "nation",
     "club",
     "first_name",
@@ -154,6 +154,7 @@ pub(crate) const PLAYER_COLUMNS: [&str; 14] = [
     "team",
     "level",
     "potential",
+    "contract",
     "foot",
     "height",
     "weight",
@@ -412,6 +413,7 @@ fn read_players(text: &str, problems: &mut Vec<Problem>) -> Vec<PlayerLine> {
                 also: row.read("also", also, familiar).unwrap_or_default(),
                 level: row.tenths("level", 10..=200),
                 potential: row.number("potential", 1..=20),
+                contract: row.number("contract", 1900..=2200),
                 foot: row.read("foot", "right, left ou both", foot),
                 height_cm: row.number("height", 140..=220),
                 weight_kg: row.number("weight", 40..=130),
@@ -554,6 +556,7 @@ fn write_players(players: &[PlayerLine]) -> String {
             team.to_owned(),
             text(p.level.map(|l| format!("{}.{}", l / 10, l % 10))),
             text(p.potential),
+            text(p.contract),
             text(foot.map(|f| f.0)),
             text(p.height_cm),
             text(p.weight_kg),

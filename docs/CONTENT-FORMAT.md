@@ -112,6 +112,7 @@ Une division peut avoir moins de clubs donnés que de places : le jeu invente le
 | `nationality` | code d'un pays ; par défaut celui de son club. Un code sans pays dans le monde est accepté, sauf s'il y a un `countries.csv` : il doit alors y être |
 | `level` | son niveau, de 1 à 20, avec une décimale au plus : `15.4` |
 | `potential` | de 1 à 20 |
+| `contract` | l'année où finit son contrat, avec une saison ; tirée au sort sans elle |
 | `foot` | `right`, `left` ou `both` |
 | `height`, `weight` | en cm (140 à 220) et en kg (40 à 130) |
 | un attribut | de 1 à 20 |
@@ -300,6 +301,37 @@ Une source est une constante, `{ value = "TAV" }`, ou une colonne, `{ column = "
 | `values = { "G" = "goalkeeper" }` | table de correspondance ; `other` pour tout le reste, sinon la ligne est écartée |
 | `date = "DD/MM/YYYY"` | une date écrite autrement |
 | `from = [0, 100]`, `to = [1, 20]` | change d'échelle, sans sortir des bornes |
+
+## Relever une saison réelle
+
+```sh
+ofm contenu relever sources/releve.toml --vers mon-contenu [--donnees data]
+```
+
+L'outil fait les joueurs et les matchs d'un contenu à partir de sources libres : un wiki (MediaWiki) en anglais, le même en français, et des
+calendriers au format openfootball. Il n'écrit que `players.csv` et `fixtures.csv` : clubs, nations et règles restent faits à la main, et
+`clubs.csv` doit porter les mêmes noms de clubs que le relevé. Le jeu ne livre ni relevé ni donnée réelle : à chacun de vérifier la licence de
+ses sources et de les citer dans son contenu.
+
+| Clé de `releve.toml` | Sens |
+|---|---|
+| `wiki`, `french_wiki` | adresses `https://…/w/api.php`. Le second, facultatif, donne les dates de naissance qui manquent, la fin des contrats et le pied fort |
+| `season`, `start`, `end`, `today` | première année de la saison, premier et dernier jours, jour où les pages sont lues |
+| `national_teams` | codes des sélections, la plus forte d'abord |
+| `codes` | `{ DRC = "COD" }` : un code écrit autrement dans les pages |
+| `homes` | championnat d'un club dont la page n'en nomme pas, par le titre de cette page |
+| `results` | pages de saison `{ page, league, season }` dont la grille des scores dit la force de chaque club |
+| `leagues` | `{ names, level, matches }` : titres de ses pages, niveau du meilleur onze moyen en dixièmes, matchs d'une saison |
+| `[[divisions]]` | `nation`, `division`, `league`, `fixtures` (adresse du calendrier, facultative) et `clubs = [{ name, page, calls, french_squad }]` : nom dans `clubs.csv`, titre de sa page, ses noms dans le calendrier, page de son effectif en français quand elle est à part |
+| `[[corrections]]` | `player` (titre de sa page, ou son nom) et `why`, puis ce qu'on corrige : `leave_out`, `first_name`, `last_name`, `birth`, `nationality`, `position`, `foot`, `level` (en dixièmes), `potential` |
+
+Les pages lues restent dans le dossier `cache` voisin du relevé : relancer l'outil ne redemande rien. Supprimer ce dossier pour relire les sources.
+
+**D'où viennent les qualités.** Aucune source libre ne note les joueurs : l'outil estime le niveau à partir de faits, avec les valeurs de
+`crates/ofm-gather/src/estimate.toml`. La grille des scores donne la force de chaque club ; chaque saison d'un joueur dit à quel niveau et à
+quelle fréquence il a joué ; ses sélections, son âge et ses buts complètent. Les niveaux d'un effectif sont ensuite calés pour que son meilleur
+onze ait la force du club. La taille déplace la tête et la détente, les buts le tir, le brassard le leadership ; le jeu tire les autres
+qualités autour du niveau et du poste.
 
 ## Le fichier `.ofmpack`
 

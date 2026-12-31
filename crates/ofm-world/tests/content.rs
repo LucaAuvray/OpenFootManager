@@ -34,6 +34,7 @@ fn player(last: &str, position: Position) -> PlayerContent {
         also: [0; Position::COUNT],
         level: None,
         potential: None,
+        contract: None,
         foot: None,
         height_cm: None,
         weight_kg: None,
@@ -170,6 +171,7 @@ fn given_players_take_the_place_of_invented_ones() {
         birth: day(1999, 11, 2),
         level: Some(163),
         potential: Some(18),
+        contract: Some(2030),
         foot: Some(Foot::Left),
         height_cm: Some(171),
         weight_kg: Some(66),
@@ -177,6 +179,9 @@ fn given_players_take_the_place_of_invented_ones() {
     };
     let mut tall = player("Orsk", Position::CentreBack);
     tall.attrs[Attr::Heading as usize] = 19;
+    tall.height_cm = Some(204);
+    // over before the season is: he has it all the same
+    tall.contract = Some(2020);
     let mut boy = player("Vint", Position::Goalkeeper);
     (boy.birth, boy.team) = (day(2009, 1, 1), TeamKind::Under19);
     (boy.level, boy.nationality) = (Some(70), Some(*b"ZZZ"));
@@ -220,7 +225,23 @@ fn given_players_take_the_place_of_invented_ones() {
         (Foot::Left, 171, 66)
     );
     assert_eq!(kelm.reputation, kelm.deserved_reputation(&w.rules));
-    assert_eq!(named(&senior, "Orsk").attr(Attr::Heading), 19);
+    let until = |name: &str| {
+        let one = |p: &ofm_world::Person| w.names.get(p.last_name) == name;
+        let person = w.persons.iter().position(one).unwrap();
+        let mut own = w.contracts.iter();
+        own.find(|c| c.person.index() == person).unwrap().end.ymd()
+    };
+    assert_eq!(
+        (until("Kelm"), until("Orsk")),
+        ((2030, 6, 30), (2027, 6, 30))
+    );
+    let orsk = named(&senior, "Orsk");
+    assert_eq!((orsk.attr(Attr::Heading), orsk.height_cm), (19, 204));
+    assert!(
+        (93..=109).contains(&orsk.weight_kg),
+        "{} kg",
+        orsk.weight_kg
+    );
     let vint = named(&squad(marine, TeamKind::Under19), "Vint");
     assert_eq!(
         (vint.ability(&w.rules), vint.best_position()),

@@ -1,0 +1,53 @@
+# Ce qu'un fait public dit du niveau d'un joueur, en dixièmes de niveau. Ces valeurs sont les nôtres, réglées en jouant la saison.
+
+# Un but d'écart entre deux équipes.
+goal = 16
+# Matchs nuls fictifs ajoutés à chaque équipe : quelques matchs ne disent pas tout.
+still = 4.0
+# Poids d'une saison par rapport à la suivante, en centièmes.
+season_weight = 65
+# Les résultats d'un club disent sa force pendant autant de saisons ; avant, son championnat seulement.
+recent_seasons = 2
+
+# Selon la part des matchs joués, en pour cent : écart avec le niveau du club ou du championnat.
+played = [[0, -30], [10, -20], [30, -11], [50, -4], [70, 0], [100, 4]]
+# Poids d'une saison sans jouer, en pour cent de celui d'une saison pleine.
+idle = 35
+# Une équipe réserve, sous le championnat de son club quand le sien n'est pas connu.
+reserve = -45
+# Selon l'âge : écart avec le meilleur de sa carrière. Un jeune ne gagne sûrement que la part `growth`, en pour cent.
+age = [[16, -45], [18, -27], [20, -12], [22, -4], [24, 0], [29, 0], [32, -5], [35, -14], [38, -28]]
+growth = 50
+
+# Sélections : niveau d'une sélection selon son rang, écart selon le nombre de matchs, poids en pour cent d'une saison pleine.
+national_level = [[1, 192], [10, 182], [30, 170], [60, 157], [100, 140], [200, 108]]
+caps = [[1, -8], [10, -2], [40, 2], [100, 5]]
+caps_weight = 80
+# Être dans l'effectif d'un club dit déjà quelque chose : écart avec son niveau, et poids.
+squad_gap = -10
+# Le même écart pour un joueur sans page : il a peu joué.
+unknown_gap = -28
+squad_weight = 40
+
+# Buts pour cent matchs attendus d'un attaquant, matchs ajoutés à ce rythme, et ce que valent dix buts de plus : en dixièmes
+# de niveau, puis en dixièmes de point de tir.
+goals = { striker = 34, winger = 19, attacking_mid = 17 }
+goals_still = 15
+goals_level = 2
+goals_level_most = 6
+goals_shooting = 9
+goals_shooting_most = 40
+
+# Ce qu'un joueur peut encore gagner, selon l'âge ; un joueur en avance sur son âge gagne davantage.
+room = [[16, 42], [18, 30], [20, 19], [22, 11], [24, 6], [27, 2], [29, 0]]
+# Dixièmes d'avance qui doubleraient cette marge, et ses limites en pour cent.
+lead = 100
+lead_limits = [50, 125]
+
+# Centimètres au-dessus de la taille habituelle du poste qui valent un point de tête et de détente, et le plus d'écart.
+tall = 4
+tall_most = 4
+# Meneur d'hommes : le capitaine, le vice-capitaine.
+leadership = [17, 15]
+# Maîtrise des autres postes que sa page cite.
+also = 14

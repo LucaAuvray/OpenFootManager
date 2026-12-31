@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 ofm-content.workspace = true
+ofm-gather.workspace = true
 ofm-core.workspace = true
 ofm-match.workspace = true
 ofm-play.workspace = true
