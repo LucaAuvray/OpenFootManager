@@ -172,9 +172,7 @@ pub fn nation_values(w: &World, last: i32) -> Vec<(NationId, Vec<u32>)> {
         let values = years(w, last).map(value);
         (n, values.collect::<Vec<u32>>())
     };
-    let mut ranking: Vec<_> = (0..w.nations.len())
-        .map(|i| of(NationId::from_index(i)))
-        .collect();
+    let mut ranking: Vec<_> = w.nations_in_play().map(of).collect();
     ranking.sort_by_cached_key(|(n, values)| {
         let latest_first: Vec<u32> = values.iter().rev().copied().collect();
         (Reverse((values.iter().sum::<u32>(), latest_first)), *n)

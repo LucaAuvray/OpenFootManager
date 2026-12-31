@@ -720,7 +720,7 @@ fn honours(path: &Path, nation: Option<&str>) -> Result<(), Box<dyn Error>> {
     let w = load(path)?;
     let nations: Vec<NationId> = match nation {
         Some(query) => vec![find_nation(&w, query)?],
-        None => (0..w.nations.len()).map(NationId::from_index).collect(),
+        None => w.nations_in_play().collect(),
     };
     if nation.is_none() {
         let nations = international::honours_lines(&w);

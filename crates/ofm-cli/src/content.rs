@@ -154,6 +154,8 @@ pub fn run(order: &Order) -> Result<(), Box<dyn Error>> {
                     ("pays", p.nations.len()),
                     ("clubs", p.clubs.len()),
                     ("joueurs", p.players.len()),
+                    ("matchs", p.fixtures.len()),
+                    ("pays d'origine", p.countries.len()),
                     ("fichiers de règles", p.rules.len()),
                     ("greffons", p.scripts.len()),
                 ];

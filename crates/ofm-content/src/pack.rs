@@ -1,7 +1,7 @@
 //! What a content says: its manifest, its nations, clubs and players, its house rules and its scripts.
 
 use ofm_core::Date;
-use ofm_world::content::{ClubContent, PlayerContent};
+use ofm_world::content::{ClubContent, CoachContent, CountryContent, PlayerContent};
 use ofm_world::{Attr, Foot, Position, TeamKind};
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +51,9 @@ pub struct NationFile {
     pub first_names: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub last_names: Vec<String>,
+    /// The day of the squads given: no transfer before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfers_from: Option<String>,
     pub divisions: Vec<DivisionFile>,
 }
 
@@ -80,6 +83,26 @@ pub struct PlayerLine {
     pub player: PlayerContent,
 }
 
+/// A row of `fixtures.csv`: a match of the first season of a division.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FixtureLine {
+    pub line: usize,
+    pub nation: String,
+    /// 1 for the top one, as the round.
+    pub division: u8,
+    pub round: u8,
+    pub date: Date,
+    pub home: String,
+    pub away: String,
+}
+
+/// A row of `countries.csv`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CountryLine {
+    pub line: usize,
+    pub country: CountryContent,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pack {
     pub manifest: Manifest,
@@ -89,6 +112,8 @@ pub struct Pack {
     pub nations: Vec<(String, NationFile)>,
     pub clubs: Vec<ClubLine>,
     pub players: Vec<PlayerLine>,
+    pub fixtures: Vec<FixtureLine>,
+    pub countries: Vec<CountryLine>,
     /// By file.
     pub scripts: Vec<(String, String)>,
 }
@@ -96,7 +121,11 @@ pub struct Pack {
 pub(crate) const MANIFEST: &str = "pack.toml";
 pub(crate) const CLUBS: &str = "clubs.csv";
 pub(crate) const PLAYERS: &str = "players.csv";
-pub(crate) const CLUB_COLUMNS: [&str; 10] = [
+pub(crate) const FIXTURES: &str = "fixtures.csv";
+pub(crate) const COUNTRIES: &str = "countries.csv";
+const FIXTURE_COLUMNS: [&str; 6] = ["nation", "division", "round", "date", "home", "away"];
+const COUNTRY_COLUMNS: [&str; 3] = ["code", "name", "strength"];
+pub(crate) const CLUB_COLUMNS: [&str; 16] = [
     "nation",
     "division",
     "name",
@@ -107,6 +136,12 @@ pub(crate) const CLUB_COLUMNS: [&str; 10] = [
     "reputation",
     "color1",
     "color2",
+    "coach_first",
+    "coach_last",
+    "coach_birth",
+    "coach_nationality",
+    "last_season",
+    "last_cup",
 ];
 pub(crate) const PLAYER_COLUMNS: [&str; 14] = [
     "nation",
@@ -124,6 +159,8 @@ pub(crate) const PLAYER_COLUMNS: [&str; 14] = [
     "weight",
     "also",
 ];
+const PLAYER_NEEDS: [&str; 5] = ["nation", "club", "last_name", "birth", "position"];
+const DAY: &str = "une date AAAA-MM-JJ";
 const CODE: &str = "trois lettres majuscules";
 
 impl Pack {
@@ -144,6 +181,8 @@ impl Pack {
                 },
                 (CLUBS, _) => pack.clubs = read_clubs(text, &mut problems),
                 (PLAYERS, _) => pack.players = read_players(text, &mut problems),
+                (FIXTURES, _) => pack.fixtures = read_fixtures(text, &mut problems),
+                (COUNTRIES, _) => pack.countries = read_countries(text, &mut problems),
                 (_, Some("rules")) => match text.parse::<toml::Table>() {
                     Ok(_) => {
                         let path = file.trim_start_matches("rules/");
@@ -165,7 +204,7 @@ impl Pack {
                 }
                 _ => {
                     let say = "fichier inconnu : un contenu est fait de pack.toml, clubs.csv, \
-                               players.csv, nations/*.toml, rules/*.toml et scripts/*.rhai";
+                               players.csv, fixtures.csv, countries.csv, nations/*.toml, rules/*.toml et scripts/*.rhai";
                     problems.push(Problem::new(file, say));
                 }
             }
@@ -200,6 +239,23 @@ impl Pack {
         }
         if !self.players.is_empty() {
             files.insert(PLAYERS.into(), write_players(&self.players));
+        }
+        if !self.fixtures.is_empty() {
+            let row = |l: &FixtureLine| {
+                let [division, round] = [l.division, l.round].map(|n| n.to_string());
+                let [nation, home, away] = [&l.nation, &l.home, &l.away].map(String::clone);
+                vec![nation, division, round, iso(l.date), home, away]
+            };
+            let rows = self.fixtures.iter().map(row);
+            files.insert(FIXTURES.into(), table::write(&FIXTURE_COLUMNS, rows));
+        }
+        if !self.countries.is_empty() {
+            let row = |l: &CountryLine| {
+                let c = &l.country;
+                vec![code_text(c.code), c.name.clone(), text(c.strength)]
+            };
+            let rows = self.countries.iter().map(row);
+            files.insert(COUNTRIES.into(), table::write(&COUNTRY_COLUMNS, rows));
         }
         files
     }
@@ -251,6 +307,12 @@ fn check_nation_file(file: &str, n: &NationFile, problems: &mut Vec<Problem>) {
         n.strength != Some(0),
         "strength : 1 pour le pays le plus fort".into(),
     );
+    if let Some(day) = &n.transfers_from {
+        ensure(
+            date(day).is_some(),
+            format!("transfers_from « {day} » : il faut {DAY}"),
+        );
+    }
     ensure(
         (1..=20).contains(&n.divisions.len()),
         format!("{} divisions : il en faut de 1 à 20", n.divisions.len()),
@@ -269,6 +331,20 @@ fn read_clubs(text: &str, problems: &mut Vec<Problem>) -> Vec<ClubLine> {
         let hue = |row: &mut Row, column| row.read(column, "une couleur comme #1a2b3c", color);
         row.needed("division");
         row.needed("name");
+        let born = row.read("coach_birth", DAY, date);
+        let from = row.read("coach_nationality", CODE, code);
+        let first = row.name("coach_first");
+        let mut coach = None;
+        if row.text("coach_last").is_some() {
+            coach = Some(CoachContent {
+                first_name: first.unwrap_or_default(),
+                last_name: row.name("coach_last").unwrap_or_default(),
+                birth: born,
+                nationality: from,
+            });
+        } else if first.is_some() || born.is_some() || from.is_some() {
+            row.needed("coach_last");
+        }
         ClubLine {
             line: row.line,
             nation: row.needed("nation").to_owned(),
@@ -281,6 +357,9 @@ fn read_clubs(text: &str, problems: &mut Vec<Problem>) -> Vec<ClubLine> {
                 capacity: row.number("capacity", 100..=250_000),
                 reputation: row.number("reputation", 1..=10_000),
                 colors: [hue(row, "color1"), hue(row, "color2")],
+                coach,
+                last_season: row.number("last_season", 1..=100),
+                last_cup: row.number("last_cup", 1..=2),
                 players: Vec::new(),
             },
         }
@@ -306,14 +385,13 @@ fn read_players(text: &str, problems: &mut Vec<Problem>) -> Vec<PlayerLine> {
     let attrs = &columns[PLAYER_COLUMNS.len()..];
     let known: Vec<&str> = columns.iter().map(String::as_str).collect();
     let positions = Position::ALL.map(|p| name_of(&p)).join(", ");
-    let needed = &PLAYER_COLUMNS[..6];
-    table::read(PLAYERS, text, &known, needed, problems, |row| {
+    table::read(PLAYERS, text, &known, &PLAYER_NEEDS, problems, |row| {
         let also = "des postes et leur maîtrise, comme « winger:15 striker:12 »";
         let mut own = [0; Attr::COUNT];
         for (value, name) in own.iter_mut().zip(attrs) {
             *value = row.number(name, 1..=20).unwrap_or(0);
         }
-        for column in &PLAYER_COLUMNS[2..6] {
+        for column in &PLAYER_NEEDS[2..] {
             row.needed(column);
         }
         PlayerLine {
@@ -323,9 +401,7 @@ fn read_players(text: &str, problems: &mut Vec<Problem>) -> Vec<PlayerLine> {
             player: PlayerContent {
                 first_name: row.name("first_name").unwrap_or_default(),
                 last_name: row.name("last_name").unwrap_or_default(),
-                birth: row
-                    .read("birth", "une date AAAA-MM-JJ", date)
-                    .unwrap_or_default(),
+                birth: row.read("birth", DAY, date).unwrap_or_default(),
                 nationality: row.read("nationality", CODE, code),
                 team: row
                     .read("team", "senior ou under19", team)
@@ -340,6 +416,40 @@ fn read_players(text: &str, problems: &mut Vec<Problem>) -> Vec<PlayerLine> {
                 height_cm: row.number("height", 140..=220),
                 weight_kg: row.number("weight", 40..=130),
                 attrs: own,
+            },
+        }
+    })
+}
+
+fn read_fixtures(text: &str, problems: &mut Vec<Problem>) -> Vec<FixtureLine> {
+    let columns = &FIXTURE_COLUMNS;
+    table::read(FIXTURES, text, columns, columns, problems, |row| {
+        for column in &columns[1..] {
+            row.needed(column);
+        }
+        FixtureLine {
+            line: row.line,
+            nation: row.needed("nation").to_owned(),
+            division: row.number("division", 1..=20).unwrap_or(1),
+            round: row.number("round", 1..=u8::MAX).unwrap_or(1),
+            date: row.read("date", DAY, date).unwrap_or_default(),
+            home: row.name("home").unwrap_or_default(),
+            away: row.name("away").unwrap_or_default(),
+        }
+    })
+}
+
+fn read_countries(text: &str, problems: &mut Vec<Problem>) -> Vec<CountryLine> {
+    let columns = &COUNTRY_COLUMNS;
+    table::read(COUNTRIES, text, columns, &columns[..2], problems, |row| {
+        row.needed("code");
+        row.needed("name");
+        CountryLine {
+            line: row.line,
+            country: CountryContent {
+                code: row.read("code", CODE, code).unwrap_or_default(),
+                name: row.name("name").unwrap_or_default(),
+                strength: row.number("strength", 1..=u8::MAX),
             },
         }
     })
@@ -379,10 +489,15 @@ fn text<T: ToString>(value: Option<T>) -> String {
     value.map_or(String::new(), |v| v.to_string())
 }
 
+fn code_text(code: [u8; 3]) -> String {
+    String::from_utf8_lossy(&code).into_owned()
+}
+
 fn write_clubs(clubs: &[ClubLine]) -> String {
     let hue = |c: Option<[u8; 3]>| c.map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"));
     let row = |l: &ClubLine| {
         let c = &l.club;
+        let coach = c.coach.as_ref();
         vec![
             l.nation.clone(),
             l.division.to_string(),
@@ -394,6 +509,12 @@ fn write_clubs(clubs: &[ClubLine]) -> String {
             text(c.reputation),
             text(hue(c.colors[0])),
             text(hue(c.colors[1])),
+            text(coach.map(|c| &c.first_name)),
+            text(coach.map(|c| &c.last_name)),
+            text(coach.and_then(|c| c.birth).map(iso)),
+            text(coach.and_then(|c| c.nationality).map(code_text)),
+            text(c.last_season),
+            text(c.last_cup),
         ]
     };
     table::write(&CLUB_COLUMNS, clubs.iter().map(row))
@@ -429,10 +550,7 @@ fn write_players(players: &[PlayerLine]) -> String {
             p.last_name.clone(),
             iso(p.birth),
             name_of(&p.position),
-            text(
-                p.nationality
-                    .map(|c| String::from_utf8_lossy(&c).into_owned()),
-            ),
+            text(p.nationality.map(code_text)),
             team.to_owned(),
             text(p.level.map(|l| format!("{}.{}", l / 10, l % 10))),
             text(p.potential),

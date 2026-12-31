@@ -5,7 +5,7 @@ use std::cmp::Reverse;
 use ofm_core::{Rng, Stream};
 use ofm_world::{CompetitionKind, NationId, PersonId, PlayerSeason, World};
 
-use super::{add_edition, find, rules, team_of};
+use super::{add_edition, find, rules};
 
 /// Players of a nation with a past in its team.
 const INTERNATIONALS: usize = 40;
@@ -28,7 +28,9 @@ pub(crate) fn invent(w: &mut World) {
     let (start, end) = (today.add_days(-365), today.add_days(-1));
     let edition = add_edition(w, competition, start, end, true);
     for (n, mut players) in best.into_iter().enumerate() {
-        let team = team_of(w, NationId::from_index(n));
+        let Some(team) = w.national_team(NationId::from_index(n)) else {
+            continue; // a country without a league
+        };
         players.sort_unstable_by_key(|&(ability, p)| (Reverse(ability), p));
         for (_, person) in players.into_iter().take(INTERNATIONALS) {
             let p = &w.persons[person.index()];

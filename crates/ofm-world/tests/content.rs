@@ -5,7 +5,8 @@ use std::path::Path;
 use ofm_core::Date;
 use ofm_rules::RuleSet;
 use ofm_world::content::{
-    ClubContent, Content, DivisionContent, NationContent, PackRef, PlayerContent,
+    ClubContent, CoachContent, Content, CountryContent, DivisionContent, NationContent, PackRef,
+    PlayerContent,
 };
 use ofm_world::generate::{PERSONS_PER_CLUB, SENIORS, generate_with};
 use ofm_world::{
@@ -67,11 +68,13 @@ fn orvanie() -> NationContent {
                 ..club("Dockers FC")
             },
         ],
+        fixtures: Vec::new(),
     };
     let second = DivisionContent {
         name: "Ligue Deux".into(),
         clubs: 12,
         given: vec![club("Étoile de Brume")],
+        fixtures: Vec::new(),
     };
     NationContent {
         code: *b"ORV",
@@ -83,6 +86,7 @@ fn orvanie() -> NationContent {
         last_names: vec!["Tarec".into()],
         cup: Some("Coupe des Phares".into()),
         supercup: None,
+        transfers_from: None,
         divisions: vec![first, second],
     }
 }
@@ -301,4 +305,126 @@ fn a_game_remembers_its_contents() {
     let w = generate_with(&params, &rules(), &content(vec![orvanie()]), 7);
     assert_eq!(w.packs[0].version, "1.2");
     assert_eq!(from_bytes(&to_bytes(&w)).unwrap(), w);
+}
+
+#[test]
+fn a_whole_squad_has_nobody_invented() {
+    let field = [
+        Position::CentreBack,
+        Position::CentralMid,
+        Position::Striker,
+    ];
+    let squad = |count: usize, keepers: usize| -> Vec<PlayerContent> {
+        let position = |i: usize| match i {
+            i if i < keepers => Position::Goalkeeper,
+            i => field[i % field.len()],
+        };
+        let named = |i| player(&format!("Joueur{i}"), position(i));
+        (0..count).map(named).collect()
+    };
+    let mut nation = orvanie();
+    let given = &mut nation.divisions[0].given;
+    given[0].players = squad(18, 1);
+    given[1].players = squad(17, 1);
+    let w = generate_with(
+        &GenParams::preset(WorldSize::Demo),
+        &rules(),
+        &content(vec![nation]),
+        7,
+    );
+    assert_eq!(w.validate(), Ok(()));
+    let of = |club: &str| {
+        let contracts = w.contracts_of_team(w.senior_team(find(&w, club))).iter();
+        let people = contracts.map(|c| &w.persons[w.contracts[c.index()].person.index()]);
+        let players: Vec<_> = people.filter(|p| p.is_player()).collect();
+        let keepers = |p: &&&ofm_world::Person| p.best_position() == Position::Goalkeeper;
+        (players.len(), players.iter().filter(keepers).count())
+    };
+    // one goalkeeper is not enough for a season
+    assert_eq!(of("Marine de Port-Orvan"), (19, 2));
+    assert!(of("Dockers FC").0 >= 25);
+}
+
+#[test]
+fn countries_name_the_invented_nations_and_the_rest_have_no_league() {
+    let country = |code: &[u8; 3], name: &str, strength| CountryContent {
+        code: *code,
+        name: name.into(),
+        strength,
+    };
+    let mut nation = orvanie();
+    nation.divisions[0].given[0].players = vec![PlayerContent {
+        first_name: String::new(),
+        nationality: Some(*b"ZED"),
+        ..player("Oumari", Position::Striker)
+    }];
+    nation.divisions[0].given[0].coach = Some(CoachContent {
+        first_name: "Mara".into(),
+        last_name: "Tolvi".into(),
+        birth: Some(day(1971, 5, 6)),
+        nationality: Some(*b"TIR"),
+    });
+    let all = Content {
+        countries: vec![
+            country(b"ZED", "Zédie", None),
+            country(b"TIR", "Tirène", Some(12)),
+            country(b"VAL", "Valdorie", Some(1)),
+        ],
+        ..content(vec![nation])
+    };
+    let params = GenParams {
+        nations: 2,
+        ..GenParams::preset(WorldSize::Demo)
+    };
+    let w = generate_with(&params, &rules(), &all, 7);
+    assert_eq!(w.validate(), Ok(()));
+    let codes: Vec<&[u8; 3]> = w.nations.iter().map(|n| &n.code).collect();
+    assert_eq!(codes, [b"ORV", b"VAL", b"TIR", b"ZED"]);
+    let playing: Vec<NationId> = w.nations_in_play().collect();
+    assert_eq!(playing, [NationId(0), NationId(1)]);
+    assert!(w.seasons_of(NationId(2)).is_empty());
+    let named = |last: &str| {
+        let own = |p: &&ofm_world::Person| w.names.get(p.last_name) == last;
+        w.persons.iter().find(own).unwrap()
+    };
+    assert_eq!(named("Oumari").nation, NationId(3));
+    assert_eq!(w.names.get(named("Oumari").first_name), "");
+    let coach = named("Tolvi");
+    assert_eq!((coach.nation, coach.birth), (NationId(2), day(1971, 5, 6)));
+    let club = find(&w, "Marine de Port-Orvan");
+    let first = w.seasons_of(NationId(0))[1];
+    let (head, _) = w.head_coach(club, w.seasons[first.index()].start).unwrap();
+    assert_eq!(&w.persons[head.index()], coach);
+    // nobody invented comes from a country without a league
+    let from = |n: u32| w.persons.iter().filter(|p| p.nation == NationId(n)).count();
+    assert_eq!((from(2), from(3)), (1, 1));
+}
+
+#[test]
+fn the_season_before_is_the_one_a_content_tells() {
+    let mut nation = orvanie();
+    nation.divisions[0].given[0].last_season = Some(4);
+    nation.divisions[0].given[1].last_season = Some(1);
+    // relegated since, but it won the cup
+    let third = &mut nation.divisions[1].given[0];
+    (third.last_season, third.last_cup) = (Some(12), Some(1));
+    let params = GenParams::preset(WorldSize::Demo);
+    let w = generate_with(&params, &rules(), &content(vec![nation]), 7);
+    assert_eq!(w.validate(), Ok(()));
+    let season = w.seasons_of(NationId(0))[0];
+    let ranks = |edition: usize| -> Vec<&str> {
+        let edition = w.editions_of_season(season)[edition];
+        let all = w.outcomes_of(edition).iter();
+        let all = all.map(|o| &w.outcomes[o.index()]);
+        let mut all: Vec<_> = all.map(|o| (o.position, o.team)).collect();
+        all.sort_unstable();
+        let name = |t: ofm_world::TeamId| name_of(&w, w.teams[t.index()].club());
+        all.into_iter().map(|(_, t)| name(t)).collect()
+    };
+    let league = ranks(0);
+    assert_eq!(league.len(), 12);
+    assert_eq!(league[0], "Dockers FC");
+    assert_eq!(league[3], "Marine de Port-Orvan");
+    assert_eq!(league[11], "Étoile de Brume");
+    assert_eq!(ranks(1)[0], "Étoile de Brume");
 }

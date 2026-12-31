@@ -97,8 +97,7 @@ fn choices(eye: &Eye, brief: Brief) -> Block {
     let w = eye.w;
     let go = |label: &str, brief: Brief| Act::open(label, Screen::Scouts(Some(brief)));
     let here = w.competitions[brief.competition.index()].nation;
-    let mut nations: Vec<(Option<NationId>, &str)> = (0..w.nations.len())
-        .map(NationId::from_index)
+    let mut nations: Vec<(Option<NationId>, &str)> = (w.nations_in_play())
         .map(|n| (Some(n), eye.nation_name(n)))
         .collect();
     nations.sort_by_key(|(n, name)| (*name, *n));

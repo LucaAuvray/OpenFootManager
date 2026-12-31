@@ -81,8 +81,16 @@ pub(crate) fn profile(w: &World, nation: NationId) -> &NationProfile {
     &w.rules.profiles[usize::from(w.nations[nation.index()].profile)]
 }
 
+/// Whether the clubs of a nation may trade players on `day`. One that came with its squads of a later day waits for it.
+pub(crate) fn trades(w: &World, nation: NationId, day: Date) -> bool {
+    (w.nations[nation.index()].transfers_from).is_none_or(|from| from <= day)
+}
+
 /// The transfer window of a nation open on `day`: its first and last days.
 pub fn transfer_window(w: &World, nation: NationId, day: Date) -> Option<(Date, Date)> {
+    if !trades(w, nation, day) {
+        return None;
+    }
     let year = day.ymd().0;
     let windows = &calendar(w, nation).transfer_windows;
     (year - 1..=year)
@@ -552,7 +560,7 @@ pub(crate) fn month(sim: &mut Simulation) {
         let (Some(nation), club) = (nation, ClubId::from_index(c)) else {
             continue;
         };
-        if w.recruiter(club).is_some() {
+        if w.recruiter(club).is_some() || !trades(w, nation, today) {
             continue;
         }
         if transfer_window(w, nation, today).is_none() {

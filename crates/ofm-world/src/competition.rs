@@ -65,6 +65,12 @@ impl World {
         self.index.competitions_by_nation.get(nation.index())
     }
 
+    /// The nations with competitions of their own. The others are only where people come from.
+    pub fn nations_in_play(&self) -> impl Iterator<Item = NationId> + '_ {
+        let all = (0..self.nations.len()).map(NationId::from_index);
+        all.filter(|n| !self.competitions_of(*n).is_empty())
+    }
+
     /// Nation of a national season. Panics on a continental one.
     pub fn season_nation(&self, season: SeasonId) -> NationId {
         self.seasons[season.index()]

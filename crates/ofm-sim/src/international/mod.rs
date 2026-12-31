@@ -148,8 +148,8 @@ fn arrange_friendlies(sim: &mut Simulation) {
         .filter(|f| (from..=until).contains(&f.date))
         .flat_map(|f| [f.home, f.away])
         .collect();
-    let mut free: Vec<TeamId> = (0..w.nations.len())
-        .map(|n| team_of(w, NationId::from_index(n)))
+    let mut free: Vec<TeamId> = (w.nations_in_play())
+        .map(|n| team_of(w, n))
         .filter(|t| !busy.contains(t))
         .collect();
     let key = (1 << 40) | from.days() as u64;
@@ -206,7 +206,7 @@ fn against_the_idle(
             let near = |b: &(TeamId, Date)| b.0 == t && (b.1.days() - day).abs() < rest;
             !busy.iter().any(near)
         };
-        let nations = (0..w.nations.len()).map(|n| team_of(w, NationId::from_index(n)));
+        let nations = w.nations_in_play().map(|n| team_of(w, n));
         let other = nations.filter(|t| *t != alone).find(|t| free(*t, &busy));
         if let Some(other) = other.filter(|_| free(alone, &busy)) {
             let date = Date::from_days(day);
@@ -238,8 +238,9 @@ fn friendlies_of(w: &mut World, year: i32) -> EditionId {
     let day = |m, d| Date::from_ymd(year, m, d).expect("a day");
     let start = day(1, 1).min(w.meta.today);
     let edition = add_edition(w, competition, start, day(12, 31), false);
-    for n in 0..w.nations.len() {
-        let team = team_of(w, NationId::from_index(n));
+    let nations: Vec<NationId> = w.nations_in_play().collect();
+    for nation in nations {
+        let team = team_of(w, nation);
         w.add_entry(Entry {
             team,
             edition,

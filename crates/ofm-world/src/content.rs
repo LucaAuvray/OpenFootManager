@@ -19,9 +19,20 @@ pub struct Content {
     pub packs: Vec<PackRef>,
     /// The first nations of the world: invented ones come after.
     pub nations: Vec<NationContent>,
+    /// Where people come from besides: the invented nations take these names, the strongest first, and those left enter
+    /// the world without a league.
+    pub countries: Vec<CountryContent>,
     /// How many profiles and calendars, at the end of the rules, are kept from invented nations.
     pub own_profiles: usize,
     pub own_calendars: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CountryContent {
+    pub code: [u8; 3],
+    pub name: String,
+    /// 1 for the strongest nation of the world.
+    pub strength: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +48,8 @@ pub struct NationContent {
     pub last_names: Vec<String>,
     pub cup: Option<String>,
     pub supercup: Option<String>,
+    /// Its squads already are those of this day: its clubs trade no player before.
+    pub transfers_from: Option<Date>,
     /// The top one first.
     pub divisions: Vec<DivisionContent>,
 }
@@ -47,6 +60,18 @@ pub struct DivisionContent {
     /// Its size, at least the clubs given.
     pub clubs: u32,
     pub given: Vec<ClubContent>,
+    /// All the matches of the first season, once every club is given; planned by the game when empty.
+    pub fixtures: Vec<FixtureContent>,
+}
+
+/// A match between two of the clubs given of a division, by their places among them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FixtureContent {
+    /// 1 for the first one.
+    pub round: u8,
+    pub date: Date,
+    pub home: usize,
+    pub away: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -58,11 +83,27 @@ pub struct ClubContent {
     pub capacity: Option<u32>,
     pub reputation: Option<u16>,
     pub colors: [Option<[u8; 3]>; 2],
+    pub coach: Option<CoachContent>,
+    /// Its place in the top division the season before.
+    pub last_season: Option<u8>,
+    /// 1 if it won the last cup, 2 if it lost the final.
+    pub last_cup: Option<u8>,
     pub players: Vec<PlayerContent>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoachContent {
+    /// Empty when one name is enough.
+    pub first_name: String,
+    pub last_name: String,
+    pub birth: Option<Date>,
+    /// As that of a player.
+    pub nationality: Option<[u8; 3]>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlayerContent {
+    /// Empty when one name is enough.
     pub first_name: String,
     pub last_name: String,
     pub birth: Date,

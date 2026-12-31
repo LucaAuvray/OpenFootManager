@@ -19,7 +19,8 @@ const TOP: usize = 10;
 
 pub fn person_name(w: &World, person: PersonId) -> String {
     let p = &w.persons[person.index()];
-    format!("{} {}", name_of(w, p.first_name), name_of(w, p.last_name))
+    let name = format!("{} {}", name_of(w, p.first_name), name_of(w, p.last_name));
+    name.trim_start().to_owned() // some have a single name
 }
 
 /// The last match played by `team`, or the one of `date`.

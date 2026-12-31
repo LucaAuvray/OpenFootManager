@@ -877,6 +877,7 @@ pub(crate) fn tiny_world() -> World {
             profile: 0,
             calendar: 0,
             strength: 1,
+            transfers_from: None,
         }],
         cities: vec![City {
             name: city,

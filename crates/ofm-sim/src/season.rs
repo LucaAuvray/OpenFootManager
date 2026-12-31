@@ -80,7 +80,7 @@ pub(crate) fn close_season(sim: &mut Simulation, season: SeasonId) {
         control::review(&mut sim.world, season, next);
         generation::turn_over(sim, season, next);
     }
-    plan_season(sim, next);
+    plan_season(sim, next, None);
     sim.agenda
         .push(sim.world.seasons[next.index()].end, Due::SeasonEnd(next));
     matchday::archive(&mut sim.world, season);

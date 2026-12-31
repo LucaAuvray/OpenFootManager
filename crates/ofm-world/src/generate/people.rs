@@ -4,7 +4,7 @@ use ofm_core::{Date, Rng, mix64};
 use ofm_rules::{Attr, DateRule, Family, Position, RuleSet};
 
 use super::{KIND_FREE, naming, stream};
-use crate::content::{NationContent, PlayerContent};
+use crate::content::{ClubContent, CoachContent, NationContent, PlayerContent};
 use crate::economy::{division_level, share};
 use crate::ids::*;
 use crate::life::NEUTRAL;
@@ -23,6 +23,11 @@ const _: () = {
     let players = SENIORS.0 + SENIORS.1 + UNDER_19S.0 + UNDER_19S.1;
     assert!(players as u32 + STAFF_PER_CLUB == PERSONS_PER_CLUB);
 };
+
+/// With as many senior players given, a club has nobody invented but the goalkeepers it lacks.
+const WHOLE_SQUAD: usize = 18;
+/// No club goes through a season with fewer.
+const GOALKEEPERS: usize = 2;
 
 const FIRST_NAMES_PER_NATION: usize = 150;
 const LAST_NAMES_PER_NATION: usize = 600;
@@ -225,20 +230,22 @@ pub fn add_staff(
 }
 
 /// Senior squad, under-19 squad and staff of one club, each with a contract. A player of a content takes the place of
-/// an invented one at his position; the first `own_nations` nations come from contents.
+/// an invented one at his position, unless they are a whole squad; the first `own_nations` nations come from contents.
 pub(crate) fn add_club_people(
     w: &mut World,
     rng: &mut Rng,
     ctx: &ClubContext,
-    given: &[PlayerContent],
+    club: Option<&ClubContent>,
     own_nations: usize,
 ) {
+    let given = club.map_or(&[][..], |c| &c.players);
     let senior = TeamId::from_index(2 * ctx.club.index());
     let u19 = TeamId::from_index(2 * ctx.club.index() + 1);
     let club_level = club_level_tenths(ctx);
     // the head coach comes first: the squad is his
     let coach = PersonId::from_index(w.persons.len());
-    add_club_staff(w, rng, ctx, senior, club_level);
+    let given_coach = club.and_then(|c| c.coach.as_ref());
+    add_club_staff(w, rng, ctx, senior, club_level, (given_coach, own_nations));
     let tactics = &w.rules.tactics;
     let system = &tactics.formations[w.taste_of(coach)];
     let longest = w.rules.market.years_by_level.at(club_level.into()) as i32;
@@ -248,8 +255,10 @@ pub(crate) fn add_club_people(
     ];
     for (team, shape, max_years) in squads {
         let kind = w.teams[team.index()].kind;
+        let whole =
+            team == senior && given.iter().filter(|p| p.team == kind).count() >= WHOLE_SQUAD;
         for player in given.iter().filter(|p| p.team == kind) {
-            let nation = nation_of(w, player, ctx, own_nations);
+            let nation = nation_of(w, player.nationality, ctx, own_nations);
             let p = given_player(w, rng, player, nation, club_level, ctx.start);
             let wage = first_wage(w, rng, &p, team == u19);
             sign(w, rng, p, team, max_years, wage, ctx);
@@ -257,7 +266,12 @@ pub(crate) fn add_club_people(
         for (&position, &count) in Position::ALL.iter().zip(&shape) {
             let there = |p: &&PlayerContent| p.team == kind && p.position == position;
             let there = given.iter().filter(there).count();
-            for _ in there..usize::from(count) {
+            let wanted = match position {
+                _ if !whole => count.into(),
+                Position::Goalkeeper => GOALKEEPERS,
+                _ => 0,
+            };
+            for _ in there..wanted {
                 let nation = club_nationality(rng, ctx);
                 let names = ctx.pools[nation.index()].draw(rng);
                 let age = if team == u19 {
@@ -281,12 +295,19 @@ fn add_club_staff(
     ctx: &ClubContext,
     senior: TeamId,
     club_level: i32,
+    (coach, own_nations): (Option<&CoachContent>, usize),
 ) {
     for job in Job::ALL {
         let nation = club_nationality(rng, ctx);
         let names = ctx.pools[nation.index()].draw(rng);
         let age = rng.range(30, 65);
         let mut p = person(rng, names, nation, Role::Staff(job), age, ctx.start);
+        if let Some(c) = coach.filter(|_| job == Job::HeadCoach) {
+            p.first_name = w.names.intern(&c.first_name);
+            p.last_name = w.names.intern(&c.last_name);
+            p.birth = c.birth.unwrap_or(p.birth);
+            p.nation = nation_of(w, c.nationality, ctx, own_nations);
+        }
         let skill = (club_level + 5).div_euclid(10) + rng.range(-STAFF_SPREAD, STAFF_SPREAD);
         p.skill = skill.clamp(1, 20) as u8;
         // as well known as his club, more or less
@@ -306,10 +327,10 @@ fn first_wage(w: &World, rng: &mut Rng, p: &Person, young: bool) -> i64 {
     share(wage, rng.range(850, 1_150))
 }
 
-/// The nation of a player of a content. A code no nation has always leads to the same invented one; without any, he is
+/// The nation of someone from a content. A code no nation has always leads to the same invented one; without any, he is
 /// from the nation of his club.
-fn nation_of(w: &World, p: &PlayerContent, ctx: &ClubContext, own_nations: usize) -> NationId {
-    let Some(code) = p.nationality else {
+fn nation_of(w: &World, code: Option<[u8; 3]>, ctx: &ClubContext, own_nations: usize) -> NationId {
+    let Some(code) = code else {
         return ctx.nation;
     };
     if let Some(n) = w.nations.iter().position(|n| n.code == code) {

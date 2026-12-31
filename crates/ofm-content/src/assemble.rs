@@ -1,6 +1,7 @@
 //! Contents laid over the game together: what they refer to is there, and the seasons they ask for can be played.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
 use std::path::Path;
 
 use ofm_rules::RuleSet;
@@ -8,11 +9,12 @@ use ofm_sim::{FEASIBILITY_SEASONS, NewGameError, Simulation, check_feasibility, 
 use ofm_world::content::{Content, DivisionContent, NationContent, PackRef};
 use ofm_world::{GenParams, WorldSize};
 
-use crate::table::code;
-use crate::{NationFile, Pack, Problem};
+use crate::table::{code, date};
+use crate::{NationFile, Pack, Problem, fixtures};
 
-/// Ages of the players of a content on the first day.
-const AGES: std::ops::RangeInclusive<i32> = 15..=45;
+/// Ages of the players and of the coaches of a content on the first day.
+const AGES: RangeInclusive<i32> = 15..=45;
+const COACH_AGES: RangeInclusive<i32> = 20..=90;
 
 /// The rules and the content of a new game.
 #[derive(Clone, Debug)]
@@ -91,7 +93,41 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
             }
         }
     }
+    // several contents may tell of the same country
+    let mut names: BTreeMap<[u8; 3], &str> = BTreeMap::new();
+    let nations = packs.iter().flat_map(|p| &p.nations);
+    names.extend(nations.filter_map(|(_, n)| Some((code(&n.code)?, n.name.as_str()))));
+    for pack in packs {
+        for l in &pack.countries {
+            let c = &l.country;
+            let label = String::from_utf8_lossy(&c.code);
+            let taken = names.values().any(|name| *name == c.name);
+            let say = match names.get(&c.code) {
+                Some(name) if *name == c.name => continue,
+                Some(name) => format!("le code {label} est déjà celui de « {name} »"),
+                None if taken => format!("il y a déjà un pays « {} »", c.name),
+                None => {
+                    names.insert(c.code, &c.name);
+                    content.countries.push(c.clone());
+                    continue;
+                }
+            };
+            let p = Problem::new("countries.csv", say).of(&pack.manifest.id);
+            problems.push(if l.line > 0 { p.at(l.line) } else { p });
+        }
+    }
+    // without a list of countries, a code no nation has is accepted
+    let stateless = |nationality: Option<[u8; 3]>| {
+        let unknown =
+            nationality.filter(|n| !content.countries.is_empty() && !names.contains_key(n));
+        unknown.map(|n| {
+            let label = String::from_utf8_lossy(&n).into_owned();
+            format!("aucun pays de code {label}, ni dans nations/ ni dans countries.csv")
+        })
+    };
+    let start = GenParams::preset(WorldSize::Demo).start;
     let mut clubs: BTreeMap<(usize, &str), (usize, usize)> = BTreeMap::new();
+    let mut places = BTreeSet::new();
     for pack in packs {
         for l in &pack.clubs {
             let problem = |say| {
@@ -103,6 +139,30 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
                 continue;
             };
             let d = usize::from(l.division).wrapping_sub(1);
+            let top = content.nations[n].divisions.first().map_or(0, |d| d.clubs);
+            let club = &l.club;
+            for (what, place, last) in [
+                ("last_season", club.last_season, top),
+                ("last_cup", club.last_cup, 2),
+            ] {
+                let Some(place) = place else { continue };
+                if u32::from(place) > last {
+                    let say = format!("{what} : {place}, il n'y a que {last} places");
+                    problems.push(problem(say));
+                } else if !places.insert((n, what, place)) {
+                    let say = format!("{what} : un autre club a déjà la place {place}");
+                    problems.push(problem(say));
+                }
+            }
+            if let Some(coach) = &club.coach {
+                problems.extend(stateless(coach.nationality).map(problem));
+                let age = coach.birth.map(|b| b.age_on(start));
+                if age.is_some_and(|a| !COACH_AGES.contains(&a)) {
+                    let (low, high) = COACH_AGES.into_inner();
+                    let say = format!("coach_birth : il faut un entraîneur de {low} à {high} ans");
+                    problems.push(problem(say));
+                }
+            }
             let Some(division) = content.nations[n].divisions.get_mut(d) else {
                 let say = format!("{} n'a pas de division {}", l.nation, l.division);
                 problems.push(problem(say));
@@ -124,7 +184,6 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
             division.given.push(l.club.clone());
         }
     }
-    let start = GenParams::preset(WorldSize::Demo).start;
     for pack in packs {
         for l in &pack.players {
             let mut wrong = |say| {
@@ -146,11 +205,24 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
                 ));
                 continue;
             }
+            if let Some(say) = stateless(l.player.nationality) {
+                wrong(say);
+                continue;
+            }
             content.nations[n].divisions[d].given[c]
                 .players
                 .push(l.player.clone());
         }
     }
+    let nations = &mut content.nations;
+    fixtures::lay(
+        packs,
+        rules.as_ref(),
+        nations,
+        &codes,
+        &clubs,
+        &mut problems,
+    );
     match rules {
         Some(rules) if problems.is_empty() => Ok(Setup { rules, content }),
         _ => Err(problems),
@@ -177,6 +249,7 @@ fn nation(n: &NationFile, (profile, calendar): (usize, usize)) -> NationContent 
         name: d.name.clone(),
         clubs: d.clubs,
         given: Vec::new(),
+        fixtures: Vec::new(),
     };
     NationContent {
         code: code(&n.code).unwrap_or_default(),
@@ -188,6 +261,7 @@ fn nation(n: &NationFile, (profile, calendar): (usize, usize)) -> NationContent 
         last_names: distinct(&n.last_names),
         cup: n.cup.clone(),
         supercup: n.supercup.clone(),
+        transfers_from: n.transfers_from.as_deref().and_then(date),
         divisions: n.divisions.iter().map(division).collect(),
     }
 }
@@ -205,9 +279,14 @@ fn feasible(
     calendar: usize,
 ) -> Result<(), String> {
     let sizes: Vec<u32> = n.divisions.iter().map(|d| d.clubs).collect();
+    let first = first_year(rules, calendar);
+    check_feasibility(rules, profile, calendar, &sizes, first, FEASIBILITY_SEASONS)
+}
+
+/// The year the first season of a nation starts in.
+pub(crate) fn first_year(rules: &RuleSet, calendar: usize) -> i32 {
     let start = GenParams::preset(WorldSize::Demo).start;
     let year = start.ymd().0;
     let opening = rules.calendars[calendar].season_start.resolve(year);
-    let first = year - i32::from(opening > start);
-    check_feasibility(rules, profile, calendar, &sizes, first, FEASIBILITY_SEASONS)
+    year - i32::from(opening > start)
 }

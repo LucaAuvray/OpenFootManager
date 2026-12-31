@@ -19,7 +19,7 @@ use super::player::{
 };
 use super::renew::latest_end;
 use super::squad::{Squad, Status};
-use super::{AHEAD, contract_end, cut, transfer_window};
+use super::{AHEAD, contract_end, cut, trades, transfer_window};
 use crate::life::feel;
 use crate::scouting::{Judge, Judgement};
 use crate::{Reaction, Refusal, Simulation};
@@ -116,6 +116,12 @@ fn way(
     if contract.is_some_and(|c| w.club_of(c) == club) {
         return Err(Barrier::Own);
     }
+    let of = |club: ClubId| w.nation_of_team(w.senior_team(club));
+    let waits = |club: ClubId| !trades(w, of(club), today);
+    let lacks = contract.is_none() && Squad::new(w, club, tomorrow).lacks_players();
+    if waits(club) && !lacks || contract.is_some_and(|c| waits(w.club_of(c))) {
+        return Err(Barrier::Closed);
+    }
     if !approachable(w, person) {
         return Err(Barrier::Bound);
     }
@@ -123,7 +129,7 @@ fn way(
         return Ok((Way::Free, None, tomorrow));
     };
     let end = w.contracts[id.index()].end;
-    let open = transfer_window(w, w.nation_of_team(w.senior_team(club)), today).is_some();
+    let open = transfer_window(w, of(club), today).is_some();
     let soon = end.days() - today.days() < AHEAD;
     if soon && (later || !open) {
         Ok((Way::Later, contract, end.add_days(1)))

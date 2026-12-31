@@ -6,6 +6,7 @@ use ofm_rules::{
     LastResort, RuleSet, SeasonDates, SupercupFormat, SupercupTiming, assign_days, check_nation,
     continental_weeks, cup_shape, plan_league, round_robin, season_dates,
 };
+use ofm_world::content::{FixtureContent, NationContent};
 use ofm_world::{
     CompetitionKind, EditionId, Fixture, FixtureId, NationId, Outcome, Reason, SeasonId, TeamId,
     World,
@@ -105,9 +106,9 @@ fn league_rounds(teams: usize, legs: u8) -> usize {
     usize::from(legs) * per_leg
 }
 
-/// Writes the league fixtures of the season on their planned days, then schedules the supercup
-/// and the cup draws.
-pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
+/// Writes the league fixtures of the season on their planned days, or on those a content gives in `given`, then
+/// schedules the supercup and the cup draws.
+pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId, given: Option<&NationContent>) {
     let w = &sim.world;
     let s = &w.seasons[season.index()];
     let nation = &w.nations[w.season_nation(season).index()];
@@ -118,6 +119,11 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
     for (tier, edition) in leagues(w, season).into_iter().enumerate() {
         let w = &sim.world;
         let mut teams: Vec<TeamId> = w.teams_in_edition(edition).collect();
+        let fixtures = given.map_or(&[][..], |g| &g.divisions[tier].fixtures);
+        if !fixtures.is_empty() {
+            add_given(sim, edition, fixtures, &teams, legs);
+            continue;
+        }
         teams.sort_unstable();
         if teams.len() < 2 {
             // No match would ever close it.
@@ -171,6 +177,35 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId) {
     }
     for cup in editions(&sim.world, season, CompetitionKind::Cup) {
         knockout::schedule_cup(sim, cup);
+    }
+}
+
+/// The matches a content gives between `teams`, in the order of its clubs. All of them are there.
+fn add_given(
+    sim: &mut Simulation,
+    edition: EditionId,
+    given: &[FixtureContent],
+    teams: &[TeamId],
+    legs: u8,
+) {
+    let per_leg = (league_rounds(teams.len(), legs) / usize::from(legs)).max(1);
+    let mut given = given.to_vec();
+    given.sort_by_key(|g| (g.round, g.date)); // stable
+    for g in given {
+        let (home, away) = (teams[g.home], teams[g.away]);
+        let leg = (usize::from(g.round) - 1) / per_leg + 1;
+        let f = sim.world.add_fixture(Fixture {
+            edition,
+            round: g.round,
+            leg: u8::try_from(leg).expect("at most 4 legs"),
+            date: g.date,
+            home,
+            away,
+            venue: sim.world.home_stadium(home),
+            score: None,
+            moved_from: None,
+        });
+        sim.agenda.push(g.date, Due::Fixture(f));
     }
 }
 

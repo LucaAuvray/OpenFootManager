@@ -311,8 +311,8 @@ fn the_documentation_tells_the_truth() {
         ("rules/defaults.toml", block("# rules/defaults.toml")),
         ("scripts/cadors.rhai", block("fn screens()")),
     ];
-    let files: Files = texts.map(|(path, text)| (path.to_owned(), text)).into();
-    let pack = Pack::parse(&files).unwrap_or_else(|p| panic!("{p:#?}"));
+    let shown: Files = texts.map(|(path, text)| (path.to_owned(), text)).into();
+    let pack = Pack::parse(&shown).unwrap_or_else(|p| panic!("{p:#?}"));
     let setup = assemble(&data(), std::slice::from_ref(&pack)).unwrap_or_else(|p| panic!("{p:#?}"));
     assert_eq!(setup.rules.defaults.squad.substitutions, 7);
     let mut sim = play(std::slice::from_ref(&pack));
@@ -332,6 +332,13 @@ fn the_documentation_tells_the_truth() {
     let kinds = kinds.map(|s| s["story"].as_str().unwrap().to_owned());
     for word in columns.chain(kinds) {
         assert!(docs.contains(&format!("`{word}`")), "{word}");
+    }
+    for file in ["clubs.csv", "players.csv", "fixtures.csv", "countries.csv"] {
+        let told = said(&files(&[(file, "nonsense\n")])).concat();
+        let known = told.split("connues : ").nth(1).unwrap();
+        for word in known.split(')').next().unwrap().split(", ") {
+            assert!(docs.contains(&format!("`{word}`")), "{file}: {word}");
+        }
     }
 }
 

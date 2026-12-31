@@ -3,21 +3,31 @@
 use ofm_core::Rng;
 use ofm_rules::cup_shape;
 
-use super::{KIND_HISTORY, stream};
+use super::{KIND_HISTORY, NationPlan, stream};
+use crate::content::ClubContent;
 use crate::ids::*;
 use crate::model::*;
 use crate::world::World;
 
-/// Adds the closed, synthetic season of `nation` starting in `year`: the top league's
-/// standings and the cup's winner and finalist, drawn by reputation, so that the first supercup
-/// and the first continental season have their participants. `tiers` holds the senior teams of each division, top first.
+/// Adds the closed, synthetic season of a nation starting in `year`: the top league's
+/// standings and the cup's winner and finalist, drawn by reputation where its content does not give them, so that the
+/// first supercup and the first continental season have their participants. `tiers` holds the senior teams of each
+/// division, top first, the clubs given before the others.
 pub(crate) fn invent_previous_season(
     w: &mut World,
     seed: u64,
-    nation: NationId,
+    plan: &NationPlan,
     year: i32,
     tiers: &[Vec<TeamId>],
 ) -> SeasonId {
+    let nation = plan.nation;
+    let given = |place: fn(&ClubContent) -> Option<u8>| -> Vec<(u8, TeamId)> {
+        let divisions = plan.given.into_iter().flat_map(|g| &g.divisions);
+        let clubs = (divisions.zip(tiers)).flat_map(|(d, teams)| d.given.iter().zip(teams));
+        clubs
+            .filter_map(|(c, team)| Some((place(c)?, *team)))
+            .collect()
+    };
     let mut rng = stream(seed, KIND_HISTORY, nation.index());
     let n = &w.nations[nation.index()];
     let model = &w.rules.calendars[usize::from(n.calendar)];
@@ -50,6 +60,7 @@ pub(crate) fn invent_previous_season(
     });
 
     let top = draw_by_reputation(w, &mut rng, &tiers[0], tiers[0].len());
+    let top = with_given(top, &given(|c| c.last_season));
     let edition = w.add_edition(Edition {
         competition: league,
         season,
@@ -72,12 +83,14 @@ pub(crate) fn invent_previous_season(
 
     let pool: Vec<TeamId> = tiers.iter().take(2).flatten().copied().collect();
     let finalists = draw_by_reputation(w, &mut rng, &pool, 2);
+    let finalists = with_given(finalists, &given(|c| c.last_cup));
     let edition = w.add_edition(Edition {
         competition: cup,
         season,
     });
     for (position, team) in (1..).zip(finalists) {
-        let division = usize::from(!tiers[0].contains(&team));
+        let division = tiers.iter().position(|t| t.contains(&team));
+        let division = division.expect("a club of the nation");
         w.add_entry(Entry {
             team,
             edition,
@@ -101,6 +114,18 @@ pub(crate) fn invent_previous_season(
         });
     }
     season
+}
+
+/// Puts teams at the places they are `given`, 1 for the first; the `drawn` ones have the others, in their order.
+fn with_given(drawn: Vec<TeamId>, given: &[(u8, TeamId)]) -> Vec<TeamId> {
+    let places = drawn.len();
+    let mut others = drawn
+        .into_iter()
+        .filter(|t| given.iter().all(|g| g.1 != *t));
+    let own = |place| given.iter().find(|g| usize::from(g.0) == place);
+    (1..=places)
+        .filter_map(|place| own(place).map(|g| g.1).or_else(|| others.next()))
+        .collect()
 }
 
 /// Draws up to `count` teams of `pool` without replacement. The odds grow with the square of the

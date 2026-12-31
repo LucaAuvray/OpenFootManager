@@ -7,6 +7,7 @@ mod assemble;
 mod blocks;
 mod draft;
 mod files;
+mod fixtures;
 mod pack;
 mod plugins;
 mod table;
@@ -18,7 +19,8 @@ pub use assemble::{Setup, assemble};
 pub use draft::{Draft, Found, Sheet, find, installed, plain};
 pub use files::{Files, archive, read, read_archive, write_dir};
 pub use pack::{
-    ClubLine, DivisionFile, FORMAT, Manifest, NationFile, Pack, PlayerLine, attributes,
+    ClubLine, CountryLine, DivisionFile, FORMAT, FixtureLine, Manifest, NationFile, Pack,
+    PlayerLine, attributes,
 };
 pub use plugins::{API_VERSION, Plugins, Told};
 

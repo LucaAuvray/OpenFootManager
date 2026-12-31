@@ -22,6 +22,7 @@ fn nation(profile: &str, sizes: &[u32]) -> Content {
             name: format!("Étoile {i}"),
             ..ClubContent::default()
         }],
+        fixtures: Vec::new(),
     };
     Content {
         nations: vec![NationContent {
@@ -34,6 +35,7 @@ fn nation(profile: &str, sizes: &[u32]) -> Content {
             last_names: Vec::new(),
             cup: None,
             supercup: None,
+            transfers_from: None,
             divisions: sizes.iter().enumerate().map(division).collect(),
         }],
         ..Content::default()

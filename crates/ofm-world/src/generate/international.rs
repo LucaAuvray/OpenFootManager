@@ -4,21 +4,20 @@ use crate::ids::*;
 use crate::model::*;
 use crate::world::World;
 
-/// Adds a team for each nation, after those of the clubs, the competitions between them and the friendlies.
+/// Adds a team for each nation in play, after those of the clubs, the competitions between them and the friendlies.
 /// Does nothing without their rules, or in a world too small for them.
 pub(crate) fn add(w: &mut World) {
     let Some(rules) = &w.rules.international else {
         return;
     };
-    if w.nations.len() < usize::from(rules.min_nations) {
+    let nations: Vec<NationId> = w.nations_in_play().collect();
+    if nations.len() < usize::from(rules.min_nations) {
         return;
     }
-    for n in 0..w.nations.len() {
-        w.teams.push(Team {
-            owner: Owner::Nation(NationId::from_index(n)),
-            kind: TeamKind::National,
-        });
-    }
+    w.teams.extend(nations.into_iter().map(|n| Team {
+        owner: Owner::Nation(n),
+        kind: TeamKind::National,
+    }));
     let held =
         (rules.competitions.iter()).map(|c| (&c.name, CompetitionKind::International, c.order));
     let friendlies = (&rules.friendlies, CompetitionKind::Friendly, 0);

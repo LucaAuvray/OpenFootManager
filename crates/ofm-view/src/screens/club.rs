@@ -158,7 +158,7 @@ pub fn openings(w: &World, manager: usize) -> Vec<ClubId> {
 
 pub(super) fn clubs(eye: &Eye, nation: Option<NationId>) -> Page {
     let w = eye.w;
-    let mut nations: Vec<NationId> = (0..w.nations.len()).map(NationId::from_index).collect();
+    let mut nations: Vec<NationId> = w.nations_in_play().collect();
     nations.sort_by_key(|n| (w.nations[n.index()].strength, *n));
     let nation = nation
         .or(eye.club.map(|c| eye.nation_of(c)))

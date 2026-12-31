@@ -79,9 +79,14 @@ pub(super) fn market(eye: &Eye, manager: usize, club: ClubId) -> Page {
     let m = &w.managers[manager];
     let nation = eye.nation_of(club);
     let window = transfer_window(w, nation, eye.today);
-    let note = match window {
-        Some((_, end)) => format!("Marché ouvert jusqu'au {}", short(end)),
-        None => "Marché fermé : joueurs libres et fins de contrat seulement".into(),
+    let from = w.nations[nation.index()].transfers_from;
+    let note = match (window, from.filter(|day| *day > eye.today)) {
+        (Some((_, end)), _) => format!("Marché ouvert jusqu'au {}", short(end)),
+        (None, Some(day)) => format!(
+            "Marché fermé jusqu'au {} : cet effectif est déjà celui de ce jour",
+            short(day)
+        ),
+        (None, None) => "Marché fermé : joueurs libres et fins de contrat seulement".into(),
     };
     let a = w.account(club);
     let who = Choice {

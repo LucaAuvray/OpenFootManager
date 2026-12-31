@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **17**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **20**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -162,6 +162,7 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 20** (jalon 16) : `Nation` gagne `transfers_from`, la date avant laquelle ses clubs ne font aucun transfert.
 - **Version 19** (jalon 15) : les règles du match portent ce que chaque poste demande (`positions`), et gagnent `marking`, `lapse`, `lapse_step` et `precision`.
 - **Version 18** (jalon 14) : les finances gagnent `loyalty_down`.
 - **Version 17** (jalon 13) : le marché gagne `spread`.

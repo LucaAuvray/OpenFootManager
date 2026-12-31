@@ -31,7 +31,7 @@ use ofm_core::{Agenda, Date};
 use ofm_rules::{RuleSet, RulesError, Stage, check_continental};
 use ofm_world::content::Content;
 use ofm_world::generate::generate_with;
-use ofm_world::{ClubId, ContractId, EditionId, FixtureId, GenParams, NationId, SeasonId, World};
+use ofm_world::{ClubId, ContractId, EditionId, FixtureId, GenParams, SeasonId, World};
 
 pub use continental::{
     SeasonPoints, club_coefficient, exempt_rounds, league_phase_ranking, nation_coefficient,
@@ -146,7 +146,8 @@ pub fn new_game_with(
     }
     let mut sim = Simulation::new(world);
     for s in first_seasons {
-        plan::plan_season(&mut sim, s);
+        let nation = sim.world.season_nation(s);
+        plan::plan_season(&mut sim, s, content.nations.get(nation.index()));
     }
     sim.advance_until(params.start);
     Ok(sim)
@@ -398,23 +399,22 @@ impl Simulation {
     /// Simulates days until each nation has closed `n` more seasons; returns how many.
     pub fn advance_seasons(&mut self, n: u32) -> u32 {
         // an unreachable close would loop forever: every nation needs an open season still to end
-        for (i, nation) in self.world.nations.iter().enumerate() {
-            let open = self
-                .world
-                .seasons_of(NationId::from_index(i))
-                .iter()
-                .any(|s| {
-                    let s = &self.world.seasons[s.index()];
-                    !s.closed && s.end >= self.world.meta.today
-                });
+        let mut left = vec![0; self.world.nations.len()];
+        for nation in self.world.nations_in_play() {
+            left[nation.index()] = n;
+            let open = self.world.seasons_of(nation).iter().any(|s| {
+                let s = &self.world.seasons[s.index()];
+                !s.closed && s.end >= self.world.meta.today
+            });
             assert!(
                 open,
                 "{} : aucune saison en cours à clore (saison close ou terminée avant {})",
-                self.world.names.get(nation.name),
+                self.world
+                    .names
+                    .get(self.world.nations[nation.index()].name),
                 self.world.meta.today
             );
         }
-        let mut left = vec![n; self.world.nations.len()];
         let mut days = 0;
         while left.iter().any(|&l| l > 0) {
             for s in self.advance_day().seasons_closed {

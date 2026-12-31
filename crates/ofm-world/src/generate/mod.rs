@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{RuleSet, pyramid_sizes};
 
-use crate::content::{ClubContent, Content, NationContent};
+use crate::content::{ClubContent, Content, CountryContent, NationContent};
 use crate::ids::*;
 use crate::life::Seat;
 use crate::model::*;
@@ -94,7 +94,8 @@ pub fn generate(params: &GenParams, rules: &RuleSet, seed: u64) -> World {
 }
 
 /// The same with the nations of a content first, in place of as many invented ones. They are all there, even when
-/// `params` asks for fewer nations. The content must be sound: `World::validate` refuses the rest.
+/// `params` asks for fewer nations. Countries without a league come last. The content must be sound: `World::validate`
+/// refuses the rest.
 pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, seed: u64) -> World {
     assert!(params.nations > 0, "generate : il faut au moins une nation");
     assert!(
@@ -132,10 +133,22 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
     let claims: Vec<Option<u8>> = content.nations.iter().map(|n| n.strength).collect();
     let strengths = nation_strengths(seed, sizes.len() as u32, &claims);
 
+    let mut by_strength: Vec<&CountryContent> = content.countries.iter().collect();
+    by_strength.sort_by_key(|c| c.strength.unwrap_or(u8::MAX)); // stable
+    let mut invented: Vec<usize> = (content.nations.len()..sizes.len()).collect();
+    invented.sort_by_key(|n| strengths[*n]);
+    let mut left = by_strength.into_iter();
+    let countries: HashMap<usize, &CountryContent> = invented.into_iter().zip(&mut left).collect();
+
     // Nations first, with their cities, competitions and name pools: foreign players need every pool.
-    let mut nation_names: HashSet<String> =
-        content.nations.iter().map(|n| n.name.clone()).collect();
-    let mut codes: HashSet<[u8; 3]> = content.nations.iter().map(|n| n.code).collect();
+    let own_names = (content.nations.iter().map(|n| (&n.name, n.code)))
+        .chain(content.countries.iter().map(|c| (&c.name, c.code)));
+    let mut nation_names = HashSet::new();
+    let mut codes = HashSet::new();
+    for (name, code) in own_names {
+        nation_names.insert(name.clone());
+        codes.insert(code);
+    }
     let mut plans = Vec::new();
     let mut pools = Vec::new();
     for (n, &club_count) in sizes.iter().enumerate() {
@@ -154,6 +167,8 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
                 let make = |r: &mut Rng| naming::make_name(r, style);
                 let name = naming::unique(&mut rng, &mut nation_names, make);
                 let code = nation_code(&mut rng, &name, &mut codes);
+                let (name, code) =
+                    (countries.get(&n)).map_or((name, code), |c| (c.name.clone(), c.code));
                 let profile = (n + offset_profile) % profiles;
                 (name, code, profile, (n + offset_calendar) % calendars)
             }
@@ -165,6 +180,7 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
             profile: u16::try_from(profile).expect("at most 65 536 profiles"),
             calendar: u16::try_from(calendar).expect("at most 65 536 calendars"),
             strength: strengths[n],
+            transfers_from: given.and_then(|g| g.transfers_from),
         });
 
         let sizes = match given {
@@ -199,6 +215,18 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
             sizes,
             first_year,
             given,
+        });
+    }
+
+    for country in left {
+        w.nations.push(Nation {
+            name: w.names.intern(&country.name),
+            code: country.code,
+            name_style: 0,
+            profile: 0,
+            calendar: 0,
+            strength: country.strength.unwrap_or(u8::MAX),
+            transfers_from: None,
         });
     }
 
@@ -281,7 +309,6 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
                     pools: &pools,
                     nation_level: level.tenths(strength),
                 };
-                let given = given.map_or(&[][..], |g| &g.players);
                 people::add_club_people(&mut w, &mut rng, &ctx, given, content.nations.len());
             }
             tiers.push(teams);
@@ -296,8 +323,7 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
 
     for (plan, tiers) in plans.iter().zip(&divisions) {
         let (nation, first_year) = (&plan.nation, plan.first_year);
-        let previous =
-            seasons::invent_previous_season(&mut w, seed, *nation, first_year - 1, tiers);
+        let previous = seasons::invent_previous_season(&mut w, seed, plan, first_year - 1, tiers);
         let first = w.open_season(*nation, first_year, tiers, Some(previous));
         w.open_accounts(first);
         w.meta.today = w.meta.today.min(w.seasons[first.index()].start);

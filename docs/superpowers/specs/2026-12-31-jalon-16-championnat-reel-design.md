@@ -36,9 +36,10 @@ le contenu produit cite ses sources. Aucune note, valeur ou estimation d'un jeu 
 
 ### Format des contenus (tout est facultatif, le format reste 1)
 
-- `fixtures.csv` : `nation`, `division`, `date`, `home`, `away`. Le calendrier de la **première** saison d'une division, au complet : chaque
-  équipe reçoit chaque autre autant de fois que le profil le demande. Les saisons suivantes sont planifiées comme avant. Un match donné un jour
-  fermé, ou trop près d'un autre, est déplacé par la règle de repos qui existe déjà.
+- `fixtures.csv` : `nation`, `division`, `round`, `date`, `home`, `away`. Le calendrier de la **première** saison d'une division, au complet : chaque
+  équipe reçoit chaque autre autant de fois que le profil le demande. Les saisons suivantes sont planifiées comme avant. La date
+  donnée fait foi, même un jour que notre calendrier laisserait libre ; seul un match trop près d'un autre est déplacé, par la règle de repos qui existe
+  déjà.
 - `countries.csv` : `code`, `name`, `strength`. Les pays inventés prennent ces noms et ces codes, le plus fort d'abord ; ceux qui restent
   entrent dans le monde **sans championnat**. Ils n'ont ni club, ni saison, ni sélection : ils donnent leur nationalité.
 - `players.csv` : `first_name` peut être vide. Un club à qui l'on donne 18 joueurs ou plus n'en reçoit pas d'inventés, sauf pour avoir deux

@@ -19,7 +19,11 @@ pub(super) fn nation(eye: &Eye, nation: NationId) -> Page {
         Act::open("Compétitions", Screen::Competitions),
     ];
     let (Some(team), Some((rank, points))) = (w.national_team(nation), standing(w, nation)) else {
-        let why = "Ce monde a trop peu de nations pour que leurs sélections jouent";
+        let why = if w.competitions_of(nation).is_empty() {
+            "Ce pays n'a ni championnat ni sélection dans ce monde"
+        } else {
+            "Ce monde a trop peu de nations pour que leurs sélections jouent"
+        };
         let why = Block::Lines(vec![Cell::new(why).tone(Tone::Muted)]);
         return Page::new(name, "Sélection nationale", vec![why]).tabs(tabs);
     };

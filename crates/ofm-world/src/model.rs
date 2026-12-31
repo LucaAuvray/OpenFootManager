@@ -15,6 +15,8 @@ pub struct Nation {
     pub calendar: u16,
     /// 1 for the strongest nation of the world.
     pub strength: u8,
+    /// Its clubs came with their squads of this day: they trade no player before.
+    pub transfers_from: Option<Date>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -5,6 +5,7 @@ use ofm_rules::Position;
 use ofm_world::{Cause, ClubId, ContractKind, Marks, NationId, PersonId, World, share};
 
 use super::squad::Status;
+use super::trades;
 use crate::development::outlook;
 use crate::scouting::Judgement;
 
@@ -188,12 +189,14 @@ pub(crate) fn clubs_since(w: &World, person: PersonId, start: Date) -> (Vec<Club
 }
 
 /// Whether nothing stops another club from talking to him today: not on loan, even for a last
-/// day, and nothing signed yet.
+/// day, nothing signed yet, and a club that trades players already.
 pub(crate) fn approachable(w: &World, person: PersonId) -> bool {
     let today = w.meta.today;
     w.persons[person.index()].is_player()
         && (w.contracts_of_person(person).iter()).all(|c| {
             let c = &w.contracts[c.index()];
-            c.end < today || (c.start <= today && c.kind == ContractKind::Permanent)
+            c.end < today
+                || (c.start <= today && c.kind == ContractKind::Permanent)
+                    && trades(w, w.nation_of_team(c.team), today)
         })
 }

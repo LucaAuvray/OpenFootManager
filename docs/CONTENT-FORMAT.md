@@ -35,6 +35,8 @@ mon-contenu/
   nations/*.toml       un pays par fichier
   clubs.csv
   players.csv
+  fixtures.csv         le calendrier de la première saison
+  countries.csv        les pays d'où viennent les joueurs
   rules/…              règles maison, aux mêmes chemins que dans data/
   scripts/*.rhai       greffons
 ```
@@ -67,6 +69,7 @@ cup = "Coupe des Phares"          # facultatif
 supercup = "Trophée de l'Estuaire"
 first_names = ["Aldo", "Corin"]   # facultatifs : les noms des habitants
 last_names = ["Kelm", "Orsk"]
+transfers_from = "2027-01-01"     # facultatif : ses effectifs sont déjà ceux de ce jour
 
 [[divisions]]                     # de 1 à 20, la plus haute d'abord
 name = "Ligue des Îles"
@@ -76,6 +79,8 @@ clubs = 12                        # de 2 à 100
 - Les pays des contenus prennent les premières places du monde ; le jeu invente les autres jusqu'à la taille choisie. Avec
   « Petit », le monde n'a que les pays des contenus.
 - À partir de huit pays dans le monde, chacun a une sélection et joue les compétitions de `data/international/`.
+- Avec `transfers_from`, ses clubs n'achètent, ne vendent ni ne prêtent personne avant cette date : sans quoi des effectifs relevés
+  après un mercato d'été le vivraient deux fois. Un club qui ne peut plus remplir une feuille de match prend quand même un joueur libre.
 - Le profil dit les règles : tours de championnat, départages, coupe, montées, barrages. Une division trop petite pour
   ses barrages, ou un calendrier trop court pour ses matchs, est refusé avant de créer la partie, avec la raison.
 
@@ -88,6 +93,9 @@ clubs = 12                        # de 2 à 100
 | `stadium`, `capacity` | stade, et ses places (100 à 250 000) |
 | `reputation` | 1 à 10 000 |
 | `color1`, `color2` | comme `#1a2b3c` |
+| `coach_first`, `coach_last`, `coach_birth`, `coach_nationality` | son entraîneur : le nom suffit |
+| `last_season` | sa place dans la première division la saison passée, même s'il est descendu depuis : elle ouvre les coupes continentales |
+| `last_cup` | `1` s'il a gagné la dernière coupe du pays, `2` s'il a perdu la finale |
 
 Une division peut avoir moins de clubs donnés que de places : le jeu invente les autres.
 
@@ -96,12 +104,12 @@ Une division peut avoir moins de clubs donnés que de places : le jeu invente le
 | Colonne | Contenu |
 |---|---|
 | `nation`, `club` | **obligatoires** : code du pays du club, et nom du club tel que dans `clubs.csv` |
-| `first_name`, `last_name` | **obligatoires** |
+| `last_name`, `first_name` | nom, **obligatoire**, et prénom : un joueur connu sous un seul nom n'en a pas |
 | `birth` | **obligatoire**, `AAAA-MM-JJ`. Il a de 15 à 45 ans au début de la partie, le 1er juillet 2026 |
 | `position` | **obligatoire** : `goalkeeper`, `centre_back`, `full_back`, `defensive_mid`, `central_mid`, `wide_mid`, `attacking_mid`, `winger`, `striker` |
 | `also` | autres postes et leur maîtrise sur 20 : `winger:15 striker:12` |
 | `team` | `senior` (par défaut) ou `under19` |
-| `nationality` | code d'un pays ; par défaut celui de son club. Un code sans pays dans le monde est accepté |
+| `nationality` | code d'un pays ; par défaut celui de son club. Un code sans pays dans le monde est accepté, sauf s'il y a un `countries.csv` : il doit alors y être |
 | `level` | son niveau, de 1 à 20, avec une décimale au plus : `15.4` |
 | `potential` | de 1 à 20 |
 | `foot` | `right`, `left` ou `both` |
@@ -115,6 +123,35 @@ Les attributs : `first_touch`, `passing`, `shooting`, `dribbling`, `heading`, `t
 `level` règle les attributs qui comptent à son poste et que vous n'avez pas donnés ; un attribut donné n'est jamais changé. Le niveau
 est la moyenne des attributs, pesés par ce que demande le poste (`[positions.needs]` de `match.toml`) : ce que vous ne donnez pas est inventé
 pour ce poste, la taille aussi. Le jeu complète l'effectif avec des joueurs inventés aux postes qui manquent, et invente contrats et salaires d'après le budget du club.
+
+À partir de **18 joueurs `senior`** donnés, l'effectif d'un club est complet : personne n'y est inventé, sauf un gardien s'il n'en a pas deux.
+
+### `fixtures.csv`
+
+Les matchs de championnat de la **première** saison d'une division, tous. Le jeu planifie lui-même les saisons suivantes et les coupes.
+
+| Colonne | Contenu |
+|---|---|
+| `nation`, `division` | code du pays, rang de la division |
+| `round` | la journée, à partir de 1 |
+| `date` | `AAAA-MM-JJ`, entre le début de la saison et la fin du championnat que dit son calendrier |
+| `home`, `away` | les deux clubs, tels que dans `clubs.csv` |
+
+Tous les clubs de la division sont donnés, chaque affiche y est une fois (selon le nombre de tours du profil), et un club a trois jours au
+moins entre deux matchs. La date donnée fait foi, même un jour que le calendrier du pays laisserait libre ; pendant la partie, un match
+trop près d'un match de coupe se déplace comme les autres.
+
+### `countries.csv`
+
+Les pays du monde qui n'ont pas de fichier dans `nations/`, pour que chacun ait sa vraie nationalité.
+
+| Colonne | Contenu |
+|---|---|
+| `code`, `name` | **obligatoires** : trois lettres majuscules, et le nom |
+| `strength` | facultatif : 1 pour le pays le plus fort du monde |
+
+Les pays inventés prennent ces noms, le plus fort d'abord. Ceux qui restent n'ont ni championnat ni sélection : ce sont les pays de leurs
+joueurs, rien de plus.
 
 ### Les CSV et les tableurs
 
@@ -141,7 +178,8 @@ mais aucun entraîneur de l'ordinateur n'en fait la sienne. Les règles fondues 
 
 Ils s'ajoutent. Le même pays (code ou nom) deux fois est une erreur, comme un club deux fois dans un pays. Un contenu peut
 ajouter des clubs ou des joueurs au pays d'un autre, s'ils sont choisis ensemble. Deux règles sur la même clé : la dernière
-l'emporte, dans l'ordre des `--contenu` ; dans la fenêtre, l'ordre est celui de la liste.
+l'emporte, dans l'ordre des `--contenu` ; dans la fenêtre, l'ordre est celui de la liste. Un pays de `countries.csv` peut être dans
+plusieurs contenus, sous le même code et le même nom.
 
 ## Greffons
 

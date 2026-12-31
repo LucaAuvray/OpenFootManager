@@ -245,9 +245,7 @@ pub(super) fn competitions(eye: &Eye) -> Page {
     let w = eye.w;
     let mut blocks = Vec::new();
     let home = eye.club.map(|c| eye.nation_of(c));
-    let mut nations: Vec<_> = (0..w.nations.len())
-        .map(ofm_world::NationId::from_index)
-        .collect();
+    let mut nations: Vec<_> = w.nations_in_play().collect();
     nations.sort_by_key(|n| (Some(*n) != home, w.nations[n.index()].strength, *n));
     let row = |editions: &[EditionId]| {
         let names = editions.iter().map(|&e| {
