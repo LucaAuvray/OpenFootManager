@@ -31,13 +31,13 @@ fn button(h: &mut Harness<App>, label: &str) -> bool {
         return false;
     };
     node.click_accesskit();
-    h.step();
+    settle(h); // the confirmation only shows a frame later
     if h.query_by_role_and_label(Role::Button, "Confirmer")
         .is_some()
     {
         h.get_by_role_and_label(Role::Button, "Confirmer").click();
+        settle(h);
     }
-    settle(h);
     true
 }
 
@@ -327,6 +327,7 @@ fn a_season_is_played_in_the_window_without_ever_being_stuck() {
     assert_eq!(h.state().head().unwrap().club, club);
     menu(&mut h, "Direction");
     assert!(button(&mut h, "Démissionner"));
+    assert!(told(&h).contains("Vous démissionnez"), "{}", told(&h));
     assert!(button(&mut h, "Continuer"));
     let mut next = Season::default();
     while jobless(&h) {
