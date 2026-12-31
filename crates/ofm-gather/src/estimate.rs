@@ -247,7 +247,7 @@ fn eleven(squad: &[Settled], rules: &RuleSet) -> Option<f64> {
             left.remove(best.1);
         }
         let filled = formation.slots.len() - places.len();
-        (filled > 0).then(|| sum / filled as f64)
+        (filled > 0).then_some(sum / filled as f64)
     };
     let played = rules.tactics.formations.iter().filter(|f| f.popularity > 0);
     played.filter_map(average).max_by(f64::total_cmp)
