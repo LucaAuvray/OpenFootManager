@@ -100,7 +100,10 @@ pub struct FixtureLine {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CountryLine {
     pub line: usize,
+    /// Its rules are named in the two next fields, and given a place when the contents are put together.
     pub country: CountryContent,
+    pub profile: Option<String>,
+    pub calendar: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -124,7 +127,7 @@ pub(crate) const PLAYERS: &str = "players.csv";
 pub(crate) const FIXTURES: &str = "fixtures.csv";
 pub(crate) const COUNTRIES: &str = "countries.csv";
 const FIXTURE_COLUMNS: [&str; 6] = ["nation", "division", "round", "date", "home", "away"];
-const COUNTRY_COLUMNS: [&str; 3] = ["code", "name", "strength"];
+const COUNTRY_COLUMNS: [&str; 5] = ["code", "name", "strength", "profile", "calendar"];
 pub(crate) const CLUB_COLUMNS: [&str; 16] = [
     "nation",
     "division",
@@ -253,7 +256,14 @@ impl Pack {
         if !self.countries.is_empty() {
             let row = |l: &CountryLine| {
                 let c = &l.country;
-                vec![code_text(c.code), c.name.clone(), text(c.strength)]
+                let rule = |name: &Option<String>| name.clone().unwrap_or_default();
+                vec![
+                    code_text(c.code),
+                    c.name.clone(),
+                    text(c.strength),
+                    rule(&l.profile),
+                    rule(&l.calendar),
+                ]
             };
             let rows = self.countries.iter().map(row);
             files.insert(COUNTRIES.into(), table::write(&COUNTRY_COLUMNS, rows));
@@ -452,7 +462,11 @@ fn read_countries(text: &str, problems: &mut Vec<Problem>) -> Vec<CountryLine> {
                 code: row.read("code", CODE, code).unwrap_or_default(),
                 name: row.name("name").unwrap_or_default(),
                 strength: row.number("strength", 1..=u8::MAX),
+                profile: None,
+                calendar: None,
             },
+            profile: row.name("profile"),
+            calendar: row.name("calendar"),
         }
     })
 }

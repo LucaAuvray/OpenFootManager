@@ -33,6 +33,9 @@ pub struct CountryContent {
     pub name: String,
     /// 1 for the strongest nation of the world.
     pub strength: Option<u8>,
+    /// Its profile and its calendar in the rules, drawn without them.
+    pub profile: Option<u16>,
+    pub calendar: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

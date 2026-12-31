@@ -167,10 +167,16 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
                 let make = |r: &mut Rng| naming::make_name(r, style);
                 let name = naming::unique(&mut rng, &mut nation_names, make);
                 let code = nation_code(&mut rng, &name, &mut codes);
-                let (name, code) =
-                    (countries.get(&n)).map_or((name, code), |c| (c.name.clone(), c.code));
-                let profile = (n + offset_profile) % profiles;
-                (name, code, profile, (n + offset_calendar) % calendars)
+                let country = countries.get(&n);
+                let (name, code) = country.map_or((name, code), |c| (c.name.clone(), c.code));
+                let profile = country.and_then(|c| c.profile).map(usize::from);
+                let calendar = country.and_then(|c| c.calendar).map(usize::from);
+                (
+                    name,
+                    code,
+                    profile.unwrap_or((n + offset_profile) % profiles),
+                    calendar.unwrap_or((n + offset_calendar) % calendars),
+                )
             }
         };
         w.nations.push(Nation {

@@ -150,6 +150,7 @@ Les pays du monde qui n'ont pas de fichier dans `nations/`, pour que chacun ait 
 |---|---|
 | `code`, `name` | **obligatoires** : trois lettres majuscules, et le nom |
 | `strength` | facultatif : 1 pour le pays le plus fort du monde |
+| `profile`, `calendar` | facultatifs : ses règles et son calendrier, parmi ceux de `data/nations/` et de `data/calendars/` ; tirés au sort sans eux |
 
 Les pays inventés prennent ces noms, le plus fort d'abord. Ceux qui restent n'ont ni championnat ni sélection : ce sont les pays de leurs
 joueurs, rien de plus.

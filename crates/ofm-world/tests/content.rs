@@ -372,6 +372,8 @@ fn countries_name_the_invented_nations_and_the_rest_have_no_league() {
         code: *code,
         name: name.into(),
         strength,
+        profile: None,
+        calendar: None,
     };
     let mut nation = orvanie();
     nation.divisions[0].given[0].players = vec![PlayerContent {

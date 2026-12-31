@@ -6,7 +6,7 @@ use std::path::Path;
 
 use ofm_rules::RuleSet;
 use ofm_sim::{FEASIBILITY_SEASONS, NewGameError, Simulation, check_feasibility, new_game_with};
-use ofm_world::content::{Content, DivisionContent, NationContent, PackRef};
+use ofm_world::content::{Content, CountryContent, DivisionContent, NationContent, PackRef};
 use ofm_world::{GenParams, WorldSize};
 
 use crate::table::{code, date};
@@ -108,8 +108,26 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
                 None if taken => format!("il y a déjà un pays « {} »", c.name),
                 None => {
                     names.insert(c.code, &c.name);
-                    content.countries.push(c.clone());
-                    continue;
+                    // the game invents its divisions, and made its own rules for divisions of any size
+                    let profiles = shipped.profiles.iter().map(|p| p.name.as_str()).collect();
+                    let calendars = shipped.calendars.iter().map(|c| c.name.as_str()).collect();
+                    let place = |key, all, name: &Option<String>| -> Result<Option<u16>, String> {
+                        let at = name.as_deref().map(|name| place_of(key, all, name));
+                        Ok(at.transpose()?.map(index))
+                    };
+                    let found = place("profile", profiles, &l.profile)
+                        .and_then(|p| Ok((p, place("calendar", calendars, &l.calendar)?)));
+                    match found {
+                        Ok((profile, calendar)) => {
+                            content.countries.push(CountryContent {
+                                profile,
+                                calendar,
+                                ..c.clone()
+                            });
+                            continue;
+                        }
+                        Err(say) => say,
+                    }
                 }
             };
             let p = Problem::new("countries.csv", say).of(&pack.manifest.id);
@@ -231,20 +249,24 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
 
 /// The places of its profile and of its calendar.
 fn rules_of(rules: &RuleSet, n: &NationFile) -> Result<(usize, usize), String> {
-    let profiles: Vec<&str> = rules.profiles.iter().map(|p| p.name.as_str()).collect();
-    let calendars: Vec<&str> = rules.calendars.iter().map(|c| c.name.as_str()).collect();
-    let find = |key: &str, all: &[&str], name: &str| {
-        let at = all.iter().position(|a| *a == name);
-        at.ok_or_else(|| format!("{key} « {name} » : il faut l'un de {}", all.join(", ")))
-    };
+    let profiles = rules.profiles.iter().map(|p| p.name.as_str()).collect();
+    let calendars = rules.calendars.iter().map(|c| c.name.as_str()).collect();
     Ok((
-        find("profile", &profiles, &n.profile)?,
-        find("calendar", &calendars, &n.calendar)?,
+        place_of("profile", profiles, &n.profile)?,
+        place_of("calendar", calendars, &n.calendar)?,
     ))
 }
 
+fn place_of(key: &str, all: Vec<&str>, name: &str) -> Result<usize, String> {
+    let at = all.iter().position(|a| *a == name);
+    at.ok_or_else(|| format!("{key} « {name} » : il faut l'un de {}", all.join(", ")))
+}
+
+fn index(i: usize) -> u16 {
+    u16::try_from(i).expect("at most 65 536 rules of a kind")
+}
+
 fn nation(n: &NationFile, (profile, calendar): (usize, usize)) -> NationContent {
-    let index = |i: usize| u16::try_from(i).expect("at most 65 536 rules of a kind");
     let division = |d: &crate::DivisionFile| DivisionContent {
         name: d.name.clone(),
         clubs: d.clubs,

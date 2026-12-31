@@ -149,7 +149,11 @@ fn said(files: &Files) -> Vec<String> {
 }
 
 fn begin(nations: u32) -> Simulation {
-    let pack = Pack::parse(&files(&[])).unwrap_or_else(|p| panic!("{p:?}"));
+    begin_with(&files(&[]), nations)
+}
+
+fn begin_with(files: &Files, nations: u32) -> Simulation {
+    let pack = Pack::parse(files).unwrap_or_else(|p| panic!("{p:?}"));
     let setup = assemble(&data(), &[pack]).unwrap_or_else(|p| panic!("{p:?}"));
     let params = GenParams {
         nations,
@@ -317,6 +321,30 @@ fn countries_without_a_league_leave_the_rest_of_the_world_alone() {
 }
 
 #[test]
+fn a_country_keeps_the_rules_and_the_calendar_it_is_given() {
+    let text = "code,name,strength,profile,calendar\nMOR,Morvane,40,,\nVAL,Valdorie,1,broad,calendar-year\n\
+                TIR,Tirène,12,ladder,autumn-spring-festive\nZED,Zédie,,compact,autumn-spring-break\n";
+    let files = files(&[("countries.csv", text)]);
+    let pack = Pack::parse(&files).unwrap();
+    assert_eq!(pack.files()["countries.csv"], text);
+    let mut sim = begin_with(&files, 8);
+    let of = |name: &str| {
+        let w = sim.world();
+        let n = w.nations.iter().find(|n| w.names.get(n.name) == name);
+        let n = n.unwrap();
+        let profile = &w.rules.profiles[usize::from(n.profile)].name;
+        let calendar = &w.rules.calendars[usize::from(n.calendar)].name;
+        (profile.clone(), calendar.clone())
+    };
+    let pair = |p: &str, c: &str| (p.to_owned(), c.to_owned());
+    assert_eq!(of("Valdorie"), pair("broad", "calendar-year"));
+    assert_eq!(of("Tirène"), pair("ladder", "autumn-spring-festive"));
+    assert_eq!(of("Zédie"), pair("compact", "autumn-spring-break"));
+    sim.advance_seasons(1);
+    assert_eq!(sim.world().validate(), Ok(()));
+}
+
+#[test]
 fn the_same_content_and_seed_give_the_same_world() {
     let run = || {
         let mut sim = begin(2);
@@ -373,6 +401,14 @@ fn every_mistake_in_the_new_files_is_told_with_its_place() {
         country(&format!("{COUNTRIES}VAL,Valdorie bis,3\n")),
         &["VAL"],
     );
+    let ruled = |rules: &str| {
+        country(&format!(
+            "code,name,profile,calendar\nVAL,Valdorie,,\nTIR,Tirène,,\nMOR,Morvane,,\nZED,Zédie,{rules}\n"
+        ))
+    };
+    assert!(ruled("broad,").is_empty());
+    has(ruled("large,"), &["profile", "large", "broad"]);
+    has(ruled(",hiver"), &["calendar", "hiver", "calendar-year"]);
     let late = NATION.replace("2027-01-01", "bientôt");
     has(
         said(&files(&[("nations/orv.toml", &late)])),
