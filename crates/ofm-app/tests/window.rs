@@ -49,6 +49,24 @@ fn a_game_begins_goes_on_and_is_found_again() {
 }
 
 #[test]
+fn space_waits_for_the_answer_to_a_question() {
+    let folder = Folder::new("question");
+    let mut h = open(&folder.0);
+    begin(&mut h);
+    let date = |h: &Harness<App>| h.state().head().unwrap().date.clone();
+    let before = date(&h);
+    press(&mut h, "Direction");
+    click(&mut h, "Démissionner");
+    h.key_press(Key::Space);
+    settle(&mut h);
+    assert_eq!(date(&h), before);
+    click(&mut h, "Annuler");
+    h.key_press(Key::Space);
+    settle(&mut h);
+    assert_ne!(date(&h), before);
+}
+
+#[test]
 fn a_player_is_changed_from_the_pitch() {
     let folder = Folder::new("pitch");
     let mut h = open(&folder.0);

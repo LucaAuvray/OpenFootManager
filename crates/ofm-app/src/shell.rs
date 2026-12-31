@@ -228,7 +228,8 @@ impl App {
                     .fill(theme::ACCENT)
                     .min_size(vec2(130.0, 30.0));
                 let button = ui.add(button).on_hover_text(hint);
-                let free = !live && ui.memory(|m| m.focused().is_none());
+                let asked = self.hand.confirm.is_some();
+                let free = !live && !asked && ui.memory(|m| m.focused().is_none());
                 if button.clicked() || free && ui.input(|i| i.key_pressed(Key::Space)) {
                     self.go_on();
                 }
