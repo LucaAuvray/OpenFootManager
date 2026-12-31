@@ -19,7 +19,7 @@ use ofm_rules::{Position, RuleSet};
 use ofm_world::content::PlayerContent;
 use ofm_world::{Foot, TeamKind};
 
-use estimate::{Estimate, Placed, Subject, settle};
+use estimate::{Estimate, Placed, Settled, Subject, settle};
 use fetch::{Library, Part};
 use people::{Career, Member, Season, career, squad};
 use results::{fixtures, grid, ratings};
@@ -276,6 +276,8 @@ impl Work<'_> {
         let seasons = || squads.iter().flatten().flat_map(|p| &p.career.seasons);
         let mut clubs: BTreeSet<String> = seasons().map(|s| s.club.page.clone()).collect();
         clubs.extend(own_league.iter().map(|(club, ..)| club.clone()));
+        let own = survey.divisions.iter().flat_map(Division::clubs);
+        clubs.extend(own.map(|c| c.page.clone()));
         let clubs: Vec<String> = clubs.into_iter().collect();
         self.library.fetch(&clubs, Part::Lead)?;
         let mut leagues: BTreeSet<String> = seasons().filter_map(|s| s.league.clone()).collect();
@@ -412,15 +414,20 @@ impl Work<'_> {
                 known: !p.career.seasons.is_empty(),
             })
             .collect();
-        let mut levels: Vec<(Position, i64)> = (subjects.iter().zip(&placed))
-            .map(|(who, seasons)| (who.position, self.estimate.level(who, seasons, now)))
+        let mut levels: Vec<Settled> = (subjects.iter().zip(&placed))
+            .map(|(who, seasons)| {
+                let mut known = self.estimate.also(who.career, who.position);
+                known[who.position as usize] = 20;
+                let level = self.estimate.level(who, seasons, now);
+                Settled { level, known }
+            })
             .collect();
-        settle(&mut levels, target);
+        settle(&mut levels, target, self.rules);
 
         let mut lines = Vec::new();
         for (i, p) in squad.iter().enumerate() {
             let fix = survey.correction(&p.page);
-            let level = fix.and_then(|c| c.level).unwrap_or(levels[i].1);
+            let level = fix.and_then(|c| c.level).unwrap_or(levels[i].level);
             let level = level.clamp(10, 200);
             let estimate = &self.estimate;
             let age = p.birth.age_on(survey.today);

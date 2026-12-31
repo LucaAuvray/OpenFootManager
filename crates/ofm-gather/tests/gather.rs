@@ -126,7 +126,20 @@ fn case(name: &str) -> Case {
         for n in 0..11 {
             // the first ones play, the last ones do not
             let table = format!("|-\n|[[{club}]]||2025–26||[[Ligue Une]]||{}||0\n", 10 - n);
-            let text = player("", 1998, "Centre-back", &table);
+            let place = [
+                "Goalkeeper",
+                "Centre-back",
+                "Centre-back",
+                "Right-back",
+                "Left-back",
+                "Defensive midfielder",
+                "Midfielder",
+                "Attacking midfielder",
+                "Winger",
+                "Winger",
+                "Striker",
+            ][n];
+            let text = player("", 1998, place, &table);
             c.page("fr", &format!("{club} {n}"), &format!("{club} {n}"), "");
             c.page(
                 "page",

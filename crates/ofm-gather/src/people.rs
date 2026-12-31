@@ -273,7 +273,7 @@ fn team(text: &str) -> Option<Club> {
     let marks = [
         "B", "II", "2", "C", "III", "U19", "U21", "U23", "U20", "U18",
     ];
-    let named = ["Castilla", "Reserves", "Jong ", "Academy", " Youth"];
+    let named = ["Reserves", "Jong ", "Academy", " Youth"];
     let reserve = marks.contains(&last) || named.iter().any(|n| words.contains(n));
     Some(Club { page, reserve })
 }
@@ -347,11 +347,11 @@ fn rows(grid: &[Vec<String>]) -> Vec<Season> {
     found
 }
 
-/// "2019–20 Ligue 1" is a season of "Ligue 1".
+/// "2019–20 First League" is a season of "First League".
 pub fn without_year(page: &str) -> &str {
     let digits = |c: char| c.is_ascii_digit() || "–-/ ".contains(c);
     let rest = page.trim_start_matches(digits);
-    // "2. Bundesliga" and the like keep their number
+    // "2. Liga" and the like keep their number
     match page.get(..4).is_some_and(|y| y.parse::<u16>().is_ok()) {
         true => rest.trim(),
         false => page.trim(),

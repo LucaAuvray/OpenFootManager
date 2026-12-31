@@ -1,7 +1,7 @@
 //! From facts to levels: what the clubs, the matches, the goals and the caps of a player say of him.
 
 use ofm_core::Date;
-use ofm_rules::{Attr, Curve, Position, Positions};
+use ofm_rules::{Attr, Curve, Formation, Position, Positions, RuleSet};
 use serde::Deserialize;
 
 use crate::people::{Captain, Career, Season};
@@ -209,25 +209,48 @@ impl Estimate {
     }
 }
 
-/// Moves the levels of a squad together until its best eleven, a goalkeeper and ten others, average `target`.
-pub fn settle(squad: &mut [(Position, i64)], target: i64) {
-    let keeper = |p: &Position| *p == Position::Goalkeeper;
-    let of = |keepers: bool| {
-        let own = squad.iter().filter(|(p, _)| keeper(p) == keepers);
-        let mut levels: Vec<i64> = own.map(|(_, level)| *level).collect();
-        levels.sort_unstable_by(|a, b| b.cmp(a));
-        levels
-    };
-    let (keepers, others) = (of(true), of(false));
-    let best: Vec<i64> = (keepers.iter().take(1))
-        .chain(others.iter().take(10))
-        .copied()
-        .collect();
-    if best.is_empty() {
-        return;
+/// A player of a squad to settle: his level in tenths, and what he knows of each position, out of 20.
+#[derive(Clone, Copy, Debug)]
+pub struct Settled {
+    pub level: i64,
+    pub known: [u8; Position::COUNT],
+}
+
+/// Moves the levels of a squad together until the best eleven a coach can make of it averages `target`.
+pub fn settle(squad: &mut [Settled], target: i64, rules: &RuleSet) {
+    // twice: a player out of his position does not gain a whole tenth from a tenth
+    for _ in 0..2 {
+        let Some(now) = eleven(squad, rules) else {
+            return;
+        };
+        let shift = (target as f64 - now).round() as i64;
+        squad.iter_mut().for_each(|p| p.level += shift);
     }
-    let shift = target - best.iter().sum::<i64>() / best.len() as i64;
-    squad.iter_mut().for_each(|(_, level)| *level += shift);
+}
+
+/// Average of the best eleven of a squad, in the formation that suits it.
+fn eleven(squad: &[Settled], rules: &RuleSet) -> Option<f64> {
+    let loss = f64::from(rules.matches.duel.unfamiliar_loss);
+    let worth = |p: &Settled, at: Position| {
+        p.level as f64 * (1.0 - loss * (1.0 - f64::from(p.known[at as usize]) / 20.0))
+    };
+    let average = |formation: &Formation| {
+        let mut places: Vec<Position> = formation.slots.iter().map(|s| s.position).collect();
+        let mut left: Vec<&Settled> = squad.iter().collect();
+        let mut sum = 0.0;
+        while !places.is_empty() && !left.is_empty() {
+            let pairs = (0..places.len()).flat_map(|s| (0..left.len()).map(move |p| (s, p)));
+            let of = |&(s, p): &(usize, usize)| worth(left[p], places[s]);
+            let best = pairs.max_by(|a, b| of(a).total_cmp(&of(b)))?;
+            sum += of(&best);
+            places.remove(best.0);
+            left.remove(best.1);
+        }
+        let filled = formation.slots.len() - places.len();
+        (filled > 0).then(|| sum / filled as f64)
+    };
+    let played = rules.tactics.formations.iter().filter(|f| f.popularity > 0);
+    played.filter_map(average).max_by(f64::total_cmp)
 }
 
 #[cfg(test)]
@@ -334,14 +357,29 @@ mod tests {
 
     #[test]
     fn a_squad_is_as_strong_as_its_club() {
-        let mut squad: Vec<(Position, i64)> =
-            (0..20).map(|i| (Position::CentralMid, 170 - i)).collect();
-        squad.extend([(Position::Goalkeeper, 150), (Position::Goalkeeper, 172)]);
-        settle(&mut squad, 180);
-        let best = squad[0].1 * 10 - 45 + squad[21].1;
-        assert_eq!(best / 11, 180);
-        assert_eq!(squad[0].1 - squad[19].1, 19, "les écarts restent");
-        settle(&mut [], 100);
+        let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data");
+        let rules = RuleSet::load_dir(data.as_ref()).unwrap();
+        let player = |at: Position, level| {
+            let mut known = [0; Position::COUNT];
+            known[at as usize] = 20;
+            Settled { level, known }
+        };
+        let of = |shape: [i64; Position::COUNT]| -> Vec<Settled> {
+            let one = |(&at, n): (&Position, i64)| (0..n).map(move |i| player(at, 170 - i));
+            Position::ALL.iter().zip(shape).flat_map(one).collect()
+        };
+        // two of each position, and more of those who come in number
+        let mut whole = of([2; Position::COUNT]);
+        settle(&mut whole, 180, &rules);
+        assert!((eleven(&whole, &rules).unwrap() - 180.0).abs() < 1.0);
+        assert_eq!(whole[0].level - whole[1].level, 1, "les écarts restent");
+        // strikers in number do not hide that no one can defend
+        let mut shape = [0; Position::COUNT];
+        (shape[0], shape[Position::Striker as usize]) = (1, 20);
+        let mut strikers = of(shape);
+        settle(&mut strikers, 180, &rules);
+        assert!(strikers[1].level > 195, "{:?}", strikers[1]);
+        settle(&mut [], 100, &rules);
     }
 
     #[test]
