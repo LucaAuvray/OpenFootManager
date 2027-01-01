@@ -81,14 +81,6 @@ fn check(
     let division = &nation.divisions[at];
     let first = matches[0].0;
     let groups = rules.map_or(1, |r| r.profiles[usize::from(nation.profile)].groups(at));
-    if groups > 1 {
-        let say = format!(
-            "{} : pas de calendrier donné pour {groups} groupes",
-            division.name
-        );
-        problems.push(problem(first, say));
-        return;
-    }
     if (division.given.len() as u32) < division.clubs {
         let say = format!(
             "{} : {} clubs donnés sur {}, un calendrier les demande tous",
@@ -99,13 +91,23 @@ fn check(
         problems.push(problem(first, say));
         return;
     }
+    // where each club plays is known: a full group has no other
+    if let Some(club) = (division.given.iter()).find(|c| groups > 1 && c.group.is_none()) {
+        let say = format!(
+            "{} : {} n'a pas de groupe, un calendrier les demande tous",
+            division.name, club.name
+        );
+        problems.push(problem(first, say));
+        return;
+    }
     let Some(rules) = rules else { return };
     let calendar = usize::from(nation.calendar);
     let own = rules.calendars[calendar].division(at);
     let dates = season_dates(&own, first_year(rules, calendar));
     let legs = usize::from(rules.profiles[usize::from(nation.profile)].legs());
     let clubs = division.given.len();
-    let rounds = legs * (clubs - 1 + clubs % 2);
+    let each = clubs / groups as usize;
+    let rounds = legs * (each - 1 + each % 2);
     let name = |club: usize| &division.given[club].name;
     let mut wrong = |at, say| problems.push(problem(at, say));
 
@@ -120,6 +122,15 @@ fn check(
         };
         if m.home == m.away {
             say(format!("{} joue contre lui-même", name(m.home)));
+            continue;
+        }
+        let [home, away] = [m.home, m.away].map(|club| division.given[club].group);
+        if groups > 1 && home != away {
+            say(format!(
+                "{} et {} ne sont pas du même groupe",
+                name(m.home),
+                name(m.away)
+            ));
             continue;
         }
         let there = met.entry((m.home, m.away)).or_default();
@@ -171,7 +182,7 @@ fn check(
             }
         }
     }
-    let whole = clubs * (clubs - 1) / 2 * legs;
+    let whole = groups as usize * (each * (each - 1) / 2 * legs);
     if sound && matches.len() != whole {
         let say = format!(
             "{} : {} matchs donnés sur {whole}",

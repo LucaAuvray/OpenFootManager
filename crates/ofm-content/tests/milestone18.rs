@@ -59,7 +59,7 @@ fn problems(changes: &[(&str, &str)]) -> Vec<String> {
 #[test]
 fn a_content_places_its_clubs_in_groups_and_ties_its_reserve_teams() {
     let pack = Pack::parse(&files(&[])).unwrap();
-    assert!(pack.files()["clubs.csv"].contains("points_deducted,group,reserve_of\n"));
+    assert!(pack.files()["clubs.csv"].contains("points_deducted,group,reserve_of,cup_rank\n"));
     assert_eq!(Pack::parse(&pack.files()).unwrap(), pack);
     let setup = assemble(&data(), &[pack]).unwrap_or_else(|p| panic!("{p:?}"));
     let w = setup
@@ -132,9 +132,12 @@ fn what_makes_no_sense_is_refused_where_it_is() {
         crowd.push_str(&format!("ORV,3,Foule {i},2,\n"));
     }
     one(problems(&[("clubs.csv", &crowd)]), "groupe 2");
-    // whole divisions of matches are for those of a single group
+    // a division of matches needs all its clubs
     let fixtures = "nation,division,round,date,home,away\nORV,3,1,2026-08-15,Fanal,Dockers B\n";
-    one(problems(&[("fixtures.csv", fixtures)]), "groupes");
+    one(
+        problems(&[("fixtures.csv", fixtures)]),
+        "2 clubs donnés sur 40",
+    );
     let profile = files(&[])["rules/nations/grouped.toml"].clone();
     let open = profile.replace("full = { round = 3, clubs = 32 }, supercup_round = 3, ", "");
     assert_ne!(open, profile);

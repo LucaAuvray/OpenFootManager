@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 use std::path::Path;
 
-use ofm_rules::RuleSet;
+use ofm_rules::{CupRules, RuleSet};
 use ofm_sim::{
     FEASIBILITY_SEASONS, NewGameError, Simulation, check_feasibility, check_reserves, new_game_with,
 };
@@ -170,6 +170,11 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
                 let profile = &r.profiles[usize::from(content.nations[n].profile)];
                 profile.league_cup.is_some()
             });
+            let cup =
+                (rules.as_ref()).map(|r| &r.profiles[usize::from(content.nations[n].profile)].cup);
+            let bracket = cup.map_or(u32::MAX, |cup| {
+                cup.bracket.as_ref().map_or(0, |bracket| bracket.clubs())
+            });
             let continental = rules.as_ref().map_or(u32::MAX, |r| {
                 (r.continental.as_ref()).map_or(0, |c| c.competitions.len() as u32)
             });
@@ -189,6 +194,7 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
                     club.last_continental,
                     continental,
                 ),
+                (n, "cup_rank", club.cup_rank, bracket),
             ] {
                 let Some(place) = place else { continue };
                 if u32::from(place) > last {
@@ -210,6 +216,12 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
                 problems.push(problem(say));
             }
             let here = groups(d);
+            // the divisions of the cup, and the one whose best clubs are invited
+            let plays = |cup: &CupRules| cup.divisions.is_none_or(|most| d <= usize::from(most));
+            if club.cup_rank.is_some() && (club.reserve_of.is_some() || !cup.is_none_or(plays)) {
+                let say = format!("cup_rank : {} ne joue pas la coupe", club.name);
+                problems.push(problem(say));
+            }
             if let Some(coach) = &club.coach {
                 problems.extend(stateless(coach.nationality).map(problem));
                 let age = coach.birth.map(|b| b.age_on(start));
@@ -239,7 +251,7 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
             }
             let same = |c: &&ClubContent| c.group.is_some() && c.group == l.club.group;
             let others = division.given.iter().filter(same).count() as u32;
-            if here > 1 && others >= division.clubs / here {
+            if rules.is_some() && here > 1 && others >= division.clubs / here {
                 let (group, room) = (l.club.group.unwrap_or(0), division.clubs / here);
                 let say = format!(
                     "{}, groupe {group} : il n'a que {room} places",
@@ -276,6 +288,27 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
             let reserves = given.filter(|c| c.reserve_of.is_some()).count() as u32;
             if let Err(say) = check_reserves(rules, own.profile.into(), &sizes, reserves) {
                 problems.push(Problem::new(file, format!("{} : {say}", n.name)).of(owner));
+            }
+            let cup = &rules.profiles[usize::from(own.profile)].cup;
+            if let (Some(bracket), Some(most)) = (&cup.bracket, cup.divisions) {
+                let (inside, below) = own.divisions.split_at(own.divisions.len().min(most.into()));
+                let given = |ranked: fn(&ClubContent) -> bool, among: &[DivisionContent]| {
+                    let clubs = among.iter().flat_map(|d| &d.given);
+                    clubs.filter(|c| ranked(c)).count() as u32
+                };
+                let teams: u32 = inside.iter().map(|d| d.clubs).sum();
+                let teams = teams - given(|c| c.reserve_of.is_some(), inside);
+                let (room, invited) = (
+                    bracket.clubs().saturating_sub(teams),
+                    given(|c| c.cup_rank.is_some(), below),
+                );
+                if invited > room {
+                    let say = format!(
+                        "cup_rank : {invited} clubs invités sous la division {most} de {}, il n'y a que {room} places",
+                        n.name
+                    );
+                    problems.push(Problem::new("clubs.csv", say).of(owner));
+                }
             }
         }
     }
