@@ -211,7 +211,7 @@ impl Work<'_> {
                 continue;
             }
             let page = self.library.page(title, Part::Whole);
-            let career = page.map_or_else(Career::default, |p| career(&p.text, today));
+            let mut career = page.map_or_else(Career::default, |p| career(&p.text, today));
             let line = people::same_name(&member.name, &lines);
             let birth = fix.and_then(|c| c.birth).or(career.birth);
             let Some(birth) = birth.or(line.and_then(|l| l.birth)) else {
@@ -232,9 +232,14 @@ impl Work<'_> {
             });
             let back = member.loan.then_some(self.survey.season as u16 + 1);
             let french = self.page_in_french(title);
-            let foot = french.and_then(|p| people::french_foot(&p.text));
+            let foot = french.as_ref().and_then(|p| people::french_foot(&p.text));
+            let exact = |may| people::french_positions(&french.as_ref()?.text, may);
+            if let Some((positions, left)) = career.vague.and_then(exact) {
+                (career.positions, career.left, career.exact) = (positions, left, true);
+            }
             let career_left = career.left;
             let position = fix.and_then(|c| c.position);
+            career.exact |= position.is_some();
             let position = position.or(career.positions.first().copied());
             let position = position.unwrap_or_else(|| people::position_of(&member.line));
             found.push(Found {
@@ -247,6 +252,11 @@ impl Work<'_> {
                 foot: foot.or(career_left.then_some(Foot::Left)),
                 member,
             });
+        }
+        let squad = found.iter();
+        let squad = squad.map(|f| (f.position, !f.career.exact, f.career.height));
+        for side in people::full_backs(&squad.collect::<Vec<_>>()) {
+            found[side].position = Position::FullBack;
         }
         found
     }

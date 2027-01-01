@@ -162,6 +162,10 @@ pub struct Career {
     pub height: Option<u8>,
     /// His own first.
     pub positions: Vec<Position>,
+    /// Those his own may be, when his box only says "defender".
+    pub vague: Option<&'static [Position]>,
+    /// His page tells his own, one way or another.
+    pub exact: bool,
     /// He plays on the left: "left-back".
     pub left: bool,
     pub seasons: Vec<Season>,
@@ -204,11 +208,14 @@ pub fn career(text: &str, today: Date) -> Career {
     let spells = (1..=40).flat_map(|n| spell(own, n, now));
     seasons.extend(spells.filter(|s| last.is_none_or(|last| s.year > last)));
 
+    let (positions, exact) = exact_positions(&place, &text.to_lowercase());
     let mut found = Career {
         birth: birth(&first(&["birth_date", "dateofbirth"])),
         height: height(&first(&["height"])),
-        positions: positions(&place),
-        left: place.contains("left-back") || place.contains("left back"),
+        left: on_the_left(&place, &text.to_lowercase()),
+        positions,
+        exact,
+        vague: named(&place, &POSITIONS).first().and_then(|w| family(w.0)),
         seasons,
         updated,
         ..Career::default()
@@ -462,23 +469,139 @@ const POSITIONS: [(&str, Position); 38] = {
     ]
 };
 
-/// Those a text names, in its order, once each.
-fn positions(text: &str) -> Vec<Position> {
-    let mut found = Vec::new();
-    let mut rest = text;
-    loop {
-        let places = POSITIONS.iter().filter_map(|(word, position)| {
-            let at = rest.find(word)?;
-            Some((at, usize::MAX - word.len(), *position))
+/// What a page says for want of better, and the positions it may mean.
+const FAMILIES: [(&str, &[Position]); 3] = {
+    use Position::*;
+    [
+        ("defender", &[CentreBack, FullBack]),
+        (
+            "midfielder",
+            &[DefensiveMid, CentralMid, AttackingMid, WideMid, Winger],
+        ),
+        ("forward", &[Striker, Winger]),
+    ]
+};
+
+fn family(word: &str) -> Option<&'static [Position]> {
+    FAMILIES.iter().find(|f| f.0 == word).map(|f| f.1)
+}
+
+/// The positions a box gives. One that only tells a family is the one of it that the page, `text`, names the most, or else
+/// the usual one: whether the first is better than that.
+fn exact_positions(place: &str, text: &str) -> (Vec<Position>, bool) {
+    let (mut found, mut exact) = (Vec::new(), false);
+    for (word, usual) in named(place, &POSITIONS) {
+        let position = family(word).and_then(|may| {
+            let mut said = named(text, &POSITIONS);
+            said.retain(|w| family(w.0).is_none());
+            let times = |p: &Position| said.iter().filter(|w| w.1 == *p).count();
+            let most = may.iter().map(times).max().filter(|most| *most > 0)?;
+            let mut first = may.iter().filter(|p| times(p) == most);
+            first.next().filter(|_| first.next().is_none()).copied()
         });
-        let Some((at, length, position)) = places.min_by_key(|p| (p.0, p.1)) else {
-            return found;
-        };
+        if found.is_empty() {
+            exact = family(word).is_none() || position.is_some();
+        }
+        let position = position.unwrap_or(usual);
         if !found.contains(&position) {
             found.push(position);
         }
-        rest = &rest[at + (usize::MAX - length)..];
     }
+    (found, exact)
+}
+
+/// Those of a squad who play on the sides of the defence, among the centre-backs nothing else tells more of: each is a
+/// position, whether it is a guess, and a height. A squad has as many on the sides as in the middle; the shortest go.
+pub fn full_backs(squad: &[(Position, bool, Option<u8>)]) -> Vec<usize> {
+    let count = |position| squad.iter().filter(|p| p.0 == position).count();
+    let missing = count(Position::CentreBack).saturating_sub(count(Position::FullBack)) / 2;
+    let unsure = (0..squad.len()).filter(|&i| squad[i].0 == Position::CentreBack && squad[i].1);
+    let mut unsure: Vec<usize> = unsure.collect();
+    unsure.sort_by_key(|&i| squad[i].2.unwrap_or(185));
+    unsure.truncate(missing);
+    unsure
+}
+
+/// The positions his page in French gives, one of those he may have first, and whether he is a defender of the left.
+/// `None` when it is as vague.
+pub fn french_positions(text: &str, may: &[Position]) -> Option<(Vec<Position>, bool)> {
+    let text = clean(text);
+    let boxes = wiki::templates(&text, |n| n.starts_with("infobox"));
+    let place = plain(boxes.first()?.1.get("position")).to_lowercase();
+    let mut found: Vec<Position> = Vec::new();
+    for (_, position) in named(&place, &FRENCH_POSITIONS) {
+        if !found.contains(&position) {
+            found.push(position);
+        }
+    }
+    let own = found.iter().position(|p| may.contains(p))?;
+    found[..=own].rotate_right(1);
+    let left = ["arrière gauche", "latéral gauche", "piston gauche"];
+    Some((found, left.iter().any(|w| place.contains(w))))
+}
+
+/// The exact ones only: "défenseur" says no more than a page in English.
+const FRENCH_POSITIONS: [(&str, Position); 24] = {
+    use Position::*;
+    [
+        ("gardien", Goalkeeper),
+        ("défenseur central", CentreBack),
+        ("libéro", CentreBack),
+        ("stoppeur", CentreBack),
+        ("arrière", FullBack),
+        ("latéral", FullBack),
+        ("piston", FullBack),
+        ("défenseur droit", FullBack),
+        ("défenseur gauche", FullBack),
+        ("milieu défensif", DefensiveMid),
+        ("récupérateur", DefensiveMid),
+        ("sentinelle", DefensiveMid),
+        ("milieu central", CentralMid),
+        ("milieu axial", CentralMid),
+        ("relayeur", CentralMid),
+        ("milieu offensif", AttackingMid),
+        ("meneur de jeu", AttackingMid),
+        ("milieu droit", WideMid),
+        ("milieu gauche", WideMid),
+        ("milieu latéral", WideMid),
+        ("ailier", Winger),
+        ("avant-centre", Striker),
+        ("buteur", Striker),
+        ("deuxième attaquant", Striker),
+    ]
+};
+
+/// Whether a defender plays on the left, by his box or else by the rest of his page.
+fn on_the_left(place: &str, text: &str) -> bool {
+    let times = |text: &str, side: &str| {
+        let ways = ["-back", " back", " wing-back", " wing back"];
+        let ways = ways.map(|way| text.matches(&format!("{side}{way}")).count());
+        ways.into_iter().sum::<usize>()
+    };
+    if place.trim() == "defender" {
+        times(text, "left") > times(text, "right")
+    } else {
+        times(place, "left") > 0
+    }
+}
+
+/// Every position a text names, in its order, with the word it has for it.
+fn named(text: &str, words: &[(&'static str, Position)]) -> Vec<(&'static str, Position)> {
+    let mut all: Vec<(usize, &str, Position)> = (words.iter())
+        .flat_map(|&(word, position)| text.match_indices(word).map(move |m| (m.0, word, position)))
+        .collect();
+    all.sort_unstable_by_key(|&(at, word, _)| (at, usize::MAX - word.len()));
+    let mut end = 0;
+    all.retain(|&(at, word, _)| {
+        let new = at >= end;
+        if new {
+            end = at + word.len();
+        }
+        new
+    });
+    all.into_iter()
+        .map(|(_, word, position)| (word, position))
+        .collect()
 }
 
 /// The one of a line of the squad, for want of better.
@@ -573,6 +696,96 @@ mod tests {
     }
 
     #[test]
+    fn a_vague_position_is_read_in_the_text() {
+        let of = |place: &str, text: &str| {
+            let page = format!("{{{{Infobox football biography|position=[[{place}]]}}}}\n{text}");
+            let found = career(&page, date(2026, 12, 31));
+            (found.positions, found.left)
+        };
+        use Position::*;
+        let text = "He plays as a [[defender]], most often a left-back or a left wing-back.\n==Career==\nA centre-back got hurt.";
+        assert_eq!(of("Defender", text), (vec![FullBack], true));
+        let text = "A right-back, he took the place of the left-back. ==Style== A fast full-back.";
+        assert_eq!(of("defender", text), (vec![FullBack], false));
+        assert_eq!(of("Midfielder", "A winger."), (vec![Winger], false));
+        // nothing more, as much of both, a striker in defence, a page that is not vague
+        assert_eq!(of("Defender", "A defender."), (vec![CentreBack], false));
+        let text = "Centre-back or full-back.";
+        assert_eq!(of("Defender", text), (vec![CentreBack], false));
+        assert_eq!(
+            of("Defender", "Hurt by a striker."),
+            (vec![CentreBack], false)
+        );
+        let text = "Once a left-back.";
+        assert_eq!(of("Centre-back", text), (vec![CentreBack], false));
+    }
+
+    #[test]
+    fn a_squad_has_as_many_defenders_on_the_sides_as_in_the_middle() {
+        use Position::*;
+        let sure = |position| (position, false, None);
+        let guess = |height| (CentreBack, true, height);
+        let squad = [
+            guess(Some(191)),
+            sure(Goalkeeper),
+            guess(None),
+            guess(Some(178)),
+            sure(CentreBack),
+            guess(Some(190)),
+        ];
+        assert_eq!(full_backs(&squad), [3, 2]);
+        // one of them is known, those left are sure, enough of them already
+        assert_eq!(
+            full_backs(&[sure(FullBack), guess(None), guess(None), guess(None)]),
+            [1]
+        );
+        assert_eq!(
+            full_backs(&[
+                sure(CentreBack),
+                sure(CentreBack),
+                sure(CentreBack),
+                sure(CentreBack)
+            ]),
+            [0; 0]
+        );
+        assert_eq!(
+            full_backs(&[sure(FullBack), sure(FullBack), guess(None)]),
+            [0; 0]
+        );
+        let of = |text: &str| !career(text, date(2026, 12, 31)).exact;
+        assert!(of("{{Infobox football biography|position=[[Defender]]}}"));
+        assert!(!of(
+            "{{Infobox football biography|position=[[Defender]]}} A centre-back."
+        ));
+        assert!(of(""));
+    }
+
+    #[test]
+    fn a_page_in_french_may_be_more_exact() {
+        use Position::*;
+        let of = |position: &str, box_: &str| {
+            let page = format!("{{{{Infobox football biography|position=[[{box_}]]}}}}");
+            let vague = career(&page, date(2026, 12, 31)).vague?;
+            let page = format!("{{{{Infobox Footballeur\n | position = {position}\n}}}}");
+            french_positions(&page, vague)
+        };
+        let text = "[[Défenseur (football)|Arrière gauche]] ou [[Milieu de terrain|milieu gauche]]";
+        assert_eq!(of(text, "Defender"), Some((vec![FullBack, WideMid], true)));
+        let text = "[[Milieu de terrain]], [[Défenseur central]], [[Latéral droit]]";
+        let own = vec![CentreBack, FullBack];
+        assert_eq!(of(text, "Defender"), Some((own, false)));
+        // as vague, of another family, a page that needs nothing
+        assert_eq!(
+            of("[[Milieu de terrain]], arrière droit", "Midfielder"),
+            None
+        );
+        assert_eq!(of("[[Défenseur (football)|Défenseur]]", "Defender"), None);
+        assert_eq!(of("[[Ailier]]", "Striker"), None);
+        let text = "Ailier droit, [[Attaquant (football)|avant-centre]]";
+        assert_eq!(of(text, "Forward"), Some((vec![Winger, Striker], false)));
+    }
+
+    #[test]
     fn a_table_of_seasons_says_more_than_the_summary() {
         let text = "{{Infobox football biography|years1=2019–2022|clubs1=[[AS Une]]|caps1=50|goals1=5|years2=2022–|clubs2=[[FC Deux]]|caps2=9|goals2=1}}\n\
             ==Career statistics==\n{| class=\"wikitable\"\n|-\n!rowspan=\"2\"|Club\n!rowspan=\"2\"|Season\n!colspan=\"3\"|League\n!colspan=\"2\"|Cup\n|-\n!Division!!Apps!!Goals!!Apps!!Goals\n|-\n\
@@ -615,7 +828,8 @@ mod tests {
         }
         assert_eq!(height("{{convert|6|ft|2|in}}"), Some(188));
         assert_eq!(height("?"), None);
-        let both = positions("attacking midfielder, left winger, right wing-back / second striker");
+        let text = "attacking midfielder, left winger, right wing-back / second striker";
+        let (both, _) = exact_positions(text, "");
         use Position::*;
         assert_eq!(both, [AttackingMid, Winger, FullBack, Striker]);
         assert_eq!(without_year("2019–20 Ligue Une"), "Ligue Une");
