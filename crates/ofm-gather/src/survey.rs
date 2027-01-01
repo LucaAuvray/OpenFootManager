@@ -73,7 +73,7 @@ pub struct Division {
     pub nation: String,
     pub division: u8,
     pub league: String,
-    /// Address of the file of its matches.
+    /// Address of the file of its matches, or the name of one beside the survey.
     pub fixtures: Option<String>,
     clubs: Vec<ClubPage>,
 }
@@ -146,10 +146,16 @@ impl Survey {
             survey.french_wiki.as_ref(),
             survey.spanish_wiki.as_ref(),
         ];
-        let files = survey.divisions.iter().map(|d| d.fixtures.as_ref());
-        for address in wikis.into_iter().chain(files).flatten() {
+        for address in wikis.into_iter().flatten() {
             if !address.starts_with("https://") {
                 return Err(format!("« {address} » : il faut une adresse https://"));
+            }
+        }
+        for file in survey.divisions.iter().filter_map(|d| d.fixtures.as_ref()) {
+            if !file.starts_with("https://") && file.contains([':', '/', '\\']) {
+                return Err(format!(
+                    "« {file} » : il faut une adresse https:// ou un fichier voisin du relevé"
+                ));
             }
         }
         if survey.start >= survey.end {

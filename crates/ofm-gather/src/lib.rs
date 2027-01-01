@@ -88,6 +88,7 @@ pub fn gather(
         tell,
     });
     let mut work = Work {
+        from,
         survey: &survey,
         library,
         french,
@@ -107,6 +108,7 @@ pub fn gather(
 }
 
 struct Work<'a> {
+    from: &'a Path,
     survey: &'a Survey,
     library: Library<'a>,
     french: Option<Library<'a>>,
@@ -556,7 +558,12 @@ impl Work<'_> {
             let Some(address) = &division.fixtures else {
                 continue;
             };
-            let text = self.library.file(address)?;
+            let text = if address.starts_with("https://") {
+                self.library.file(address)?
+            } else {
+                let beside = self.from.with_file_name(address);
+                std::fs::read_to_string(beside).map_err(|e| format!("{address} : {e}"))?
+            };
             let own = |called: &str| {
                 let clubs = division.clubs();
                 let mut own =

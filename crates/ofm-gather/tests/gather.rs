@@ -276,6 +276,31 @@ fn a_survey_makes_players_and_matches() {
     assert_eq!((first.round, first.date.ymd()), (1, (2026, 8, 21)));
     assert_eq!(pack.fixtures[1].date.ymd(), (2027, 1, 17));
 
+    // a calendar made by hand sits beside the survey
+    let address = "https://files.invalid/orv.txt";
+    let cached = c
+        .dir
+        .join("cache")
+        .join(format!("{}.txt", name_of(address)));
+    c.write("orv.txt", &fs::read_to_string(cached).unwrap());
+    let beside = c.dir.join("pack-2");
+    for (name, text) in files.iter().filter(|f| f.0 != "fixtures.csv") {
+        let file = beside.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    c.write("voisin.toml", &SURVEY.replace(address, "orv.txt"));
+    gather(&c.dir.join("voisin.toml"), &beside, data(), &|_| ()).unwrap();
+    assert_eq!(
+        read(&beside).unwrap()["fixtures.csv"],
+        files["fixtures.csv"]
+    );
+    for elsewhere in ["../orv.txt", "http://files.invalid/orv.txt", "C:orv.txt"] {
+        c.write("voisin.toml", &SURVEY.replace(address, elsewhere));
+        let told = gather(&c.dir.join("voisin.toml"), &beside, data(), &|_| ()).unwrap_err();
+        assert!(told[0].text.contains("fichier voisin"), "{told:?}");
+    }
+
     // twice the same, whatever the file it made before has become
     c.write("pack/players.csv", "nation,club\nORV,Marine\n");
     gather(&c.dir.join("releve.toml"), &to, data(), &|_| ()).unwrap();
