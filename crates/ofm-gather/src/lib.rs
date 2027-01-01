@@ -181,9 +181,10 @@ impl Work<'_> {
             let there = there.filter_map(|p| Some(self.library.page(p, Part::Spanish)?.text));
             spanish.fetch(&there.collect::<Vec<_>>(), Part::Whole)?;
         }
-        let squads: Vec<Vec<Found>> = (squads.into_iter().zip(&clubs))
+        let mut squads: Vec<Vec<Found>> = (squads.into_iter().zip(&clubs))
             .map(|(members, (_, club))| self.known(members, club, today))
             .collect();
+        self.part_squads(&mut squads, &clubs);
         let places = self.places(&squads)?;
 
         let mut lines = Vec::new();
@@ -204,6 +205,44 @@ impl Work<'_> {
     fn page_in_french(&self, page: &str) -> Option<fetch::Page> {
         let title = self.title_in_french(page)?;
         self.french.as_ref()?.page(&title, Part::Whole)
+    }
+
+    /// Someone two squads list plays for one of these clubs: the one that has him on loan, then the one his page names, then
+    /// the first.
+    fn part_squads(&mut self, squads: &mut [Vec<Found>], clubs: &[(&Division, &ClubPage)]) {
+        let mut claims: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+        let mut gone: BTreeSet<(usize, usize)> = BTreeSet::new();
+        let claim = |(s, i): (usize, usize)| {
+            let (found, club) = (&squads[s][i], clubs[s].1);
+            let page = self.library.page(&club.page, Part::Whole).map(|p| p.title);
+            let named = (found.career.club.as_ref()).is_some_and(|own| {
+                [Some(&club.page), page.as_ref()].contains(&Some(own)) || *own == club.name
+            });
+            (found.member.loan, named)
+        };
+        for (s, squad) in squads.iter().enumerate() {
+            for (i, found) in squad.iter().enumerate() {
+                let name = &found.member.name;
+                let born = format!("{} {:?}", simple(name), found.birth.ymd());
+                let keys: Vec<String> = found.member.page.iter().cloned().chain([born]).collect();
+                let here = (s, i);
+                let before = keys.iter().find_map(|k| claims.get(k).copied());
+                let kept = before.filter(|b| claim(*b) >= claim(here)).unwrap_or(here);
+                if let Some(before) = before {
+                    gone.insert(if kept == here { before } else { here });
+                    let say = format!(
+                        "{name} : dans deux effectifs, gardé à {}",
+                        clubs[kept.0].1.name
+                    );
+                    self.report.warnings.push(say);
+                }
+                claims.extend(keys.into_iter().map(|k| (k, kept)));
+            }
+        }
+        for (s, squad) in squads.iter_mut().enumerate() {
+            let mut at = 0..;
+            squad.retain(|_| !gone.contains(&(s, at.next().expect("without end"))));
+        }
     }
 
     /// The members of a squad whose pages say enough.
@@ -233,7 +272,9 @@ impl Work<'_> {
             if fix.is_some_and(|c| c.leave_out) {
                 continue;
             }
-            let page = self.library.page(title, Part::Whole);
+            // without a link, a page under his name is that of someone else
+            let own = member.page.as_deref();
+            let page = own.and_then(|own| self.library.page(own, Part::Whole));
             let mut career = page.map_or_else(Career::default, |p| career(&p.text, today));
             let line = people::same_name(&member.name, &lines);
             let birth = fix.and_then(|c| c.birth).or(career.birth);
@@ -254,7 +295,7 @@ impl Work<'_> {
                 (first.to_owned(), last.to_owned())
             });
             let back = member.loan.then_some(self.survey.season as u16 + 1);
-            let french = self.page_in_french(title);
+            let french = own.and_then(|own| self.page_in_french(own));
             let foot = french.as_ref().and_then(|p| people::french_foot(&p.text));
             let exact = |may| people::french_positions(&french.as_ref()?.text, may);
             if let Some((positions, left)) = career.vague.and_then(exact) {

@@ -33,10 +33,14 @@ pub enum Captain {
 /// Fewer players make a section on loans or on an academy.
 const SQUAD: usize = 11;
 
-/// The players of the first section that lists a squad.
+/// The players of the first section that lists a squad, save those it says are lent to another club.
 pub fn squad(text: &str) -> Vec<Member> {
     let lines = first_squad(&clean(text), is_player);
-    lines.iter().map(member).collect()
+    let lent = |line: &&Template| {
+        let other = plain(line.get("other")).to_lowercase();
+        other.contains("on loan to") || other.starts_with("at ") && other.contains(" until ")
+    };
+    lines.iter().filter(|l| !lent(l)).map(member).collect()
 }
 
 fn is_player(template: &str) -> bool {
@@ -196,6 +200,8 @@ pub struct Career {
     pub positions: Vec<Position>,
     /// Those his own may be, when his box only says "defender".
     pub vague: Option<&'static [Position]>,
+    /// The title of the page of his club.
+    pub club: Option<String>,
     /// His page tells his own, one way or another.
     pub exact: bool,
     /// He plays on the left: "left-back".
@@ -248,6 +254,7 @@ pub fn career(text: &str, today: Date) -> Career {
         positions,
         exact,
         vague: named(&place, &POSITIONS).first().and_then(|w| family(w.0)),
+        club: link(&first(&["currentclub", "current_club"])).map(|(page, _)| page),
         seasons,
         updated,
         ..Career::default()
@@ -660,7 +667,9 @@ mod tests {
         let few: String = (0..3).map(line).collect();
         let many: String = (0..11).map(line).collect();
         let text = format!(
-            "== Prêts ==\n{few}== Équipe ==\n{{{{Football squad player|no=1|nat=tir|pos=GK|name=[[Ilo Tarec (gardien)|Ilo Tarec]]|other=[[Captain|captain]]}}}}\n{many}\n== Réserve ==\n{many}"
+            "== Prêts ==\n{few}== Équipe ==\n{{{{Football squad player|no=1|nat=tir|pos=GK|name=[[Ilo Tarec (gardien)|Ilo Tarec]]|other=[[Captain|captain]]}}}}\n{many}\n\
+             {{{{fs player|no=40|nat=ORV|pos=MF|name=[[Parti]]|other=at [[Port FC|Port]] until 30 June 2027}}}}\n\
+             {{{{fs player|no=41|nat=ORV|pos=MF|name=[[Loué]]|other=on loan to [[Port FC|Port]]}}}}\n== Réserve ==\n{many}"
         );
         let squad = squad(&text);
         assert_eq!(squad.len(), 12);

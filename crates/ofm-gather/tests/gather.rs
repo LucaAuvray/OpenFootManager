@@ -320,6 +320,40 @@ fn a_squad_in_spanish_comes_before_the_one_in_french() {
 }
 
 #[test]
+fn someone_in_two_squads_plays_for_one_club() {
+    let c = case("twice");
+    let file = c.dir.join("cache/page-Dockers.txt");
+    let more = "{{fs player|nat=TRN|pos=FW|name=[[Ilo (joueur)|Ilo]]|other=on loan from [[Marine]]}}\n\
+        {{fs player|nat=ORV|pos=GK|name=[[Ossian Vell]]}}\n\
+        {{fs player|nat=ORV|pos=DF|name=[[Marine 3]]}}\n\
+        {{fs player|nat=ORV|pos=DF|name=Marine 4}}\n";
+    fs::write(&file, fs::read_to_string(&file).unwrap() + more).unwrap();
+    let vell = "{{Infobox football biography\n|currentclub=[[Dockers|Les Dockers]]\n|years1=2023–2025|clubs1=[[Vieux Club]]|caps1=20|goals1=0\n}}";
+    c.page("page", "Ossian Vell", "Ossian Vell", vell);
+    let to = c.dir.join("pack");
+    let report = gather(&c.dir.join("releve.toml"), &to, data(), &|_| ()).unwrap();
+    let pack = Pack::parse(&read(&to).unwrap()).unwrap();
+    let clubs = |name: &str| -> Vec<&str> {
+        let own = pack.players.iter().filter(|l| l.player.last_name == name);
+        own.map(|l| l.club.as_str()).collect()
+    };
+    assert_eq!(clubs("Ilo"), ["Dockers"], "il y est en prêt");
+    assert_eq!(clubs("Vell-Aro"), ["Dockers"], "sa page le dit");
+    assert_eq!(clubs("3"), ["Marine", "Dockers"], "deux noms différents");
+    let third = |l: &&PlayerLine| l.player.first_name == "Marine" && l.player.last_name == "3";
+    let third: Vec<&PlayerLine> = pack.players.iter().filter(third).collect();
+    assert_eq!(third.len(), 1);
+    assert_eq!(third[0].club, "Marine", "le premier des deux");
+    // a name without a link is not the one who has a page under that name
+    assert!(report.left_out.contains(&"Marine 4 (Dockers)".to_owned()));
+    assert!(
+        (report.warnings).contains(&"Ilo : dans deux effectifs, gardé à Dockers".to_owned()),
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[test]
 fn what_cannot_be_read_is_said() {
     let c = case("wrong");
     let to = c.dir.join("pack");
