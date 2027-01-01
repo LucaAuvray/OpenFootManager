@@ -47,6 +47,15 @@ pub enum Via {
         competition: u8,
         stage: Stage,
     },
+    LeagueCup,
+}
+
+/// The winners of the cups of a nation that give a place.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Winners {
+    pub cup: Option<u32>,
+    /// Of the cup of the leagues: it has the last place.
+    pub league_cup: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -128,8 +137,21 @@ pub fn domestic_berths(conf: &Confederation, access: AccessRank) -> Vec<(Berth, 
     berths
 }
 
+/// The most clubs of one nation that may be engaged: the places of the best served one and the titleholders.
+pub fn most_engaged(conf: &Confederation) -> usize {
+    let places = (1..=u8::MAX).map(|rank| {
+        let access = AccessRank {
+            rank,
+            cup_rank: rank,
+            performance: true,
+        };
+        domestic_berths(conf, access).len()
+    });
+    places.max().unwrap_or(0) + conf.competitions.len()
+}
+
 /// Berths of one nation's clubs, best first, and the competitions whose titleholder berth is
-/// freed. `table` lists the top division by final position, `cup` is the cup winner, `holders`
+/// freed. `table` lists the top division by final position, `winners` those of its cups, `holders`
 /// the `(competition, team)` titleholders of this nation.
 ///
 /// A cup or league place its owner does not need goes down the table. A titleholder that enters
@@ -138,7 +160,7 @@ pub fn allocate(
     conf: &Confederation,
     access: AccessRank,
     table: &[u32],
-    cup: Option<u32>,
+    winners: Winners,
     holders: &[(u8, u32)],
 ) -> (Vec<Allocated>, Vec<u8>) {
     let berths = domestic_berths(conf, access);
@@ -146,7 +168,7 @@ pub fn allocate(
     let mut out: Vec<Allocated> = Vec::new();
 
     let cup_place = berths.iter().position(|(_, place)| *place == Place::Cup);
-    if let (Some(team), Some(i)) = (cup, cup_place) {
+    if let (Some(team), Some(i)) = (winners.cup, cup_place) {
         // Berths before the cup place are at least as good: the winner keeps one if it ranks
         // high enough, and the cup place then goes down the table with the others.
         if !table.iter().take(i).any(|&t| t == team) {
@@ -159,15 +181,26 @@ pub fn allocate(
         }
     }
     let cup_taker = out.first().map(|a| a.team);
+    // Likewise for the last place, unless a better one is his already.
+    if let (Some(team), Some(&(berth, _))) = (winners.league_cup, pot.last()) {
+        let league = table.iter().filter(|t| Some(**t) != cup_taker);
+        if Some(team) != cup_taker && !league.take(pot.len() - 1).any(|&t| t == team) {
+            pot.pop();
+            out.push(Allocated {
+                team,
+                berth,
+                via: Via::LeagueCup,
+            });
+        }
+    }
+    let taken: Vec<u32> = out.iter().map(|a| a.team).collect();
     let own = |position: u8| {
         berths
             .iter()
             .find(|(_, place)| *place == Place::League(position))
             .map(|(berth, _)| *berth)
     };
-    let takers = (1u8..)
-        .zip(table)
-        .filter(|&(_, &team)| Some(team) != cup_taker);
+    let takers = (1u8..).zip(table).filter(|(_, team)| !taken.contains(team));
     for ((position, &team), &(berth, place)) in takers.zip(&pot) {
         let via = match place {
             Place::Performance => Via::Performance { position },
@@ -224,6 +257,13 @@ mod tests {
         (1..=n).collect()
     }
 
+    fn won(cup: u32) -> Winners {
+        Winners {
+            cup: Some(cup),
+            league_cup: None,
+        }
+    }
+
     fn ids(a: &[Allocated]) -> Vec<(u32, u8, Via)> {
         let mut v: Vec<_> = a
             .iter()
@@ -235,7 +275,7 @@ mod tests {
 
     #[test]
     fn plain_season_gives_each_place_to_its_position() {
-        let (got, vacated) = allocate(&conf(), nation(1, false), &table(20), Some(9), &[]);
+        let (got, vacated) = allocate(&conf(), nation(1, false), &table(20), won(9), &[]);
         assert!(vacated.is_empty());
         assert_eq!(
             ids(&got),
@@ -253,35 +293,70 @@ mod tests {
 
     #[test]
     fn cup_winner_already_qualified_passes_its_place_down() {
-        let (got, _) = allocate(&conf(), nation(1, false), &table(20), Some(3), &[]);
+        let (got, _) = allocate(&conf(), nation(1, false), &table(20), won(3), &[]);
         assert!(ids(&got).contains(&(6, 1, PassedDown { position: 6 })));
         assert!(ids(&got).contains(&(7, 2, PassedDown { position: 7 })));
     }
 
     #[test]
     fn cup_winner_with_a_lesser_league_place_takes_the_cup_place() {
-        let (got, _) = allocate(&conf(), nation(1, false), &table(20), Some(6), &[]);
+        let (got, _) = allocate(&conf(), nation(1, false), &table(20), won(6), &[]);
         assert!(ids(&got).contains(&(6, 1, Cup)));
         assert!(ids(&got).contains(&(7, 2, PassedDown { position: 7 })));
     }
 
     #[test]
     fn cup_winner_outside_the_top_division_qualifies() {
-        let (got, _) = allocate(&conf(), nation(1, false), &table(20), Some(99), &[]);
+        let (got, _) = allocate(&conf(), nation(1, false), &table(20), won(99), &[]);
         assert!(ids(&got).contains(&(99, 1, Cup)));
         assert_eq!(got.len(), 7);
     }
 
+    /// With the winners of the two cups.
+    fn both(cup: u32, league_cup: u32) -> Vec<(u32, u8, Via)> {
+        let winners = Winners {
+            cup: Some(cup),
+            league_cup: Some(league_cup),
+        };
+        ids(&allocate(&conf(), nation(1, false), &table(20), winners, &[]).0)
+    }
+
+    #[test]
+    fn league_cup_winner_takes_the_last_place_when_it_has_none() {
+        let got = both(9, 12);
+        assert!(got.contains(&(12, 2, LeagueCup)) && got.contains(&(9, 1, Cup)));
+        assert!(got.iter().all(|x| x.0 != 6) && got.len() == 7);
+        // out of the top division
+        assert!(both(9, 99).contains(&(99, 2, LeagueCup)));
+        // the sixth would have had that place anyway
+        assert!(both(9, 6).contains(&(6, 2, LeagueCup)));
+    }
+
+    #[test]
+    fn league_cup_winner_already_qualified_leaves_the_place_to_the_league() {
+        assert_eq!(
+            both(9, 2),
+            ids(&allocate(&conf(), nation(1, false), &table(20), won(9), &[]).0)
+        );
+        // it won both cups, second in the league: two places go down the table
+        let got = both(2, 2);
+        assert!(got.contains(&(6, 1, PassedDown { position: 6 })));
+        assert!(got.contains(&(7, 2, PassedDown { position: 7 })));
+        // winner of both, far from the places: one is enough
+        let got = both(15, 15);
+        assert!(got.contains(&(15, 1, Cup)) && got.contains(&(6, 2, League { position: 6 })));
+    }
+
     #[test]
     fn performance_spot_goes_to_fifth() {
-        let (got, _) = allocate(&conf(), nation(1, true), &table(20), Some(9), &[]);
+        let (got, _) = allocate(&conf(), nation(1, true), &table(20), won(9), &[]);
         assert!(ids(&got).contains(&(5, 0, Performance { position: 5 })));
         assert!(ids(&got).contains(&(6, 1, PassedDown { position: 6 })));
     }
 
     #[test]
     fn fifth_keeps_the_performance_spot_when_it_also_won_the_cup() {
-        let (got, _) = allocate(&conf(), nation(1, true), &table(20), Some(5), &[]);
+        let (got, _) = allocate(&conf(), nation(1, true), &table(20), won(5), &[]);
         assert!(ids(&got).contains(&(5, 0, Performance { position: 5 })));
         assert!(ids(&got).contains(&(7, 1, PassedDown { position: 7 })));
         assert!(ids(&got).contains(&(8, 2, PassedDown { position: 8 })));
@@ -290,11 +365,11 @@ mod tests {
     #[test]
     fn club_takes_only_its_best_berth() {
         // Holder of the first competition, second in its league: the title berth is freed.
-        let (got, vacated) = allocate(&conf(), nation(1, false), &table(20), Some(9), &[(0, 2)]);
+        let (got, vacated) = allocate(&conf(), nation(1, false), &table(20), won(9), &[(0, 2)]);
         assert_eq!(vacated, [0]);
         assert_eq!(got.iter().filter(|a| a.team == 2).count(), 1);
         // Same holder, eighth: it takes the title berth, national places do not move.
-        let (got, vacated) = allocate(&conf(), nation(1, false), &table(20), Some(9), &[(0, 8)]);
+        let (got, vacated) = allocate(&conf(), nation(1, false), &table(20), won(9), &[(0, 8)]);
         assert!(vacated.is_empty());
         assert!(ids(&got).contains(&(8, 0, Titleholder { competition: 0 })));
         assert_eq!(got.len(), 8);
@@ -304,7 +379,7 @@ mod tests {
     fn titleholder_loses_its_lesser_national_place_for_everyone() {
         // As in 2021: the holder of the second competition finished in the place worth the third
         // one; the next club did not inherit it.
-        let (got, vacated) = allocate(&conf(), nation(1, false), &table(20), Some(9), &[(1, 6)]);
+        let (got, vacated) = allocate(&conf(), nation(1, false), &table(20), won(9), &[(1, 6)]);
         assert!(vacated.is_empty());
         assert!(ids(&got).contains(&(6, 0, Titleholder { competition: 1 })));
         assert!(got.iter().all(|a| a.berth.competition != 2 && a.team != 7));
@@ -312,7 +387,13 @@ mod tests {
 
     #[test]
     fn short_table_leaves_places_empty() {
-        let (got, _) = allocate(&conf(), nation(1, false), &table(3), None, &[]);
+        let (got, _) = allocate(
+            &conf(),
+            nation(1, false),
+            &table(3),
+            Winners::default(),
+            &[],
+        );
         assert_eq!(got.len(), 3);
     }
 

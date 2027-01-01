@@ -301,11 +301,11 @@ pub(crate) fn match_lines(w: &World, matches: &[FixtureId]) -> Vec<String> {
         .collect()
 }
 
-/// Winner of the edition of `kind` (top division for a league) of a season, if there is one.
-pub fn winner(w: &World, season: SeasonId, kind: CompetitionKind) -> Option<String> {
+/// Winner of the edition of `kind` and `tier` of a season, if there is one.
+pub fn winner(w: &World, season: SeasonId, kind: CompetitionKind, tier: u8) -> Option<String> {
     let edition = w.editions_of_season(season).iter().copied().find(|&e| {
         let c = competition_of(w, e);
-        c.kind == kind && (kind != CompetitionKind::League || c.tier == 1)
+        (c.kind, c.tier) == (kind, tier)
     })?;
     let first = |o: &&Outcome| match kind {
         CompetitionKind::League => o.position == 1,
@@ -373,12 +373,13 @@ pub fn honours_lines(w: &World, nation: NationId) -> Vec<String> {
             ""
         };
         lines.push(format!("  Saison {}{note}", season_label(season)));
-        for (label, kind) in [
-            ("Champion", CompetitionKind::League),
-            ("Coupe", CompetitionKind::Cup),
-            ("Supercoupe", CompetitionKind::Supercup),
+        for (label, kind, tier) in [
+            ("Champion", CompetitionKind::League, 1),
+            ("Coupe", CompetitionKind::Cup, 0),
+            ("Coupe de la ligue", CompetitionKind::Cup, 1),
+            ("Supercoupe", CompetitionKind::Supercup, 0),
         ] {
-            if let Some(team) = winner(w, s, kind) {
+            if let Some(team) = winner(w, s, kind, tier) {
                 lines.push(format!("    {label} : {team}"));
             }
         }

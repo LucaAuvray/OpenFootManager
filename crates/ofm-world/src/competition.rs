@@ -182,7 +182,7 @@ impl World {
             model.season_end.resolve(year),
         );
         let sizes: Vec<u32> = tiers.iter().map(|t| t.len() as u32).collect();
-        let cup_rounds = cup_shape(&sizes, &profile.cup.entry_rounds).entry_round;
+        let cup_rounds = cup_shape(&sizes, &profile.cup).entry_round;
         let supercup = previous.map_or_else(Vec::new, |s| {
             let (league, cup) = self.honours(s);
             supercup_teams(&league, &cup, profile.supercup.format)
@@ -203,7 +203,7 @@ impl World {
                     let teams = tiers[tier - 1].iter().map(|&t| (t, 1, tier as u16));
                     self.add_edition_with(competition, season, teams);
                 }
-                CompetitionKind::Cup => {
+                CompetitionKind::Cup if tier == 0 => {
                     let teams = tiers.iter().zip(&cup_rounds).zip(1..).flat_map(
                         |((teams, &round), division)| {
                             teams.iter().map(move |&t| (t, round, division))
@@ -215,6 +215,8 @@ impl World {
                     let teams = (1..).zip(&supercup).map(|(seed, &t)| (t, 1, seed));
                     self.add_edition_with(competition, season, teams);
                 }
+                // its clubs enter with its first draw, once the continental season is open
+                CompetitionKind::Cup => self.add_edition_with(competition, season, []),
                 // `tier` is the upper division: both exist when the lower one, `tier + 1`, does
                 CompetitionKind::Playoff if tier < tiers.len() => {
                     self.add_edition_with(competition, season, []);
@@ -271,9 +273,12 @@ impl World {
         )
     }
 
-    /// Biggest stadium among the clubs of `nation`; the lowest id on a tie.
-    /// Panics if the nation has no club.
+    /// The ground of `nation`, or else the biggest one of its clubs; the lowest id on a tie.
+    /// Panics if the nation has neither.
     pub fn national_stadium(&self, nation: NationId) -> StadiumId {
+        if let Some(own) = self.nations[nation.index()].stadium {
+            return own;
+        }
         // shortcut: scans every club, called once per final; index it if it gets hot
         self.clubs
             .iter()

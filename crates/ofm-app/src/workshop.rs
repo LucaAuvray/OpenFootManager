@@ -496,6 +496,7 @@ impl Open {
             ui.end_row();
             optional(ui, "Coupe", &mut n.cup);
             optional(ui, "Supercoupe", &mut n.supercup);
+            optional(ui, "Coupe de la ligue", &mut n.league_cup);
         });
         ui.label(RichText::new("Divisions, la plus haute d'abord").strong());
         let mut gone = None;

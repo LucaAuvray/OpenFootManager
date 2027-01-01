@@ -253,6 +253,8 @@ pub struct Finance {
     /// Prize of the winner of a cup, as a share of the mean revenue of the first division: half as
     /// much for each round before.
     pub cup: u16,
+    /// Likewise, that of the cup of the leagues.
+    pub league_cup: u16,
 }
 
 impl Finance {

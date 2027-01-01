@@ -41,3 +41,4 @@ parachute = [500, 350]
 relegation_cut = 350
 promotion_raise = 250
 cup = 8
+league_cup = 1

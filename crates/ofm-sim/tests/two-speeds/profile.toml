@@ -1,0 +1,46 @@
+name = "five-tiers"
+tie_breakers = ["goal_difference", "goals_for", "head_to_head_points", "wins"]
+last_resort = "decider"
+pyramid = { top = 20, lower = 24, min = 10 }
+cup = { entry_rounds = [3, 3], full = { round = 3, clubs = 64 }, neutral_semi_finals = true }
+supercup = { format = "two", timing = "opening" }
+
+[league_cup]
+divisions = 4
+entry_rounds = [3, 2, 2, 2]
+full = { round = 4, clubs = 32 }
+continental_round = 4
+two_legged_semi_finals = true
+continental_place = true
+tie = "penalties"
+
+[[boundaries]]
+down = 3
+up = 2
+playoff = [
+  { seats = [{ side = "lower", rank = 5 }, { side = "lower", rank = 6 }, { side = "lower", rank = 7 }, { side = "lower", rank = 8 }], legs = 1 },
+  { seats = [{ side = "lower", rank = 3 }, { side = "lower", rank = 4 }], legs = 2 },
+  { seats = [], legs = 1, neutral = true },
+]
+[[boundaries]]
+down = 3
+up = 2
+playoff = [
+  { seats = [{ side = "lower", rank = 3 }, { side = "lower", rank = 4 }, { side = "lower", rank = 5 }, { side = "lower", rank = 6 }], legs = 2 },
+  { seats = [], legs = 1, neutral = true },
+]
+[[boundaries]]
+down = 4
+up = 3
+playoff = [
+  { seats = [{ side = "lower", rank = 4 }, { side = "lower", rank = 5 }, { side = "lower", rank = 6 }, { side = "lower", rank = 7 }], legs = 2 },
+  { seats = [], legs = 1, neutral = true },
+]
+[[boundaries]]
+down = 2
+up = 1
+playoff = [
+  { seats = [{ side = "lower", rank = 4 }, { side = "lower", rank = 5 }, { side = "lower", rank = 6 }, { side = "lower", rank = 7 }], legs = 1 },
+  { seats = [{ side = "lower", rank = 2 }, { side = "lower", rank = 3 }], legs = 1 },
+  { seats = [], legs = 1, neutral = true },
+]

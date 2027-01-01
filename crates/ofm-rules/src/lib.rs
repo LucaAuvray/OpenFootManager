@@ -22,7 +22,8 @@ mod stage_plan;
 mod tactics;
 
 pub use access::{
-    AccessRank, Allocated, Berth, Place, Via, access_rank, allocate, berth_order, domestic_berths,
+    AccessRank, Allocated, Berth, Place, Via, Winners, access_rank, allocate, berth_order,
+    domestic_berths, most_engaged,
 };
 pub use bracket::{
     Places, bracket_size, draw_bracket, draw_playoffs, knockout_stages, playoff_pairs,
@@ -49,8 +50,8 @@ pub use economy::{
     AnswerRules, Control, Curve, Finance, Market, Prizes, Registration, Seller, TransferWindow,
 };
 pub use format::{
-    CupShape, check_nation, cup_shape, draw_pairs, draw_seeded_ties, pyramid_sizes, seat_position,
-    seeded_pairs,
+    CupFill, CupShape, check_nation, cup_fill, cup_shape, cup_survivors, draw_apart, draw_pairs,
+    draw_seeded_ties, pyramid_sizes, seat_position, seeded_pairs,
 };
 pub use international::{
     CallUpRules, International, NationRankingRules, NationsCompetition, NationsFormat,
@@ -70,10 +71,10 @@ pub use player::{Attr, Position};
 pub use positions::Positions;
 pub use ranking::{Played, Ranking, Row, Separator, Split, rank, rank_from};
 pub use rules::{
-    Balance, Boundary, CalendarModel, Criterion, CupRules, Defaults, Discipline, LastResort,
-    NationLevel, NationProfile, PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, Side,
-    Squad, SupercupDates, SupercupFormat, SupercupRules, SupercupTiming, Tie, WeekendDay,
-    playoff_winners,
+    Balance, Boundary, CalendarModel, Criterion, CupRules, Defaults, Discipline, FullRound,
+    LastResort, LowerDivisions, NationLevel, NationProfile, PlayoffRound, Points, Pyramid, RuleSet,
+    RulesError, Seat, Side, Squad, SupercupDates, SupercupFormat, SupercupRules, SupercupTiming,
+    Tie, WeekendDay, playoff_winners,
 };
 pub use schedule::round_robin;
 pub use scouting::ScoutingRules;

@@ -9,8 +9,21 @@ use crate::ids::*;
 use crate::model::*;
 use crate::world::World;
 
+/// The place its content gives to each club that has one; `tiers` as for `invent_previous_season`.
+pub(crate) fn given(
+    plan: &NationPlan,
+    tiers: &[Vec<TeamId>],
+    place: fn(&ClubContent) -> Option<u8>,
+) -> Vec<(u8, TeamId)> {
+    let divisions = plan.given.into_iter().flat_map(|g| &g.divisions);
+    let clubs = (divisions.zip(tiers)).flat_map(|(d, teams)| d.given.iter().zip(teams));
+    clubs
+        .filter_map(|(c, team)| Some((place(c)?, *team)))
+        .collect()
+}
+
 /// Adds the closed, synthetic season of a nation starting in `year`: the top league's
-/// standings and the cup's winner and finalist, drawn by reputation where its content does not give them, so that the
+/// standings and the winner and finalist of each cup, drawn by reputation where its content does not give them, so that the
 /// first supercup and the first continental season have their participants. `tiers` holds the senior teams of each
 /// division, top first, the clubs given before the others.
 pub(crate) fn invent_previous_season(
@@ -21,13 +34,6 @@ pub(crate) fn invent_previous_season(
     tiers: &[Vec<TeamId>],
 ) -> SeasonId {
     let nation = plan.nation;
-    let given = |place: fn(&ClubContent) -> Option<u8>| -> Vec<(u8, TeamId)> {
-        let divisions = plan.given.into_iter().flat_map(|g| &g.divisions);
-        let clubs = (divisions.zip(tiers)).flat_map(|(d, teams)| d.given.iter().zip(teams));
-        clubs
-            .filter_map(|(c, team)| Some((place(c)?, *team)))
-            .collect()
-    };
     let mut rng = stream(seed, KIND_HISTORY, nation.index());
     let n = &w.nations[nation.index()];
     let model = &w.rules.calendars[usize::from(n.calendar)];
@@ -36,20 +42,15 @@ pub(crate) fn invent_previous_season(
         model.season_end.resolve(year),
     );
     let sizes: Vec<u32> = tiers.iter().map(|t| t.len() as u32).collect();
-    let entry_rounds = &w.rules.profiles[usize::from(n.profile)].cup.entry_rounds;
-    let cup_rounds = cup_shape(&sizes, entry_rounds).entry_round;
-    // The first league of a nation is its top division.
-    let competition = |kind| {
-        w.competitions_of(nation)
-            .iter()
-            .copied()
-            .find(|c| w.competitions[c.index()].kind == kind)
-            .expect("the generator creates every competition of a nation")
+    let cup_rounds = cup_shape(&sizes, &w.rules.profiles[usize::from(n.profile)].cup).entry_round;
+    let of_kind = |kind| -> Vec<CompetitionId> {
+        let all = w.competitions_of(nation).iter().copied();
+        all.filter(|c| w.competitions[c.index()].kind == kind)
+            .collect()
     };
-    let (league, cup) = (
-        competition(CompetitionKind::League),
-        competition(CompetitionKind::Cup),
-    );
+    // The first league of a nation is its top division, its first cup the national one.
+    let league = of_kind(CompetitionKind::League)[0];
+    let cups = of_kind(CompetitionKind::Cup);
     let season = w.add_season(Season {
         nation: Some(nation),
         start,
@@ -60,7 +61,7 @@ pub(crate) fn invent_previous_season(
     });
 
     let top = draw_by_reputation(w, &mut rng, &tiers[0], tiers[0].len());
-    let top = with_given(top, &given(|c| c.last_season));
+    let top = with_given(top, &given(plan, tiers, |c| c.last_season));
     let edition = w.add_edition(Edition {
         competition: league,
         season,
@@ -82,42 +83,45 @@ pub(crate) fn invent_previous_season(
     }
 
     let pool: Vec<TeamId> = tiers.iter().take(2).flatten().copied().collect();
-    let finalists = draw_by_reputation(w, &mut rng, &pool, 2);
-    let finalists = with_given(finalists, &given(|c| c.last_cup));
-    let edition = w.add_edition(Edition {
-        competition: cup,
-        season,
-    });
-    for (position, team) in (1..).zip(finalists) {
-        let division = tiers.iter().position(|t| t.contains(&team));
-        let division = division.expect("a club of the nation");
-        w.add_entry(Entry {
-            team,
-            edition,
-            round: cup_rounds[division],
-            seed: division as u16 + 1,
-            cards: 0,
+    let places: [fn(&ClubContent) -> Option<u8>; 2] = [|c| c.last_cup, |c| c.last_league_cup];
+    for (cup, place) in cups.into_iter().zip(places) {
+        let finalists = draw_by_reputation(w, &mut rng, &pool, 2);
+        let finalists = with_given(finalists, &given(plan, tiers, place));
+        let edition = w.add_edition(Edition {
+            competition: cup,
+            season,
         });
-        let reason = if position == 1 {
-            Reason::Won { fixture: None }
-        } else {
-            Reason::Eliminated {
-                round: 0,
-                fixture: None,
-            }
-        };
-        w.add_outcome(Outcome {
-            team,
-            edition,
-            position,
-            reason,
-        });
+        for (position, team) in (1..).zip(finalists) {
+            let division = tiers.iter().position(|t| t.contains(&team));
+            let division = division.expect("a club of the nation");
+            w.add_entry(Entry {
+                team,
+                edition,
+                round: cup_rounds[division],
+                seed: division as u16 + 1,
+                cards: 0,
+            });
+            let reason = if position == 1 {
+                Reason::Won { fixture: None }
+            } else {
+                Reason::Eliminated {
+                    round: 0,
+                    fixture: None,
+                }
+            };
+            w.add_outcome(Outcome {
+                team,
+                edition,
+                position,
+                reason,
+            });
+        }
     }
     season
 }
 
 /// Puts teams at the places they are `given`, 1 for the first; the `drawn` ones have the others, in their order.
-fn with_given(drawn: Vec<TeamId>, given: &[(u8, TeamId)]) -> Vec<TeamId> {
+pub(crate) fn with_given(drawn: Vec<TeamId>, given: &[(u8, TeamId)]) -> Vec<TeamId> {
     let places = drawn.len();
     let mut others = drawn
         .into_iter()

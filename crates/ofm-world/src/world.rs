@@ -479,6 +479,12 @@ impl World {
                 i,
                 "calendrier inconnu",
             )?;
+            ensure(
+                (n.stadium).is_none_or(|s| s.index() < self.stadiums.len()),
+                "nations",
+                i,
+                "stade inconnu",
+            )?;
         }
         for (i, c) in self.cities.iter().enumerate() {
             ensure(name(c.name), "cities", i, "nom inconnu")?;
@@ -878,6 +884,7 @@ pub(crate) fn tiny_world() -> World {
             calendar: 0,
             strength: 1,
             transfers_from: None,
+            stadium: None,
         }],
         cities: vec![City {
             name: city,

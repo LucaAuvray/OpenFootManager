@@ -336,10 +336,12 @@ fn relaxed_line(w: &World, edition: EditionId) -> Option<String> {
     })
 }
 
-/// The winner of the national cup of a season.
-fn cup_winner(w: &World, season: SeasonId) -> Option<TeamId> {
-    let cup = (w.editions_of_season(season).iter())
-        .find(|&&e| competition_of(w, e).kind == CompetitionKind::Cup)?;
+/// The winner of a cup of a season: 0 for the national one, 1 for that of the leagues.
+fn cup_winner(w: &World, season: SeasonId, tier: u8) -> Option<TeamId> {
+    let cup = (w.editions_of_season(season).iter()).find(|&&e| {
+        let c = competition_of(w, e);
+        (c.kind, c.tier) == (CompetitionKind::Cup, tier)
+    })?;
     let mut outcomes = w.outcomes_of(*cup).iter().map(|o| &w.outcomes[o.index()]);
     Some(
         outcomes
@@ -348,11 +350,20 @@ fn cup_winner(w: &World, season: SeasonId) -> Option<TeamId> {
     )
 }
 
-/// A place goes down the table when the cup winner is already better placed, or when a club took
+/// Whether the cup of the leagues of a nation gives one of its places.
+fn second_cup_counts(w: &World, nation: NationId) -> bool {
+    let profile = &w.rules.profiles[usize::from(w.nations[nation.index()].profile)];
+    let cup = profile.league_cup.as_ref();
+    cup.is_some_and(|cup| cup.continental_place)
+}
+
+/// A place goes down the table when the winner of a cup is already better placed, or when a club took
 /// the performance spot of the nation instead of its own place.
 fn passed_down_text(w: &World, team: TeamId, position: u8, year: i32) -> String {
-    let season = qualifying_season(w, w.nation_of_team(team), year);
-    let winner = season.and_then(|s| cup_winner(w, s)).filter(|&winner| {
+    let nation = w.nation_of_team(team);
+    let season = qualifying_season(w, nation, year);
+    let second = second_cup_counts(w, nation);
+    let better = |winner: &TeamId| {
         let leagues = season.map_or(&[][..], |s| w.editions_of_season(s));
         let mut outcomes = (leagues.iter())
             .filter(|&&e| {
@@ -361,14 +372,28 @@ fn passed_down_text(w: &World, team: TeamId, position: u8, year: i32) -> String 
             })
             .flat_map(|&e| w.outcomes_of(e))
             .map(|o| &w.outcomes[o.index()]);
-        outcomes.any(|o| o.team == winner && o.position < position.into())
-    });
-    let from = match winner {
-        Some(winner) => format!(
-            "place laissée par {}, vainqueur de la coupe et mieux classé",
-            team_name(w, winner)
+        outcomes.any(|o| o.team == *winner && o.position < position.into())
+    };
+    let won = |tier| season.and_then(|s| cup_winner(w, s, tier)).filter(better);
+    let left = |winner, what: &str| {
+        let name = team_name(w, winner);
+        format!("place laissée par {name}, vainqueur de {what} et mieux classé")
+    };
+    let from = match (won(0), won(1).filter(|_| second)) {
+        (Some(one), Some(other)) if one == other => {
+            let name = team_name(w, one);
+            format!("place laissée par {name}, vainqueur des deux coupes et mieux classé")
+        }
+        (Some(one), Some(other)) => format!(
+            "places laissées par {} et {}, vainqueurs des coupes et mieux classés",
+            team_name(w, one),
+            team_name(w, other)
         ),
-        None => "place laissée par le club qui a pris la place de performance de sa nation".into(),
+        (Some(winner), None) => left(winner, "la coupe"),
+        (None, Some(winner)) => left(winner, "la coupe de la ligue"),
+        (None, None) => {
+            "place laissée par le club qui a pris la place de performance de sa nation".into()
+        }
     };
     format!("{} du championnat, {from}", position_text(position.into()))
 }
@@ -407,6 +432,7 @@ fn via_text(via: Via, conf: &Confederation) -> String {
         Via::League { position: 1 } => "champion national".into(),
         Via::League { position } => format!("{} du championnat", position_text(position.into())),
         Via::Cup => "vainqueur de la coupe nationale".into(),
+        Via::LeagueCup => "vainqueur de la coupe de la ligue".into(),
         Via::PassedDown { .. } => unreachable!("told by passed_down_text"),
         Via::Titleholder { competition } => format!("tenant du titre ({})", name(competition)),
         Via::Performance { position } => format!(
@@ -523,8 +549,12 @@ pub fn qualification_lines(w: &World, team: TeamId) -> Vec<String> {
         lines.push(format!("  Places de la nation : {}", places.join(" · ")));
     }
     if let Some(position) = lowest {
+        let cups = match second_cup_counts(w, nation) {
+            true => "l'une des deux coupes",
+            false => "la coupe nationale",
+        };
         lines.push(format!(
-            "  Il fallait finir {} au moins, ou gagner la coupe nationale",
+            "  Il fallait finir {} au moins, ou gagner {cups}",
             position_text(position.into())
         ));
     }
@@ -536,7 +566,7 @@ fn league_position(via: Via) -> Option<u8> {
         Via::League { position } | Via::PassedDown { position } | Via::Performance { position } => {
             Some(position)
         }
-        Via::Cup | Via::Titleholder { .. } | Via::Dropped { .. } => None,
+        Via::Cup | Via::LeagueCup | Via::Titleholder { .. } | Via::Dropped { .. } => None,
     }
 }
 
@@ -744,7 +774,7 @@ mod tests {
                     let team = w.entries[entry.index()].team;
                     let nation = w.nation_of_team(team);
                     let from = qualifying_season(w, nation, 2026).unwrap();
-                    let winner = cup_winner(w, from).unwrap();
+                    let winner = cup_winner(w, from, 0).unwrap();
                     let text = qualification_lines(w, team).join("\n");
                     let by_cup = format!("place laissée par {}", team_name(w, winner));
                     assert!(

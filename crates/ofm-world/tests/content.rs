@@ -6,12 +6,12 @@ use ofm_core::Date;
 use ofm_rules::RuleSet;
 use ofm_world::content::{
     ClubContent, CoachContent, Content, CountryContent, DivisionContent, NationContent, PackRef,
-    PlayerContent,
+    PlayerContent, StadiumContent,
 };
 use ofm_world::generate::{PERSONS_PER_CLUB, SENIORS, generate_with};
 use ofm_world::{
-    Attr, ClubId, CompetitionKind, Foot, GenParams, NationId, Position, TeamKind, World, WorldSize,
-    from_bytes, generate, to_bytes,
+    Attr, Breach, ClubId, CompetitionKind, EditionId, Foot, GenParams, NationId, Penalty, Position,
+    Sanction, TeamKind, World, WorldSize, from_bytes, generate, to_bytes,
 };
 
 fn rules() -> RuleSet {
@@ -87,7 +87,11 @@ fn orvanie() -> NationContent {
         last_names: vec!["Tarec".into()],
         cup: Some("Coupe des Phares".into()),
         supercup: None,
+        league_cup: None,
+        stadium: None,
+
         transfers_from: None,
+        performance_place: false,
         divisions: vec![first, second],
     }
 }
@@ -318,6 +322,136 @@ fn more_nations_than_asked_are_all_there_and_strengths_never_clash() {
     let mut strengths: Vec<u8> = w.nations.iter().map(|n| n.strength).collect();
     strengths.sort_unstable();
     assert_eq!(strengths, [1, 2, 3]);
+}
+
+#[test]
+fn a_nation_may_have_a_ground_of_its_own_and_a_second_cup() {
+    let mut rules = rules();
+    rules.profiles[1].league_cup = Some(rules.profiles[1].cup.clone());
+    let mut nation = orvanie();
+    nation.league_cup = Some("Coupe des Ligues".into());
+    nation.stadium = Some(StadiumContent {
+        name: "Stade du Phare".into(),
+        city: "Port-Orvan".into(),
+        capacity: 30_000,
+    });
+    nation.divisions[1].given[0].last_league_cup = Some(1);
+    nation.divisions[0].given[1].last_league_cup = Some(2);
+    let params = GenParams::preset(WorldSize::Demo);
+    let w = generate_with(&params, &rules, &content(vec![nation.clone()]), 7);
+    assert_eq!(w.validate(), Ok(()));
+    // smaller than that of a club, and yet the national one; in the city that is there already
+    let ground = &w.stadiums[w.national_stadium(NationId(0)).index()];
+    assert_eq!(
+        (w.names.get(ground.name), ground.capacity),
+        ("Stade du Phare", 30_000)
+    );
+    let marine = &w.clubs[find(&w, "Marine de Port-Orvan").index()];
+    assert_eq!(ground.city, marine.city);
+
+    let cups: Vec<_> = (w.competitions.iter())
+        .filter(|c| c.kind == CompetitionKind::Cup)
+        .map(|c| (w.names.get(c.name), c.tier))
+        .collect();
+    assert_eq!(cups, [("Coupe des Phares", 0), ("Coupe des Ligues", 1)]);
+    let cup = (w.competitions.iter())
+        .position(|c| (c.kind, c.tier) == (CompetitionKind::Cup, 1))
+        .unwrap();
+    let editions: Vec<_> = (0..w.editions.len())
+        .map(EditionId::from_index)
+        .filter(|e| w.editions[e.index()].competition.index() == cup)
+        .collect();
+    // last season: who won it; this one: who enters is not known yet
+    let [last, now] = editions[..] else {
+        panic!("{editions:?}")
+    };
+    let places: Vec<_> = (w.outcomes_of(last).iter())
+        .map(|o| &w.outcomes[o.index()])
+        .map(|o| (o.position, w.teams[o.team.index()].club()))
+        .collect();
+    let (star, dockers) = (find(&w, "Étoile de Brume"), find(&w, "Dockers FC"));
+    assert_eq!(places, [(1, star), (2, dockers)]);
+    assert!(w.entries_of(now).is_empty());
+
+    nation.stadium.as_mut().unwrap().city = "Cap-Gris".into();
+    let w = generate_with(&params, &rules, &content(vec![nation]), 7);
+    let ground = &w.stadiums[w.national_stadium(NationId(0)).index()];
+    assert_eq!(w.names.get(w.cities[ground.city.index()].name), "Cap-Gris");
+    assert_eq!(w.validate(), Ok(()));
+}
+
+#[test]
+fn the_continental_titleholders_may_be_given() {
+    let mut nation = orvanie();
+    nation.divisions[1].given[0].last_continental = Some(3);
+    nation.divisions[0].given[0].last_continental = Some(1);
+    let params = GenParams {
+        nations: 6,
+        clubs: 144,
+        persons: 144 * PERSONS_PER_CLUB,
+        ..GenParams::preset(WorldSize::Standard)
+    };
+    for seed in [3, 4] {
+        let w = generate_with(&params, &rules(), &content(vec![nation.clone()]), seed);
+        assert_eq!(w.validate(), Ok(()));
+        let winner = |tier: u8| {
+            let won = w.outcomes.iter().find(|o| {
+                let c = &w.competitions[w.editions[o.edition.index()].competition.index()];
+                (c.kind, c.tier) == (CompetitionKind::Continental, tier)
+            });
+            w.teams[won.unwrap().team.index()].club()
+        };
+        assert_eq!(winner(1), find(&w, "Marine de Port-Orvan"));
+        assert_eq!(winner(3), find(&w, "Étoile de Brume"));
+        assert!(![winner(1), winner(3)].contains(&winner(2)));
+    }
+}
+
+#[test]
+fn a_nation_may_have_had_the_best_continental_season() {
+    let params = GenParams {
+        nations: 6,
+        clubs: 144,
+        persons: 144 * PERSONS_PER_CLUB,
+        ..GenParams::preset(WorldSize::Standard)
+    };
+    let mut nation = orvanie();
+    nation.strength = Some(4);
+    let last = |nation: &NationContent, seed| -> Vec<u32> {
+        let w = generate_with(&params, &rules(), &content(vec![nation.clone()]), seed);
+        assert_eq!(w.validate(), Ok(()));
+        let nations = (0..6).map(NationId);
+        nations
+            .map(|n| w.nation_coefficients_of(n).last().unwrap().points)
+            .collect()
+    };
+    for seed in 1..=5 {
+        nation.performance_place = false;
+        let drawn = last(&nation, seed);
+        nation.performance_place = true;
+        let told = last(&nation, seed);
+        assert!(told[1..].iter().all(|p| *p < told[0]), "{told:?}");
+        assert_eq!(told[1..], drawn[1..]);
+    }
+}
+
+#[test]
+fn a_club_may_start_with_points_withdrawn() {
+    let mut nation = orvanie();
+    nation.divisions[1].given[0].points_deducted = Some(4);
+    let params = GenParams::preset(WorldSize::Demo);
+    let w = generate_with(&params, &rules(), &content(vec![nation]), 7);
+    assert_eq!(w.validate(), Ok(()));
+    let season = w.seasons_of(NationId(0))[1];
+    let ruled = Sanction {
+        club: find(&w, "Étoile de Brume"),
+        season,
+        on: w.seasons[season.index()].start,
+        penalty: Penalty::Points(4),
+        breach: Breach::Ruled,
+    };
+    assert_eq!(w.sanctions, [ruled]);
+    assert!(from_bytes(&to_bytes(&w)).unwrap().sanctions == w.sanctions);
 }
 
 #[test]

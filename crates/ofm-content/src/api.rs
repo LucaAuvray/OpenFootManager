@@ -363,7 +363,8 @@ fn competition_map(w: &World, e: EditionId) -> Map {
     let c = competition_of(w, e);
     let kind = match c.kind {
         CompetitionKind::League => "league",
-        CompetitionKind::Cup => "cup",
+        CompetitionKind::Cup if c.tier == 0 => "cup",
+        CompetitionKind::Cup => "league_cup",
         CompetitionKind::Supercup => "supercup",
         CompetitionKind::Playoff => "playoff",
         CompetitionKind::Decider => "decider",

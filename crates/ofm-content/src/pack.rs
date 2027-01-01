@@ -1,7 +1,9 @@
 //! What a content says: its manifest, its nations, clubs and players, its house rules and its scripts.
 
 use ofm_core::Date;
-use ofm_world::content::{ClubContent, CoachContent, CountryContent, PlayerContent};
+use ofm_world::content::{
+    ClubContent, CoachContent, CountryContent, PlayerContent, StadiumContent,
+};
 use ofm_world::{Attr, Foot, Position, TeamKind};
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +49,9 @@ pub struct NationFile {
     pub cup: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supercup: Option<String>,
+    /// The name of its second cup; its profile has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub league_cup: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub first_names: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -54,6 +59,12 @@ pub struct NationFile {
     /// The day of the squads given: no transfer before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transfers_from: Option<String>,
+    /// One of the best continental seasons before the game: one more place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub performance_place: bool,
+    /// That of its finals and of its team: no club plays there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stadium: Option<StadiumContent>,
     pub divisions: Vec<DivisionFile>,
 }
 
@@ -126,9 +137,10 @@ pub(crate) const CLUBS: &str = "clubs.csv";
 pub(crate) const PLAYERS: &str = "players.csv";
 pub(crate) const FIXTURES: &str = "fixtures.csv";
 pub(crate) const COUNTRIES: &str = "countries.csv";
+const CAPACITIES: std::ops::RangeInclusive<u32> = 100..=250_000;
 const FIXTURE_COLUMNS: [&str; 6] = ["nation", "division", "round", "date", "home", "away"];
 const COUNTRY_COLUMNS: [&str; 5] = ["code", "name", "strength", "profile", "calendar"];
-pub(crate) const CLUB_COLUMNS: [&str; 16] = [
+pub(crate) const CLUB_COLUMNS: [&str; 19] = [
     "nation",
     "division",
     "name",
@@ -145,6 +157,9 @@ pub(crate) const CLUB_COLUMNS: [&str; 16] = [
     "coach_nationality",
     "last_season",
     "last_cup",
+    "last_league_cup",
+    "last_continental",
+    "points_deducted",
 ];
 pub(crate) const PLAYER_COLUMNS: [&str; 15] = [
     "nation",
@@ -309,7 +324,9 @@ fn check_nation_file(file: &str, n: &NationFile, problems: &mut Vec<Problem>) {
         format!("code « {} » : il faut {CODE}", n.code),
     );
     let divisions = n.divisions.iter().map(|d| &d.name);
-    let names = [&n.name].into_iter().chain(&n.cup).chain(&n.supercup);
+    let cups = [&n.cup, &n.supercup, &n.league_cup].into_iter().flatten();
+    let ground = n.stadium.iter().flat_map(|s| [&s.name, &s.city]);
+    let names = [&n.name].into_iter().chain(cups).chain(ground);
     let people = n.first_names.iter().chain(&n.last_names);
     for name in names.chain(divisions).chain(people) {
         ensure(is_name(name), format!("nom « {name} » : il faut {NAME}"));
@@ -318,6 +335,16 @@ fn check_nation_file(file: &str, n: &NationFile, problems: &mut Vec<Problem>) {
         n.strength != Some(0),
         "strength : 1 pour le pays le plus fort".into(),
     );
+    if let Some(ground) = &n.stadium {
+        let (low, high) = CAPACITIES.into_inner();
+        ensure(
+            CAPACITIES.contains(&ground.capacity),
+            format!(
+                "stadium : capacity {}, il faut un nombre de {low} à {high}",
+                ground.capacity
+            ),
+        );
+    }
     if let Some(day) = &n.transfers_from {
         ensure(
             date(day).is_some(),
@@ -365,12 +392,15 @@ fn read_clubs(text: &str, problems: &mut Vec<Problem>) -> Vec<ClubLine> {
                 city: row.name("city"),
                 population: row.number("population", 100..=50_000_000),
                 stadium: row.name("stadium"),
-                capacity: row.number("capacity", 100..=250_000),
+                capacity: row.number("capacity", CAPACITIES),
                 reputation: row.number("reputation", 1..=10_000),
                 colors: [hue(row, "color1"), hue(row, "color2")],
                 coach,
                 last_season: row.number("last_season", 1..=100),
                 last_cup: row.number("last_cup", 1..=2),
+                last_league_cup: row.number("last_league_cup", 1..=2),
+                last_continental: row.number("last_continental", 1..=9),
+                points_deducted: row.number("points_deducted", 1..=99),
                 players: Vec::new(),
             },
         }
@@ -531,6 +561,9 @@ fn write_clubs(clubs: &[ClubLine]) -> String {
             text(coach.and_then(|c| c.nationality).map(code_text)),
             text(c.last_season),
             text(c.last_cup),
+            text(c.last_league_cup),
+            text(c.last_continental),
+            text(c.points_deducted),
         ]
     };
     table::write(&CLUB_COLUMNS, clubs.iter().map(row))

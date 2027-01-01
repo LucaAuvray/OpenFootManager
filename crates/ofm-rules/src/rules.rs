@@ -13,9 +13,10 @@ use crate::tactics::Tactics;
 use crate::{DateRule, Interval};
 
 const CONFEDERATION: &str = "continental/confederation.toml";
-use ofm_core::Weekday;
+use ofm_core::{Date, Weekday};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::fmt;
 use std::path::Path;
 
@@ -166,6 +167,51 @@ pub struct CalendarModel {
     pub supercup: SupercupDates,
     pub decider_date: DateRule,
     pub playoff_dates: Vec<DateRule>,
+    /// Those of the cup of the leagues, the last ones used like `cup_dates`. A continental week may hold one.
+    #[serde(default)]
+    pub league_cup_dates: Vec<DateRule>,
+    #[serde(default)]
+    pub lower: Option<LowerDivisions>,
+}
+
+/// Dates that replace those of the calendar from a division down. Those divisions play during the continental weeks too.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LowerDivisions {
+    /// The first one, 2 at least.
+    pub from: u8,
+    pub league_start: DateRule,
+    pub league_end: DateRule,
+    /// As in the calendar; its own without them.
+    #[serde(default)]
+    pub weekend: Option<Vec<WeekendDay>>,
+    #[serde(default)]
+    pub midweek: Option<Weekday>,
+    pub decider_date: DateRule,
+    pub playoff_dates: Vec<DateRule>,
+}
+
+impl CalendarModel {
+    /// Whether division `tier` (0 = top) has the dates of the lower ones.
+    pub fn is_lower(&self, tier: usize) -> bool {
+        (self.lower.as_ref()).is_some_and(|l| tier + 1 >= usize::from(l.from))
+    }
+
+    /// The calendar of division `tier` (0 = top).
+    pub fn division(&self, tier: usize) -> Cow<'_, CalendarModel> {
+        match &self.lower {
+            Some(l) if self.is_lower(tier) => Cow::Owned(CalendarModel {
+                league_start: l.league_start,
+                league_end: l.league_end,
+                weekend: l.weekend.as_ref().unwrap_or(&self.weekend).clone(),
+                midweek: l.midweek.unwrap_or(self.midweek),
+                decider_date: l.decider_date,
+                playoff_dates: l.playoff_dates.clone(),
+                ..self.clone()
+            }),
+            _ => Cow::Borrowed(self),
+        }
+    }
 }
 
 /// Size of the top tier, target size of the lower tiers, smallest tier allowed.
@@ -226,6 +272,34 @@ pub struct CupRules {
     pub lower_tier_home: bool,
     #[serde(default)]
     pub tie: Option<Tie>,
+    /// That of the semi-finals and of the final, when it is another one.
+    #[serde(default)]
+    pub late_tie: Option<Tie>,
+    /// How many divisions take part, from the top one; all of them without it.
+    #[serde(default)]
+    pub divisions: Option<u8>,
+    #[serde(default)]
+    pub full: Option<FullRound>,
+    /// Round of entry of the clubs of a continental competition. They do not meet in it.
+    #[serde(default)]
+    pub continental_round: Option<u8>,
+    /// On the ground of the final.
+    #[serde(default)]
+    pub neutral_semi_finals: bool,
+    #[serde(default)]
+    pub two_legged_semi_finals: bool,
+    /// Its winner has the last continental place of its nation.
+    #[serde(default)]
+    pub continental_place: bool,
+}
+
+/// The round a cup has its whole number of clubs at, a power of two. The rounds before leave just enough in: byes make up
+/// the number, or a preliminary round, one before the first, when there are too many clubs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FullRound {
+    pub round: u8,
+    pub clubs: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,6 +355,9 @@ pub struct NationProfile {
     pub control: Option<Control>,
     pub cup: CupRules,
     pub supercup: SupercupRules,
+    /// A second cup, for the clubs of the leagues.
+    #[serde(default)]
+    pub league_cup: Option<CupRules>,
 }
 
 /// Values of the world outside the matches.
@@ -382,6 +459,9 @@ impl NationProfile {
         self.legs.get_or_insert(defaults.legs);
         let tie = *self.tie.get_or_insert(defaults.tie);
         self.cup.tie.get_or_insert(tie);
+        if let Some(cup) = &mut self.league_cup {
+            cup.tie.get_or_insert(tie);
+        }
         // A supercup goes straight to penalties: it does not inherit.
         self.supercup.tie.get_or_insert(Tie::Penalties);
         for round in self.boundaries.iter_mut().flat_map(|b| &mut b.playoff) {
@@ -393,6 +473,60 @@ impl NationProfile {
 impl CupRules {
     pub fn tie(&self) -> Tie {
         self.tie.expect(RESOLVED)
+    }
+
+    /// The days of each of `rounds` rounds, one per leg: the last of `dates`. `None` when there are too few.
+    pub fn round_dates(&self, rounds: u8, dates: &[Date]) -> Option<Vec<Vec<Date>>> {
+        let legs = |r: u8| 1 + usize::from(self.two_legged_semi_finals && r + 1 == rounds);
+        let needed = (1..=rounds).map(legs).sum();
+        let mut days = dates[dates.len().checked_sub(needed)?..].iter().copied();
+        let round = |r| days.by_ref().take(legs(r)).collect();
+        Some((1..=rounds).map(round).collect())
+    }
+
+    /// `key`: that of the cup in the profile.
+    fn check(&self, key: &str) -> Result<(), RulesError> {
+        let at = |what: &str| format!("{key}.{what}");
+        for (i, &round) in self.entry_rounds.iter().enumerate() {
+            let key = at(&format!("entry_rounds[{i}]"));
+            ensure(round >= 1, &key, "les tours sont numérotés à partir de 1")?;
+            if let Some(full) = self.full {
+                ensure(
+                    round <= full.round,
+                    &key,
+                    format!("la coupe est pleine au tour {}", full.round),
+                )?;
+            }
+        }
+        for (name, tie) in [("tie", self.tie), ("late_tie", self.late_tie)] {
+            ensure(
+                tie != Some(Tie::BetterRanked),
+                &at(name),
+                "une coupe n'a pas de classement : better_ranked impossible",
+            )?;
+        }
+        ensure(self.tie.is_some(), &at("tie"), "non résolu")?;
+        ensure(self.divisions != Some(0), &at("divisions"), "au moins 1")?;
+        if let Some(full) = self.full {
+            ensure(
+                full.clubs >= 2 && full.clubs.is_power_of_two(),
+                &at("full.clubs"),
+                format!("{} clubs : il faut 2, 4, 8, 16, 32…", full.clubs),
+            )?;
+            ensure(full.round >= 1, &at("full.round"), "au moins 1")?;
+        }
+        if let Some(round) = self.continental_round {
+            ensure(
+                self.full.is_some_and(|f| (1..=f.round).contains(&round)),
+                &at("continental_round"),
+                "il faut la clé full, et un tour qui ne vient pas après le sien",
+            )?;
+        }
+        ensure(
+            !(self.neutral_semi_finals && self.two_legged_semi_finals),
+            &at("neutral_semi_finals"),
+            "terrain neutre seulement en match unique",
+        )
     }
 }
 
@@ -568,6 +702,22 @@ impl CalendarModel {
         check_rules("holiday_rounds", &self.holiday_rounds)?;
         check_rules("cup_dates", &self.cup_dates)?;
         check_rules("playoff_dates", &self.playoff_dates)?;
+        check_rules("league_cup_dates", &self.league_cup_dates)?;
+        if let Some(lower) = &self.lower {
+            ensure(
+                lower.from >= 2,
+                "lower.from",
+                "la division 1 a les dates du calendrier",
+            )?;
+            let own = CalendarModel {
+                lower: None,
+                ..self.division(usize::from(lower.from) - 1).into_owned()
+            };
+            own.check(rest).map_err(|e| RulesError {
+                key: format!("lower.{}", e.key),
+                ..e
+            })?;
+        }
         check_intervals("breaks", &self.breaks)?;
         check_windows(&self.transfer_windows)?;
         ensure(
@@ -723,21 +873,22 @@ impl NationProfile {
                 "critère en double",
             )?;
         }
-        for (i, &round) in self.cup.entry_rounds.iter().enumerate() {
-            ensure(
-                round >= 1,
-                &format!("cup.entry_rounds[{i}]"),
-                "les tours sont numérotés à partir de 1",
-            )?;
-        }
+        self.cup.check("cup")?;
         ensure(
-            self.cup.tie != Some(Tie::BetterRanked),
-            "cup.tie",
-            "une coupe n'a pas de classement : better_ranked impossible",
+            self.cup.continental_round.is_none(),
+            "cup.continental_round",
+            "seulement dans league_cup",
         )?;
+        ensure(
+            !self.cup.continental_place,
+            "cup.continental_place",
+            "seulement dans league_cup : la liste d'accès donne la sienne au vainqueur de la coupe",
+        )?;
+        if let Some(cup) = &self.league_cup {
+            cup.check("league_cup")?;
+        }
         ensure(self.points.is_some(), "points", "non résolu")?;
         ensure(self.tie.is_some(), "tie", "non résolu")?;
-        ensure(self.cup.tie.is_some(), "cup.tie", "non résolu")?;
         ensure(self.supercup.tie.is_some(), "supercup.tie", "non résolu")?;
         // The same bounds as `defaults.legs`, which this overrides.
         let legs = self.legs.unwrap_or(0);
@@ -1091,6 +1242,60 @@ mod tests {
         std::fs::read_to_string(data_dir().join(rel))
             .unwrap()
             .replace("\r\n", "\n")
+    }
+
+    /// The error of the shipped rules with one file of a content laid over them.
+    fn refusal(file: &str, text: &str) -> RulesError {
+        let layer = vec![(file.to_owned(), text.to_owned())];
+        RuleSet::load_layers(&data_dir(), &[layer]).unwrap_err()
+    }
+
+    #[test]
+    fn a_league_cup_is_checked() {
+        let with = |keys: &str| format!("league_cup = {{ entry_rounds = [3, 2, 2], {keys} }}");
+        let sound = with("divisions = 3, full = { round = 4, clubs = 32 }, continental_round = 4");
+        let layer = vec![("nations/compact.toml".to_owned(), sound)];
+        let rules = RuleSet::load_layers(&data_dir(), &[layer]).unwrap();
+        let compact = rules.profiles.iter().find(|p| p.name == "compact").unwrap();
+        // the tie rule is inherited like that of the cup
+        let cup = compact.league_cup.as_ref().unwrap();
+        assert_eq!(cup.tie(), compact.tie());
+        for (keys, key) in [
+            ("full = { round = 4, clubs = 30 }", "league_cup.full.clubs"),
+            (
+                "full = { round = 2, clubs = 32 }",
+                "league_cup.entry_rounds[0]",
+            ),
+            ("continental_round = 4", "league_cup.continental_round"),
+            ("divisions = 0", "league_cup.divisions"),
+            (
+                "neutral_semi_finals = true, two_legged_semi_finals = true",
+                "league_cup.neutral_semi_finals",
+            ),
+        ] {
+            let e = refusal("nations/compact.toml", &with(keys));
+            assert_eq!(e.key, key, "{e}");
+        }
+        // the clubs of the national cup are known when the season opens
+        let keys = "cup = { full = { round = 5, clubs = 32 }, continental_round = 5 }";
+        let e = refusal("nations/compact.toml", keys);
+        assert_eq!(e.key, "cup.continental_round", "{e}");
+    }
+
+    #[test]
+    fn the_dates_of_the_lower_divisions_are_checked() {
+        let with = |from: u8, midweek: &str| {
+            format!(
+                "[lower]\nfrom = {from}\nmidweek = \"{midweek}\"\nweekend = [{{ day = \"sat\", weight = 1 }}]\nleague_start = {{ month = 8, day = 15 }}\n\
+                 league_end = {{ year = 1, month = 5, day = 1 }}\ndecider_date = {{ year = 1, month = 5, day = 4 }}\n\
+                 playoff_dates = [{{ year = 1, month = 5, day = 8 }}]\n"
+            )
+        };
+        let file = "calendars/autumn-spring-festive.toml";
+        let layer = vec![(file.to_owned(), with(2, "tue"))];
+        assert!(RuleSet::load_layers(&data_dir(), &[layer]).is_ok());
+        assert_eq!(refusal(file, &with(1, "tue")).key, "lower.from");
+        assert_eq!(refusal(file, &with(2, "sat")).key, "lower.midweek");
     }
 
     #[test]

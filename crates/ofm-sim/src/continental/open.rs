@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use ofm_core::{Rng, Stream};
 use ofm_rules::{
     AccessRank, Allocated, Berth, CompetitionPlan, Confederation, Filled, Path, Stage, Via,
-    access_rank, allocate, continental_season, plan_all, supercup_day,
+    Winners, access_rank, allocate, continental_season, plan_all, supercup_day,
 };
 use ofm_world::{
     CompetitionId, CompetitionKind, ContinentalEdition, Edition, EditionId, Entry, NationId,
@@ -98,8 +98,8 @@ fn qualified(
                 .map(|&(k, t)| (k, t.0))
                 .collect();
             let access: AccessRank = access_rank(conf, rank, best.contains(&nation), freed);
-            let (table, cup) = last_finished(w, nation, year);
-            let (allocated, mut unused) = allocate(conf, access, &table, cup, &own);
+            let (table, winners) = last_finished(w, nation, year);
+            let (allocated, mut unused) = allocate(conf, access, &table, winners, &own);
             berths.extend(allocated.into_iter().map(|a| (a, rank)));
             vacated.append(&mut unused);
         }
@@ -117,15 +117,16 @@ fn qualified(
     (berths, vacated)
 }
 
+fn edition_of(w: &World, season: SeasonId, kind: CompetitionKind, tier: u8) -> Option<EditionId> {
+    (w.editions_of_season(season).iter().copied())
+        .find(|&e| (competition(w, e).kind, competition(w, e).tier) == (kind, tier))
+}
+
 /// Editions of the top division and the cup of a national season.
 fn league_and_cup(w: &World, season: SeasonId) -> Option<(EditionId, EditionId)> {
-    let of_kind = |kind, tier| {
-        (w.editions_of_season(season).iter().copied())
-            .find(|&e| (competition(w, e).kind, competition(w, e).tier) == (kind, tier))
-    };
     Some((
-        of_kind(CompetitionKind::League, 1)?,
-        of_kind(CompetitionKind::Cup, 0)?,
+        edition_of(w, season, CompetitionKind::League, 1)?,
+        edition_of(w, season, CompetitionKind::Cup, 0)?,
     ))
 }
 
@@ -147,19 +148,28 @@ pub fn qualifying_season(w: &World, nation: NationId, year: i32) -> Option<Seaso
     })
 }
 
-/// Top division by final position and cup winner of the season a nation qualifies by.
-fn last_finished(w: &World, nation: NationId, year: i32) -> (Vec<u32>, Option<u32>) {
-    let Some((league, cup)) = qualifying_season(w, nation, year).and_then(|s| league_and_cup(w, s))
-    else {
+/// Top division by final position and winners of the cups of the season a nation qualifies by.
+fn last_finished(w: &World, nation: NationId, year: i32) -> (Vec<u32>, Winners) {
+    let Some(season) = qualifying_season(w, nation, year) else {
         return Default::default();
     };
+    let (league, cup) = league_and_cup(w, season).expect("checked by `qualifying_season`");
+    let profile = usize::from(w.nations[nation.index()].profile);
+    let second = w.rules.profiles[profile].league_cup.as_ref();
+    let league_cup = (second.filter(|cup| cup.continental_place))
+        .and_then(|_| edition_of(w, season, CompetitionKind::Cup, 1));
     let mut table: Vec<(u16, u32)> = (w.outcomes_of(league).iter())
         .map(|o| &w.outcomes[o.index()])
         .map(|o| (o.position, o.team.0))
         .collect();
     table.sort_unstable();
     let table = table.into_iter().map(|(_, team)| team).collect();
-    (table, winner(w, cup).map(|team| team.0))
+    let won = |cup: EditionId| winner(w, cup).map(|team| team.0);
+    let winners = Winners {
+        cup: won(cup),
+        league_cup: league_cup.and_then(won),
+    };
+    (table, winners)
 }
 
 fn filled(conf: &Confederation, berths: &[(Allocated, u8)], vacated: Vec<u8>) -> Filled {

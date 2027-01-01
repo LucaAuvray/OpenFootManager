@@ -1,0 +1,50 @@
+name = "two-speeds"
+season_start = { month = 7, day = 1 }
+season_end = { year = 1, month = 6, day = 30 }
+league_start = { month = 8, day = 17, weekday = "fri" }
+league_end = { year = 1, month = 5, day = 24, weekday = "sun" }
+weekend = [{ day = "fri", weight = 1 }, { day = "sat", weight = 6 }, { day = "sun", weight = 4 }]
+midweek = "wed"
+holiday_rounds = [{ month = 12, day = 26 }, { year = 1, month = 1, day = 1 }]
+cup_dates = [
+  { month = 11, day = 1, weekday = "sat" },
+  { month = 12, day = 1, weekday = "sat" },
+  { year = 1, month = 1, day = 8, weekday = "sat" },
+  { year = 1, month = 2, day = 11, weekday = "sat" },
+  { year = 1, month = 3, day = 5, weekday = "sat" },
+  { year = 1, month = 4, day = 1, weekday = "sat" },
+  { year = 1, month = 4, day = 18, weekday = "sat" },
+  { year = 1, month = 5, day = 16, weekday = "sat" },
+]
+league_cup_dates = [
+  { month = 7, day = 27, weekday = "fri" },
+  { month = 8, day = 4, weekday = "sat" },
+  { month = 8, day = 22, weekday = "wed" },
+  { month = 9, day = 5, weekday = "wed" },
+  { month = 10, day = 22, weekday = "wed" },
+  { month = 12, day = 10, weekday = "wed" },
+  { year = 1, month = 1, day = 7, weekday = "wed" },
+  { year = 1, month = 1, day = 28, weekday = "wed" },
+  { year = 1, month = 3, day = 15, weekday = "sun" },
+]
+transfer_windows = [
+  { open = { month = 7, day = 1 }, close = { month = 9, day = 1 } },
+  { open = { year = 1, month = 1, day = 1 }, close = { year = 1, month = 2, day = 1 } },
+]
+supercup = { opening = { month = 8, day = 12, weekday = "sun" }, midseason = { year = 1, month = 1, day = 6, weekday = "wed" } }
+decider_date = { year = 1, month = 5, day = 27, weekday = "wed" }
+playoff_dates = []
+
+[lower]
+from = 2
+league_start = { month = 8, day = 11, weekday = "sat" }
+league_end = { year = 1, month = 4, day = 25, weekday = "sat" }
+weekend = [{ day = "sat", weight = 1 }]
+midweek = "tue"
+decider_date = { year = 1, month = 4, day = 29, weekday = "wed" }
+playoff_dates = [
+  { year = 1, month = 5, day = 2, weekday = "sat" },
+  { year = 1, month = 5, day = 6, weekday = "wed" },
+  { year = 1, month = 5, day = 9, weekday = "sat" },
+  { year = 1, month = 5, day = 23, weekday = "sat" },
+]

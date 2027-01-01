@@ -35,12 +35,13 @@ pub fn energy_at(person: &Person, on: Date, rules: &RuleSet) -> u16 {
     (1_000 - lacking as u16).min(most)
 }
 
-/// Where a suspension is served: the championship and what goes with it, the cup, all the continental
+/// Where a suspension is served: the championship and what goes with it, each of the two cups, all the continental
 /// competitions, or all those between nations, friendlies left out.
 fn discipline_scope(world: &World, fixture: FixtureId) -> (Option<NationId>, u8) {
     let c = competition(world, world.fixtures[fixture.index()].edition);
     let part = match c.kind {
-        CompetitionKind::Cup => 1,
+        CompetitionKind::Cup if c.tier == 0 => 1,
+        CompetitionKind::Cup => 4,
         CompetitionKind::International => 2,
         CompetitionKind::Friendly => 3,
         _ => 0,

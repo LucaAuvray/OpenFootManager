@@ -86,10 +86,13 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
             };
             codes.insert(&n.code, content.nations.len());
             content.nations.push(nation(n, found.unwrap_or_default()));
-            if let (Some((profile, calendar)), Some(rules)) = (found, &rules)
-                && let Err(say) = feasible(rules, n, profile, calendar)
-            {
-                wrong(format!("{} : {say}", n.name));
+            if let (Some((profile, calendar)), Some(rules)) = (found, &rules) {
+                if let Err(say) = feasible(rules, n, profile, calendar) {
+                    wrong(format!("{} : {say}", n.name));
+                } else if n.league_cup.is_some() && rules.profiles[profile].league_cup.is_none() {
+                    let say = "league_cup : le profil « {} » n'a pas de coupe de la ligue";
+                    wrong(say.replace("{}", &n.profile));
+                }
             }
         }
     }
@@ -159,15 +162,35 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
             let d = usize::from(l.division).wrapping_sub(1);
             let top = content.nations[n].divisions.first().map_or(0, |d| d.clubs);
             let club = &l.club;
-            for (what, place, last) in [
-                ("last_season", club.last_season, top),
-                ("last_cup", club.last_cup, 2),
+            let second = rules.as_ref().is_none_or(|r| {
+                let profile = &r.profiles[usize::from(content.nations[n].profile)];
+                profile.league_cup.is_some()
+            });
+            let continental = rules.as_ref().map_or(u32::MAX, |r| {
+                (r.continental.as_ref()).map_or(0, |c| c.competitions.len() as u32)
+            });
+            // a continental competition has one winner, whatever the nation
+            for (of, what, place, last) in [
+                (n, "last_season", club.last_season, top),
+                (n, "last_cup", club.last_cup, 2),
+                (
+                    n,
+                    "last_league_cup",
+                    club.last_league_cup,
+                    if second { 2 } else { 0 },
+                ),
+                (
+                    usize::MAX,
+                    "last_continental",
+                    club.last_continental,
+                    continental,
+                ),
             ] {
                 let Some(place) = place else { continue };
                 if u32::from(place) > last {
                     let say = format!("{what} : {place}, il n'y a que {last} places");
                     problems.push(problem(say));
-                } else if !places.insert((n, what, place)) {
+                } else if !places.insert((of, what, place)) {
                     let say = format!("{what} : un autre club a déjà la place {place}");
                     problems.push(problem(say));
                 }
@@ -283,7 +306,10 @@ fn nation(n: &NationFile, (profile, calendar): (usize, usize)) -> NationContent 
         last_names: distinct(&n.last_names),
         cup: n.cup.clone(),
         supercup: n.supercup.clone(),
+        league_cup: n.league_cup.clone(),
+        stadium: n.stadium.clone(),
         transfers_from: n.transfers_from.as_deref().and_then(date),
+        performance_place: n.performance_place,
         divisions: n.divisions.iter().map(division).collect(),
     }
 }

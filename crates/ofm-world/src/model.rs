@@ -17,6 +17,8 @@ pub struct Nation {
     pub strength: u8,
     /// Its clubs came with their squads of this day: they trade no player before.
     pub transfers_from: Option<Date>,
+    /// The ground of its finals and of its team, that of no club; else the biggest one of its clubs.
+    pub stadium: Option<StadiumId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,7 +122,7 @@ pub struct Competition {
     pub nation: Option<NationId>,
     pub kind: CompetitionKind,
     /// Division (1 = top) for a league, top division involved for a play-off, order in the rules for a
-    /// continental competition or one between nations, 0 otherwise.
+    /// continental competition or one between nations, 1 for the cup of the leagues, 0 otherwise.
     pub tier: u8,
 }
 

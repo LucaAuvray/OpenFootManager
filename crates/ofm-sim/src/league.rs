@@ -204,18 +204,26 @@ fn add_deciders(sim: &mut Simulation, league: EditionId, ranking: &Ranking, pair
     }
 }
 
-/// Once every league of the season has its outcomes, and only once: the entries of each
+/// Once every league with the dates of its lower division has its outcomes, and only once: the entries of each
 /// play-off (seed: position in the upper division, or its size plus the position in the lower
 /// one), then the matches of its first round.
 pub(crate) fn open_playoffs(sim: &mut Simulation, season: SeasonId) {
     let w = &sim.world;
     let leagues = leagues(w, season);
     let playoffs = editions(w, season, CompetitionKind::Playoff);
-    let closed = leagues.iter().all(|&e| !w.outcomes_of(e).is_empty());
-    if !closed || playoffs.iter().any(|&e| !w.entries_of(e).is_empty()) {
-        return;
-    }
-    for edition in playoffs {
+    let nation = &w.nations[w.season_nation(season).index()];
+    let calendar = &w.rules.calendars[usize::from(nation.calendar)];
+    let closed = [false, true].map(|lower| {
+        let mut all = leagues.iter().enumerate();
+        all.all(|(tier, &e)| calendar.is_lower(tier) != lower || !w.outcomes_of(e).is_empty())
+    });
+    let ready: Vec<EditionId> = (playoffs.into_iter())
+        .filter(|&e| {
+            let lower = calendar.is_lower(usize::from(competition(w, e).tier));
+            closed[usize::from(lower)] && w.entries_of(e).is_empty()
+        })
+        .collect();
+    for edition in ready {
         let w = &sim.world;
         let upper = usize::from(competition(w, edition).tier) - 1; // index of the upper division
         let upper_size = w.entries_of(leagues[upper]).len() as u32;
@@ -298,7 +306,7 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
 }
 
 /// Closes a league not closed yet, once its deciders are all played (rest may put one back), then
-/// opens the play-offs when it was the season's last.
+/// opens the play-offs when it was the last they wait for.
 fn close(sim: &mut Simulation, league: EditionId) {
     let w = &sim.world;
     let season = w.editions[league.index()].season;

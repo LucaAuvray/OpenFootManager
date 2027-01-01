@@ -74,11 +74,11 @@ pub(crate) fn lay(
 fn check(
     rules: Option<&RuleSet>,
     nation: &NationContent,
-    division: usize,
+    at: usize,
     matches: &[(Place, FixtureContent)],
     problems: &mut Vec<Problem>,
 ) {
-    let division = &nation.divisions[division];
+    let division = &nation.divisions[at];
     let first = matches[0].0;
     if (division.given.len() as u32) < division.clubs {
         let say = format!(
@@ -92,7 +92,8 @@ fn check(
     }
     let Some(rules) = rules else { return };
     let calendar = usize::from(nation.calendar);
-    let dates = season_dates(&rules.calendars[calendar], first_year(rules, calendar));
+    let own = rules.calendars[calendar].division(at);
+    let dates = season_dates(&own, first_year(rules, calendar));
     let legs = usize::from(rules.profiles[usize::from(nation.profile)].legs());
     let clubs = division.given.len();
     let rounds = legs * (clubs - 1 + clubs % 2);

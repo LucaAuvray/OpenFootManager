@@ -13,6 +13,7 @@ pub struct SeasonDates {
     pub league_start: Date,
     pub league_end: Date,
     pub cup: Vec<Date>,
+    pub league_cup: Vec<Date>,
     pub supercup_opening: Date,
     pub supercup_midseason: Date,
     pub decider: Date,
@@ -28,6 +29,7 @@ pub fn season_dates(model: &CalendarModel, year: i32) -> SeasonDates {
         league_start: model.league_start.resolve(year),
         league_end: model.league_end.resolve(year),
         cup: all(&model.cup_dates),
+        league_cup: all(&model.league_cup_dates),
         supercup_opening: model.supercup.opening.resolve(year),
         supercup_midseason: model.supercup.midseason.resolve(year),
         decider: model.decider_date.resolve(year),
@@ -243,7 +245,7 @@ pub fn assign_days(slot: &RoundSlot, matches: usize, rotation: usize) -> Vec<Dat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::RuleSet;
+    use crate::{LowerDivisions, RuleSet, WeekendDay};
     use ofm_core::Weekday;
 
     fn shipped() -> RuleSet {
@@ -461,6 +463,62 @@ mod tests {
                 .unwrap()
                 .len(),
             2
+        );
+    }
+
+    /// The festive calendar with lower divisions that end at the beginning of May.
+    fn two_speeds() -> CalendarModel {
+        let day = |year, month, day| DateRule {
+            year,
+            month,
+            day,
+            ..DateRule::default()
+        };
+        CalendarModel {
+            lower: Some(LowerDivisions {
+                from: 2,
+                league_start: day(0, 8, 15),
+                league_end: day(1, 5, 1),
+                weekend: Some(vec![WeekendDay {
+                    day: Weekday::Sat,
+                    weight: 1,
+                }]),
+                midweek: Some(Weekday::Tue),
+                decider_date: day(1, 5, 5),
+                playoff_dates: vec![day(1, 5, 8), day(1, 5, 12)],
+            }),
+            ..model("autumn-spring-festive")
+        }
+    }
+
+    #[test]
+    fn the_lower_divisions_have_dates_of_their_own() {
+        let m = two_speeds();
+        assert!(!m.is_lower(0) && m.is_lower(1) && m.is_lower(4));
+        assert!(!model("autumn-spring-festive").is_lower(4));
+        let (top, low) = (
+            season_dates(&m.division(0), 2026),
+            season_dates(&m.division(1), 2026),
+        );
+        assert_eq!(top, season_dates(&m, 2026));
+        assert_eq!(
+            (low.league_start, low.league_end, low.decider),
+            (d(2026, 8, 15), d(2027, 5, 1), d(2027, 5, 5))
+        );
+        assert_eq!(low.playoffs, [d(2027, 5, 8), d(2027, 5, 12)]);
+        assert_eq!(
+            (low.start, low.end, &low.cup),
+            (top.start, top.end, &top.cup)
+        );
+        assert_eq!(m.division(3).midweek, Weekday::Tue);
+        assert_eq!(m.division(0).midweek, m.midweek);
+        // 46 rounds fit when the weeks of the continental competitions are not closed
+        let slots = plan_league(&m.division(1), &shipped().defaults, 2026, 46, &[], &[]).unwrap();
+        assert!(
+            slots
+                .iter()
+                .flat_map(|s| &s.days)
+                .all(|&(day, _)| day <= low.league_end)
         );
     }
 

@@ -51,10 +51,24 @@ pub struct NationContent {
     pub last_names: Vec<String>,
     pub cup: Option<String>,
     pub supercup: Option<String>,
+    /// The name of its second cup, if its profile has one.
+    pub league_cup: Option<String>,
+    /// That of its finals and of its team: no club plays there.
+    pub stadium: Option<StadiumContent>,
     /// Its squads already are those of this day: its clubs trade no player before.
     pub transfers_from: Option<Date>,
+    /// Its clubs had one of the best continental seasons: its league has one more place in the first one.
+    pub performance_place: bool,
     /// The top one first.
     pub divisions: Vec<DivisionContent>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StadiumContent {
+    pub name: String,
+    pub city: String,
+    pub capacity: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +105,12 @@ pub struct ClubContent {
     pub last_season: Option<u8>,
     /// 1 if it won the last cup, 2 if it lost the final.
     pub last_cup: Option<u8>,
+    /// The same of the cup of the leagues.
+    pub last_league_cup: Option<u8>,
+    /// The continental competition it won last season, 1 for the first one.
+    pub last_continental: Option<u8>,
+    /// Points withdrawn from it in the first season.
+    pub points_deducted: Option<u8>,
     pub players: Vec<PlayerContent>,
 }
 

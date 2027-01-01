@@ -6,7 +6,7 @@ use std::cmp::Reverse;
 use ofm_core::Date;
 use ofm_rules::{Stage, continental_season};
 
-use super::seasons::draw_weighted;
+use super::seasons::{draw_weighted, with_given};
 use super::{KIND_CONTINENTAL, stream};
 use crate::continental::{ClubCoefficient, NationCoefficient};
 use crate::ids::*;
@@ -18,8 +18,16 @@ const CLUBS_PER_NATION: usize = 4;
 
 /// Adds the continental competitions, the coefficients of the seasons that count for the first
 /// two openings, and the closed season before the first one with its titleholders. `elites` holds
-/// the top division of each nation. Does nothing without continental rules.
-pub(crate) fn invent(w: &mut World, seed: u64, start: Date, elites: &[&[TeamId]]) {
+/// the top division of each nation, `given` the titleholders known: the others are drawn. The nations `leading` had the
+/// best last season. Does nothing without continental rules.
+pub(crate) fn invent(
+    w: &mut World,
+    seed: u64,
+    start: Date,
+    elites: &[&[TeamId]],
+    given: &[(u8, TeamId)],
+    leading: &[NationId],
+) {
     let Some(conf) = w.rules.continental.clone() else {
         return;
     };
@@ -58,7 +66,12 @@ pub(crate) fn invent(w: &mut World, seed: u64, start: Date, elites: &[&[TeamId]]
         });
         clubs.truncate(CLUBS_PER_NATION);
         for year in oldest..first {
-            let points = (value * rng.range(100 - noise, 100 + noise) as u64 / 100) as u32;
+            let drawn = value * rng.range(100 - noise, 100 + noise) as u64 / 100;
+            let points = if year == first - 1 && leading.contains(&nation) {
+                conf.history.best * (100 + noise as u32) / 100
+            } else {
+                drawn as u32
+            };
             w.add_nation_coefficient(NationCoefficient {
                 nation,
                 year,
@@ -88,6 +101,7 @@ pub(crate) fn invent(w: &mut World, seed: u64, start: Date, elites: &[&[TeamId]]
         .map(|(team, points)| (team, (points * 100 / best).pow(3) + 1))
         .collect();
     let holders = draw_weighted(&mut rng, weighted, competitions.len());
+    let holders = with_given(holders, given);
     let (start, end) = continental_season(first - 1);
     let season = w.add_season(Season {
         nation: None,

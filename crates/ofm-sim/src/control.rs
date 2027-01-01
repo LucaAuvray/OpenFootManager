@@ -81,6 +81,7 @@ fn penalty(w: &World, club: ClubId, breach: &Breach, control: &Control, next: Se
         .count();
     let excess = match *breach {
         Breach::Losses { lost, allowed } => lost - allowed,
+        Breach::Ruled => 0,
         Breach::SquadCost {
             share: part,
             allowed,

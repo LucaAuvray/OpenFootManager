@@ -2,7 +2,7 @@
 //! the consistency check of promotion, relegation and play-off zones.
 
 use crate::LpTeam;
-use crate::{Pyramid, RuleSet, Side};
+use crate::{CupRules, FullRound, Pyramid, RuleSet, Side};
 use ofm_core::Rng;
 
 /// Division sizes of a nation of `clubs` clubs, top division first.
@@ -37,7 +37,7 @@ pub fn pyramid_sizes(clubs: u32, p: &Pyramid) -> Vec<u32> {
     sizes
 }
 
-/// Number of played cup rounds and the played round each division enters at (1 = first round).
+/// Number of played cup rounds and the played round each division that takes part enters at (1 = first round).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CupShape {
     pub rounds: u8,
@@ -46,9 +46,17 @@ pub struct CupShape {
 
 /// Division `i` enters at nominal round `entry_rounds[i]` (1 when absent). A nominal round with
 /// fewer than two teams alive is not played: it leaves the numbering and its entrants join the
-/// next played round.
-pub fn cup_shape(tier_sizes: &[u32], entry_rounds: &[u8]) -> CupShape {
-    let nominal = |i: usize| u32::from(entry_rounds.get(i).copied().unwrap_or(1).max(1));
+/// next played round. With a full round the numbering never changes: a round may have no match.
+pub fn cup_shape(tier_sizes: &[u32], rules: &CupRules) -> CupShape {
+    let taking_part = rules.divisions.map_or(tier_sizes.len(), usize::from);
+    let tier_sizes = &tier_sizes[..taking_part.min(tier_sizes.len())];
+    let nominal = |i: usize| u32::from(rules.entry_rounds.get(i).copied().unwrap_or(1).max(1));
+    if let Some(full) = rules.full {
+        return CupShape {
+            rounds: full.round - 1 + full.clubs.ilog2() as u8,
+            entry_round: (0..tier_sizes.len()).map(|i| nominal(i) as u8).collect(),
+        };
+    }
     let last_entry = (0..tier_sizes.len()).map(nominal).max().unwrap_or(1);
     // played[r - 1]: whether nominal round r is played.
     let mut played = Vec::new();
@@ -72,6 +80,90 @@ pub fn cup_shape(tier_sizes: &[u32], entry_rounds: &[u8]) -> CupShape {
             .map(|i| before(nominal(i)) as u8 + 1)
             .collect(),
     }
+}
+
+/// How many clubs `round`, before the full one, leaves in: just enough for the cup to be full once all have entered.
+/// `entrants[r - 1]` clubs enter at round `r`.
+pub fn cup_survivors(entrants: &[u32], full: FullRound, round: u8) -> Result<u32, String> {
+    let entering = |r: u8| entrants.get(usize::from(r) - 1).copied().unwrap_or(0);
+    let mut places = full.clubs;
+    for r in (round + 1..=full.round).rev() {
+        let left = places.checked_sub(entering(r)).ok_or_else(|| {
+            format!(
+                "{} clubs entrent au tour {r}, pour {places} places",
+                entering(r)
+            )
+        })?;
+        // as many winners, each of a match of two
+        places = if r > round + 1 { 2 * left } else { left };
+    }
+    Ok(places)
+}
+
+/// What the first round needs to make up the number.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CupFill {
+    /// Clubs of that round that do not play it.
+    pub byes: u32,
+    /// Clubs that play a round before, half of them to go on.
+    pub preliminary: u32,
+}
+
+/// Refuses a number of clubs that neither byes nor a preliminary round makes right.
+pub fn cup_fill(entrants: &[u32], full: FullRound) -> Result<CupFill, String> {
+    let all: u32 = entrants.iter().sum();
+    let first = (1..full.round).find(|&r| entrants.get(usize::from(r) - 1).is_some_and(|n| *n > 0));
+    let Some(first) = first else {
+        let say = format!(
+            "{all} clubs pour les {} places du tour {}",
+            full.clubs, full.round
+        );
+        return if all == full.clubs {
+            Ok(CupFill::default())
+        } else {
+            Err(say)
+        };
+    };
+    let clubs = entrants[usize::from(first) - 1];
+    let places = cup_survivors(entrants, full, first)?;
+    if places > clubs {
+        return Err(format!(
+            "{clubs} clubs au tour {first}, qui doit en laisser {places}"
+        ));
+    }
+    let Some(extra) = clubs.checked_sub(2 * places).filter(|&extra| extra > 0) else {
+        return Ok(CupFill {
+            byes: 2 * places - clubs,
+            preliminary: 0,
+        });
+    };
+    if first == 1 || 2 * extra > clubs {
+        return Err(format!(
+            "{clubs} clubs au tour {first}, pour {places} places au suivant : il faut un tour préliminaire avant lui"
+        ));
+    }
+    Ok(CupFill {
+        byes: 0,
+        preliminary: 2 * extra,
+    })
+}
+
+/// Draws the clubs kept `apart` against one of the `others` each, then the others left between themselves; the first of
+/// a pair is at home. When they are too many, everybody is drawn together.
+pub fn draw_apart(apart: &[u32], others: &[u32], rng: &mut Rng) -> Vec<(u32, u32)> {
+    if apart.len() > others.len() {
+        return draw_pairs(&[apart, others].concat(), rng).0;
+    }
+    let mut order = others.to_vec();
+    for i in (1..order.len()).rev() {
+        order.swap(i, rng.below(i as u32 + 1) as usize);
+    }
+    let left = order.split_off(apart.len());
+    let mut pairs: Vec<(u32, u32)> = (apart.iter().zip(order))
+        .map(|(&a, b)| if rng.below(2) == 0 { (a, b) } else { (b, a) })
+        .collect();
+    pairs.extend(left.as_chunks().0.iter().map(|&[a, b]| (a, b)));
+    pairs
 }
 
 /// Shuffles `teams`, pairs them in draw order (the first drawn of a pair is at home) and leaves
@@ -289,6 +381,7 @@ mod seeded_tie_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ofm_core::Date;
 
     const COMPACT: Pyramid = Pyramid {
         top: 18,
@@ -341,28 +434,139 @@ mod tests {
     #[test]
     fn cup_shape_examples() {
         assert_eq!(
-            cup_shape(&[18, 14, 14, 17], &[3, 2]),
+            cup_shape(&[18, 14, 14, 17], &cup(&[3, 2])),
             CupShape {
                 rounds: 8,
                 entry_round: vec![3, 2, 1, 1]
             }
         );
         assert_eq!(
-            cup_shape(&[12, 12], &[3, 2]),
+            cup_shape(&[12, 12], &cup(&[3, 2])),
             CupShape {
                 rounds: 6,
                 entry_round: vec![2, 1]
             }
         );
         assert_eq!(
-            cup_shape(&[15], &[3, 2]),
+            cup_shape(&[15], &cup(&[3, 2])),
             CupShape {
                 rounds: 4,
                 entry_round: vec![1]
             }
         );
-        assert_eq!(cup_shape(&[1], &[3]).rounds, 0);
-        assert_eq!(cup_shape(&[1], &[3]).entry_round, [1]);
+        assert_eq!(cup_shape(&[1], &cup(&[3])).rounds, 0);
+        assert_eq!(cup_shape(&[1], &cup(&[3])).entry_round, [1]);
+    }
+
+    fn cup(entry_rounds: &[u8]) -> CupRules {
+        CupRules {
+            entry_rounds: entry_rounds.to_vec(),
+            ..CupRules::default()
+        }
+    }
+
+    /// Four divisions: a preliminary round, two rounds, then 32 clubs.
+    fn league_cup() -> CupRules {
+        CupRules {
+            divisions: Some(4),
+            full: Some(FullRound {
+                round: 4,
+                clubs: 32,
+            }),
+            continental_round: Some(4),
+            two_legged_semi_finals: true,
+            ..cup(&[3, 2, 2, 2])
+        }
+    }
+
+    #[test]
+    fn a_full_round_sets_the_number_of_rounds() {
+        // the preliminary round, two more, then five from 32 clubs
+        let shape = cup_shape(&[20, 24, 24, 24, 24], &league_cup());
+        assert_eq!((shape.rounds, shape.entry_round), (8, vec![3, 2, 2, 2]));
+        let national = CupRules {
+            full: Some(FullRound {
+                round: 3,
+                clubs: 64,
+            }),
+            ..cup(&[3, 3])
+        };
+        let shape = cup_shape(&[20, 24, 24, 24, 24], &national);
+        assert_eq!((shape.rounds, shape.entry_round), (8, vec![3, 3, 1, 1, 1]));
+    }
+
+    #[test]
+    fn the_first_round_makes_up_the_number() {
+        let national = FullRound {
+            round: 3,
+            clubs: 64,
+        };
+        // 72 clubs for 40 places after the first round: 32 matches, 8 byes; then 40 clubs, 20 matches
+        assert_eq!(cup_survivors(&[72, 0, 44], national, 1), Ok(40));
+        assert_eq!(cup_survivors(&[72, 0, 44], national, 2), Ok(20));
+        let fill = |byes, preliminary| Ok(CupFill { byes, preliminary });
+        assert_eq!(cup_fill(&[72, 0, 44], national), fill(8, 0));
+        // the more clubs in a continental competition, the fewer places for the others
+        let league = FullRound {
+            round: 4,
+            clubs: 32,
+        };
+        let with = |europe: u32| cup_fill(&[0, 72, 20 - europe, europe], league);
+        assert_eq!(with(9), fill(0, 4));
+        assert_eq!(with(8), fill(0, 0));
+        assert_eq!(with(7), fill(2, 0));
+        for europe in 0..=20 {
+            let CupFill { byes, preliminary } = with(europe).unwrap();
+            let first = 72 - preliminary / 2 - byes;
+            assert_eq!(first % 2, 0);
+            let second = first / 2 + byes + 20 - europe;
+            assert_eq!((second % 2, second / 2 + europe), (0, 32), "{europe}");
+        }
+    }
+
+    #[test]
+    fn a_cup_that_cannot_be_filled_is_refused() {
+        let full = FullRound {
+            round: 2,
+            clubs: 16,
+        };
+        // three clubs for eight places, then too many clubs and no round before the first
+        assert!(cup_fill(&[3, 8], full).unwrap_err().contains("8"));
+        assert!(cup_fill(&[20, 8], full).is_err());
+        assert!(cup_fill(&[8, 17], full).is_err());
+        assert!(cup_fill(&[0, 16], full).is_ok());
+        assert!(cup_fill(&[0, 15], full).is_err());
+    }
+
+    #[test]
+    fn clubs_drawn_apart_never_meet() {
+        let (apart, others): (Vec<u32>, Vec<u32>) = ((0..9).collect(), (10..33).collect());
+        let mut hosts = 0;
+        for seed in 0..50 {
+            let pairs = draw_apart(&apart, &others, &mut Rng::from_seed(seed));
+            assert_eq!(pairs.len(), 16);
+            let mut all: Vec<u32> = pairs.iter().flat_map(|&(a, b)| [a, b]).collect();
+            all.sort_unstable();
+            assert!(all.iter().copied().eq((0..9).chain(10..33)));
+            assert!(pairs.iter().all(|&(a, b)| a > 9 || b > 9));
+            hosts += pairs.iter().filter(|p| p.0 < 9).count();
+        }
+        assert!((150..300).contains(&hosts), "{hosts} hosts of 450");
+        // more of them than the others: they have to meet
+        let pairs = draw_apart(&[1, 2, 3], &[4], &mut Rng::from_seed(1));
+        assert_eq!(pairs.len(), 2);
+    }
+
+    #[test]
+    fn rounds_take_the_last_dates_and_a_semi_final_may_take_two() {
+        let days: Vec<Date> = (0..10).map(Date::from_days).collect();
+        let dates = league_cup().round_dates(8, &days).unwrap();
+        let first: Vec<i32> = dates.iter().map(|legs| legs[0].days()).collect();
+        assert_eq!(first, [1, 2, 3, 4, 5, 6, 7, 9]);
+        assert_eq!(dates[6], days[7..9]);
+        assert_eq!(league_cup().round_dates(8, &days[..8]), None);
+        let single = cup(&[1]).round_dates(3, &days).unwrap();
+        assert_eq!(single, [[days[7]], [days[8]], [days[9]]]);
     }
 
     #[test]

@@ -64,6 +64,7 @@ pub(crate) fn breach_text(breach: Breach) -> String {
             share / 10,
             allowed / 10
         ),
+        Breach::Ruled => "jugé avant le début de la partie".into(),
     }
 }
 

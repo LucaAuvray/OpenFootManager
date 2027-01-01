@@ -142,8 +142,12 @@ pub(crate) fn close(w: &mut World, season: SeasonId) {
             paid.push((o.team, Line::Broadcasting, pool * weight / shares));
         }
     }
-    let top = share(rules.revenue.at(w.league_level(leagues[0])), rules.cup);
+    let mean = rules.revenue.at(w.league_level(leagues[0]));
     for cup in editions(w, season, CompetitionKind::Cup) {
+        let top = match w.competitions[w.editions[cup.index()].competition.index()].tier {
+            0 => share(mean, rules.cup),
+            _ => share(mean, rules.league_cup),
+        };
         let outcomes = w.outcomes_of(cup).iter().map(|o| &w.outcomes[o.index()]);
         let round = |r: &Reason| match r {
             Reason::Eliminated { round, .. } => *round,

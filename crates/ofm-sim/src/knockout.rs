@@ -1,42 +1,46 @@
 //! Knockout competitions: cup draws, ties and their settlement, the national cup and the supercup.
 
-use std::cmp::Ordering;
+use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{
-    NationProfile, SeasonDates, Stage, SupercupTiming, Tie, cup_shape, draw_pairs, season_dates,
-    seeded_pairs,
+    CupRules, NationProfile, SeasonDates, Stage, SupercupTiming, Tie, cup_fill, cup_shape,
+    cup_survivors, draw_apart, draw_pairs, season_dates, seeded_pairs,
 };
 use ofm_world::{
     Competition, CompetitionKind, EditionId, Entry, Fixture, FixtureId, Outcome, Reason, SeasonId,
     StadiumId, TeamId, World,
 };
 
+use crate::plan::leagues;
 use crate::rest::{ensure_rest, open_day};
 use crate::{Due, Simulation};
 
 /// A cup round is drawn this many days before it is played.
 pub(crate) const DRAW_LEAD_DAYS: i32 = 7;
 
-/// Dates of the played cup rounds: the last `rounds` cup dates of the season.
-pub(crate) fn cup_round_dates(world: &World, edition: EditionId) -> Vec<Date> {
-    let season = season_of(world, edition);
-    let mut leagues: Vec<(u8, u32)> = world
-        .editions_of_season(season)
-        .iter()
-        .filter(|&&e| competition(world, e).kind == CompetitionKind::League)
-        .map(|&e| (competition(world, e).tier, world.entries_of(e).len() as u32))
+/// Days of the played rounds of a cup, one per leg: the last of its dates in the season.
+fn cup_legs(world: &World, edition: EditionId) -> Vec<Vec<Date>> {
+    let sizes: Vec<u32> = (leagues(world, season_of(world, edition)).iter())
+        .map(|&e| world.entries_of(e).len() as u32)
         .collect();
-    leagues.sort_unstable();
-    let sizes: Vec<u32> = leagues.into_iter().map(|(_, n)| n).collect();
-    let rounds = cup_shape(&sizes, &profile(world, edition).cup.entry_rounds).rounds;
-    let mut dates = dates_of(world, edition).cup;
-    let first = dates
-        .len()
-        .checked_sub(usize::from(rounds))
-        .expect("enough cup dates: checked when the game is created");
-    dates.split_off(first)
+    let rules = cup_rules(world, edition);
+    let dates = dates_of(world, edition);
+    let dates = match competition(world, edition).tier {
+        0 => dates.cup,
+        _ => dates.league_cup,
+    };
+    rules
+        .round_dates(cup_shape(&sizes, rules).rounds, &dates)
+        .expect("enough cup dates: checked when the game is created")
+}
+
+/// The first day of each played round of a cup.
+pub(crate) fn cup_round_dates(world: &World, edition: EditionId) -> Vec<Date> {
+    (cup_legs(world, edition).iter())
+        .map(|legs| legs[0])
+        .collect()
 }
 
 /// Puts the draw of each round on the agenda; a cup of a single club is won without playing.
@@ -85,31 +89,127 @@ pub(crate) fn schedule_supercup(sim: &mut Simulation, edition: EditionId) {
     }
 }
 
+/// The clubs of the cup of the leagues, known at its first draw: those of the continental season under way enter late. In
+/// the first round, the best ranked last season are exempted, or the worst ones play the preliminary round.
+fn enter_league_cup(w: &mut World, edition: EditionId) {
+    let season = season_of(w, edition);
+    let rules = cup_rules(w, edition).clone();
+    let leagues = leagues(w, season);
+    let sizes: Vec<u32> = (leagues.iter())
+        .map(|&e| w.entries_of(e).len() as u32)
+        .collect();
+    let engaged: BTreeSet<TeamId> = (w.continental_seasons().last().into_iter())
+        .flat_map(|&s| w.editions_of_season(s))
+        .filter(|&&e| competition(w, e).kind == CompetitionKind::Continental)
+        .flat_map(|&e| w.teams_in_edition(e))
+        .collect();
+    let mut entries: Vec<(u8, u16, TeamId)> = Vec::new();
+    for ((&league, round), division) in
+        (leagues.iter().zip(cup_shape(&sizes, &rules).entry_round)).zip(1..)
+    {
+        entries.extend(w.teams_in_edition(league).map(|team| {
+            let late = rules.continental_round.filter(|_| engaged.contains(&team));
+            (late.unwrap_or(round), division, team)
+        }));
+    }
+    if let Some(full) = rules.full {
+        let mut entrants = vec![0; usize::from(full.round)];
+        for (round, ..) in &entries {
+            entrants[usize::from(*round) - 1] += 1;
+        }
+        let fill = cup_fill(&entrants, full).expect("checked when the game is created");
+        let first = entries.iter().map(|e| e.0).min().unwrap_or(1);
+        let mut ranked: Vec<usize> = (0..entries.len())
+            .filter(|&i| entries[i].0 == first)
+            .collect();
+        ranked.sort_by_key(|&i| last_rank(w, season, entries[i].1, entries[i].2));
+        for &i in &ranked[..fill.byes as usize] {
+            entries[i].0 = first + 1;
+        }
+        for &i in &ranked[ranked.len() - fill.preliminary as usize..] {
+            entries[i].0 = first - 1;
+        }
+    }
+    for (round, seed, team) in entries {
+        w.add_entry(Entry {
+            team,
+            edition,
+            round,
+            seed,
+            cards: 0,
+        });
+    }
+}
+
+/// How a club finished the season before, the best first: its division, its position, then its reputation. A first season
+/// only knows the top division: the others count as in their new one.
+fn last_rank(
+    w: &World,
+    season: SeasonId,
+    division: u16,
+    team: TeamId,
+) -> (u16, u16, Reverse<u16>, TeamId) {
+    let seasons = w.seasons_of(w.season_nation(season));
+    let before = (seasons.iter().rev().copied()).find(|&s| s < season);
+    let last = before
+        .into_iter()
+        .flat_map(|s| leagues(w, s))
+        .find_map(|e| {
+            let outcomes = w.outcomes_of(e).iter().map(|o| &w.outcomes[o.index()]);
+            let own = outcomes.clone().find(|o| o.team == team)?;
+            Some((u16::from(competition(w, e).tier), own.position))
+        });
+    let (division, position) = last.unwrap_or((division, 0));
+    let reputation = w.clubs[w.teams[team.index()].club().index()].reputation;
+    (division, position, Reverse(reputation), team)
+}
+
 /// Draws the matches of a cup round among the teams still in.
 pub(crate) fn draw(sim: &mut Simulation, edition: EditionId, round: u8) {
+    if sim.world.entries_of(edition).is_empty() {
+        enter_league_cup(&mut sim.world, edition);
+    }
     let w = &sim.world;
+    let rules = cup_rules(w, edition);
     let teams: Vec<u32> = alive(w, edition, round).iter().map(|t| t.0).collect();
     let key = (u64::from(edition.0) << 8) | u64::from(round);
-    let (pairs, _bye) = draw_pairs(&teams, &mut Rng::substream(w.meta.seed, Stream::Draw, key));
-    let dates = cup_round_dates(w, edition);
-    let date = dates[usize::from(round) - 1];
-    let lower_tier_home = profile(w, edition).cup.lower_tier_home;
+    let mut rng = Rng::substream(w.meta.seed, Stream::Draw, key);
+    let mut pairs = if rules.continental_round == Some(round) {
+        let late: BTreeSet<u32> = (entries(w, edition).filter(|e| e.round == round))
+            .map(|e| e.team.0)
+            .collect();
+        let (apart, others): (Vec<u32>, Vec<u32>) = teams.iter().partition(|t| late.contains(t));
+        draw_apart(&apart, &others, &mut rng)
+    } else {
+        draw_pairs(&teams, &mut rng).0
+    };
+    if let Some(full) = rules.full.filter(|full| round < full.round) {
+        let mut entrants = vec![0; usize::from(full.round)];
+        for e in entries(w, edition) {
+            entrants[usize::from(e.round) - 1] += 1;
+        }
+        let stay = cup_survivors(&entrants, full, round).expect("checked when the game is created");
+        // the last clubs of the draw are exempted
+        pairs.truncate(teams.len().saturating_sub(stay as usize));
+    }
+    let dates = cup_legs(w, edition);
+    let legs = dates[usize::from(round) - 1].clone();
     // the final is the last round, not any round of two: a preliminary one can have two teams
-    let final_venue = (usize::from(round) == dates.len()).then(|| national_stadium(w, edition));
-    let matches: Vec<((TeamId, TeamId), StadiumId)> = pairs
-        .into_iter()
-        .map(|(a, b)| {
+    let left = dates.len() - usize::from(round);
+    let neutral = left == 0 || left == 1 && rules.neutral_semi_finals;
+    let venue = neutral.then(|| national_stadium(w, edition));
+    let mut matches: Vec<(u8, Date, (TeamId, TeamId), StadiumId)> = Vec::new();
+    for (leg, date) in (1..).zip(legs) {
+        for &(a, b) in &pairs {
             let (a, b) = (TeamId(a), TeamId(b));
-            let pair = if lower_tier_home && seed(w, edition, b) > seed(w, edition, a) {
-                (b, a)
-            } else {
-                (a, b)
-            };
-            (pair, final_venue.unwrap_or_else(|| w.home_stadium(pair.0)))
-        })
-        .collect();
-    for (pair, venue) in matches {
-        add_match(sim, edition, (round, 1), date, pair, venue);
+            let swap = rules.lower_tier_home && seed(w, edition, b) > seed(w, edition, a);
+            let pair = if swap != (leg == 2) { (b, a) } else { (a, b) };
+            let venue = venue.unwrap_or_else(|| w.home_stadium(pair.0));
+            matches.push((leg, date, pair, venue));
+        }
+    }
+    for (leg, date, pair, venue) in matches {
+        add_match(sim, edition, (round, leg), date, pair, venue);
     }
 }
 
@@ -136,7 +236,11 @@ pub(crate) fn last_round(world: &World, edition: EditionId) -> Option<u8> {
 pub(crate) fn tie_rule(world: &World, edition: EditionId, round: u8) -> Tie {
     let c = competition(world, edition);
     match c.kind {
-        CompetitionKind::Cup => profile(world, edition).cup.tie(),
+        CompetitionKind::Cup => {
+            let rules = cup_rules(world, edition);
+            let late = usize::from(round) + 1 >= cup_legs(world, edition).len();
+            rules.late_tie.filter(|_| late).unwrap_or(rules.tie())
+        }
         CompetitionKind::Supercup => profile(world, edition).supercup.tie(),
         CompetitionKind::Playoff => {
             let boundary = world
@@ -308,11 +412,7 @@ pub(crate) fn playoff_round(sim: &mut Simulation, edition: EditionId, round: u8)
     let mut earlier = w.meta.today;
     for leg in 1..=legs {
         let planned = dates[earlier_legs + usize::from(leg) - 1];
-        let date = open_day(
-            w,
-            season_of(w, edition),
-            planned.max(earlier.add_days(rest)),
-        );
+        let date = open_day(w, edition, planned.max(earlier.add_days(rest)));
         earlier = date;
         for &(better, worse) in &seeded_pairs(&teams) {
             let pair = if leg < legs {
@@ -474,12 +574,28 @@ fn profile(world: &World, edition: EditionId) -> &NationProfile {
     &world.rules.profiles[profile_index(world, edition)]
 }
 
+/// Those of the national cup, or of the cup of the leagues.
+fn cup_rules(world: &World, edition: EditionId) -> &CupRules {
+    let profile = profile(world, edition);
+    match competition(world, edition).tier {
+        0 => &profile.cup,
+        _ => (profile.league_cup.as_ref()).expect("a cup of the leagues has its rules"),
+    }
+}
+
+/// The dates of its division, for a league; for a play-off, those of the lower of its two divisions.
 pub(crate) fn dates_of(world: &World, edition: EditionId) -> SeasonDates {
     let id = season_of(world, edition);
     let season = &world.seasons[id.index()];
     let calendar = world.nations[world.season_nation(id).index()].calendar;
+    let c = competition(world, edition);
+    let division = match c.kind {
+        CompetitionKind::League => usize::from(c.tier) - 1,
+        CompetitionKind::Playoff => usize::from(c.tier),
+        _ => 0,
+    };
     season_dates(
-        &world.rules.calendars[usize::from(calendar)],
+        &world.rules.calendars[usize::from(calendar)].division(division),
         season.start.ymd().0,
     )
 }

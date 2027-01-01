@@ -35,7 +35,11 @@ fn nation(profile: &str, sizes: &[u32]) -> Content {
             last_names: Vec::new(),
             cup: None,
             supercup: None,
+            league_cup: None,
+            stadium: None,
+
             transfers_from: None,
+            performance_place: false,
             divisions: sizes.iter().enumerate().map(division).collect(),
         }],
         ..Content::default()

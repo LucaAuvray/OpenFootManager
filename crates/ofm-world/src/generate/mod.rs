@@ -17,6 +17,7 @@ use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{RuleSet, pyramid_sizes};
 
 use crate::content::{ClubContent, Content, CountryContent, NationContent};
+use crate::economy::{Breach, Penalty, Sanction};
 use crate::ids::*;
 use crate::life::Seat;
 use crate::model::*;
@@ -187,6 +188,7 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
             calendar: u16::try_from(calendar).expect("at most 65 536 calendars"),
             strength: strengths[n],
             transfers_from: given.and_then(|g| g.transfers_from),
+            stadium: None,
         });
 
         let sizes = match given {
@@ -233,6 +235,7 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
             calendar: 0,
             strength: country.strength.unwrap_or(u8::MAX),
             transfers_from: None,
+            stadium: None,
         });
     }
 
@@ -319,6 +322,22 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
             }
             tiers.push(teams);
         }
+        if let Some(own) = plan.given.and_then(|g| g.stadium.as_ref()) {
+            let city = given_cities.get(&own.city).copied().unwrap_or_else(|| {
+                w.cities.push(City {
+                    name: w.names.intern(&own.city),
+                    nation: *nation,
+                    population: own.capacity,
+                });
+                CityId::from_index(w.cities.len() - 1)
+            });
+            w.nations[nation.index()].stadium = Some(StadiumId::from_index(w.stadiums.len()));
+            w.stadiums.push(Stadium {
+                name: w.names.intern(&own.name),
+                city,
+                capacity: own.capacity,
+            });
+        }
         divisions.push(tiers);
     }
 
@@ -332,11 +351,28 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
         let previous = seasons::invent_previous_season(&mut w, seed, plan, first_year - 1, tiers);
         let first = w.open_season(*nation, first_year, tiers, Some(previous));
         w.open_accounts(first);
-        w.meta.today = w.meta.today.min(w.seasons[first.index()].start);
+        let start = w.seasons[first.index()].start;
+        for (points, team) in seasons::given(plan, tiers, |c| c.points_deducted) {
+            w.sanctions.push(Sanction {
+                club: w.teams[team.index()].club(),
+                season: first,
+                on: start,
+                penalty: Penalty::Points(points),
+                breach: Breach::Ruled,
+            });
+        }
+        w.meta.today = w.meta.today.min(start);
     }
     people::settle_wages(&mut w);
     let elites: Vec<&[TeamId]> = divisions.iter().map(|tiers| tiers[0].as_slice()).collect();
-    continental::invent(&mut w, seed, params.start, &elites);
+    let holders: Vec<(u8, TeamId)> = (plans.iter().zip(&divisions))
+        .flat_map(|(plan, tiers)| seasons::given(plan, tiers, |c| c.last_continental))
+        .collect();
+    let best: Vec<NationId> = (plans.iter())
+        .filter(|plan| plan.given.is_some_and(|g| g.performance_place))
+        .map(|plan| plan.nation)
+        .collect();
+    continental::invent(&mut w, seed, params.start, &elites, &holders, &best);
     international::add(&mut w);
     w
 }
@@ -401,9 +437,14 @@ fn add_competitions(
     }
     let cup = given.and_then(|g| g.cup.clone());
     let supercup = given.and_then(|g| g.supercup.clone());
+    let league_cup = given.and_then(|g| g.league_cup.clone());
+    let second = w.rules.profiles[profile].league_cup.is_some();
     let or = |label: Option<String>, what| label.unwrap_or_else(|| format!("{name} {what}"));
     add(or(cup, "Cup"), CompetitionKind::Cup, 0);
     add(or(supercup, "Super Cup"), CompetitionKind::Supercup, 0);
+    if second {
+        add(or(league_cup, "League Cup"), CompetitionKind::Cup, 1);
+    }
     for upper in playoffs {
         add(
             format!("{name} Play-off {upper}"),

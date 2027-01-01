@@ -151,8 +151,16 @@ pub enum Penalty {
 /// Amounts and shares (thousandths) as they were judged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Breach {
-    Losses { lost: i64, allowed: i64 },
-    SquadCost { share: u32, allowed: u16 },
+    Losses {
+        lost: i64,
+        allowed: i64,
+    },
+    SquadCost {
+        share: u32,
+        allowed: u16,
+    },
+    /// Judged before the game began.
+    Ruled,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
