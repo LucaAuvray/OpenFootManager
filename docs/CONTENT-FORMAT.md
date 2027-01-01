@@ -67,6 +67,9 @@ calendar = "autumn-spring-break"  # un calendrier de data/calendars/ ou de rules
 strength = 6                      # facultatif : 1 pour le pays le plus fort du monde
 cup = "Coupe des Phares"          # facultatif
 supercup = "Trophée de l'Estuaire"
+league_cup = "Coupe des Ligues"   # facultatif : sa seconde coupe, si son profil en a une
+stadium = { name = "Stade du Phare", city = "Port-Orvan", capacity = 21000 }  # facultatif : le stade national
+performance_place = true          # facultatif : une des meilleures saisons continentales l'an passé, donc une place de plus
 first_names = ["Aldo", "Corin"]   # facultatifs : les noms des habitants
 last_names = ["Kelm", "Orsk"]
 transfers_from = "2027-01-01"     # facultatif : ses effectifs sont déjà ceux de ce jour
@@ -81,6 +84,7 @@ clubs = 12                        # de 2 à 100
 - À partir de huit pays dans le monde, chacun a une sélection et joue les compétitions de `data/international/`.
 - Avec `transfers_from`, ses clubs n'achètent, ne vendent ni ne prêtent personne avant cette date : sans quoi des effectifs relevés
   après un mercato d'été le vivraient deux fois. Un club qui ne peut plus remplir une feuille de match prend quand même un joueur libre.
+- Le stade national accueille les finales et la sélection, et n'est celui d'aucun club. Sa ville peut être celle d'un club.
 - Le profil dit les règles : tours de championnat, départages, coupe, montées, barrages. Une division trop petite pour
   ses barrages, ou un calendrier trop court pour ses matchs, est refusé avant de créer la partie, avec la raison.
 
@@ -96,6 +100,9 @@ clubs = 12                        # de 2 à 100
 | `coach_first`, `coach_last`, `coach_birth`, `coach_nationality` | son entraîneur : le nom suffit |
 | `last_season` | sa place dans la première division la saison passée, même s'il est descendu depuis : elle ouvre les coupes continentales |
 | `last_cup` | `1` s'il a gagné la dernière coupe du pays, `2` s'il a perdu la finale |
+| `last_league_cup` | la même chose pour la seconde coupe |
+| `last_continental` | la coupe continentale gagnée la saison passée : `1` pour la première, `2`, `3`. Un seul club par coupe, tous pays confondus |
+| `points_deducted` | points retirés en championnat la première saison, de 1 à 99 |
 
 Une division peut avoir moins de clubs donnés que de places : le jeu invente les autres.
 
@@ -175,6 +182,30 @@ squad = { substitutions = 7 }
 
 Les clés sont décrites dans les fichiers de [`data/`](../data). Une formation sans `popularity` peut être choisie par un humain,
 mais aucun entraîneur de l'ordinateur n'en fait la sienne. Les règles fondues passent les mêmes contrôles que celles du jeu.
+
+### Deux groupes de divisions, deux coupes
+
+Ces clés ne servent à aucun pays inventé : elles sont décrites ici. Un exemple complet, que les tests jouent sur trois saisons :
+[`crates/ofm-sim/tests/two-speeds/`](../crates/ofm-sim/tests/two-speeds).
+
+Dans un **calendrier** (`rules/calendars/`) :
+
+| Clé | Contenu |
+|---|---|
+| `league_cup_dates` | les dates de la seconde coupe : le tour préliminaire d'abord, puis une par tour, deux pour des demi-finales en deux manches |
+| `[lower]` | les dates des divisions à partir de `from` (`2` pour la deuxième) : `league_start`, `league_end`, `decider_date`, `playoff_dates`, et facultatifs `weekend` et `midweek`. Leurs journées de semaine se jouent aussi les semaines continentales |
+
+Dans un **profil de nation** (`rules/nations/`), pour `cup` comme pour `league_cup` :
+
+| Clé | Contenu |
+|---|---|
+| `divisions` | combien de divisions y jouent ; toutes sans elle |
+| `entry_rounds` | le tour d'entrée de chaque division, la plus haute d'abord |
+| `full = { round, clubs }` | la coupe est pleine à ce tour : avant, des clubs exemptés ou un tour préliminaire font le compte. `clubs` est une puissance de deux |
+| `continental_round` | le tour d'entrée des clubs engagés en coupe continentale ; ils ne s'y rencontrent pas |
+| `neutral_semi_finals`, `two_legged_semi_finals` | `true` : demi-finales au stade national, ou en deux manches |
+| `continental_place` | `true` (seconde coupe) : son vainqueur a la dernière place continentale du pays |
+| `tie`, `late_tie` | ce qui départage : `extra_time_then_penalties` ou `penalties` ; `late_tie` vaut pour les demi-finales et la finale |
 
 ## Plusieurs contenus
 
@@ -327,6 +358,10 @@ ses sources et de les citer dans son contenu.
 | `[[corrections]]` | `player` (titre de sa page, ou son nom) et `why`, puis ce qu'on corrige : `leave_out`, `first_name`, `last_name`, `birth`, `nationality`, `position`, `foot`, `level` (en dixièmes), `potential` |
 
 Les pages lues restent dans le dossier `cache` voisin du relevé : relancer l'outil ne redemande rien. Supprimer ce dossier pour relire les sources.
+
+**D'où viennent les postes.** La fiche d'un joueur, sinon le texte de sa page, sinon sa page en français. Quand aucune ne dit mieux que
+« défenseur », la défense d'un effectif se partage entre les côtés et le centre, les plus petits sur les côtés : une estimation, que
+`position` corrige joueur par joueur.
 
 **D'où viennent les qualités.** Aucune source libre ne note les joueurs : l'outil estime le niveau à partir de faits, avec les valeurs de
 `crates/ofm-gather/src/estimate.toml`. La grille des scores donne la force de chaque club ; chaque saison d'un joueur dit à quel niveau et à

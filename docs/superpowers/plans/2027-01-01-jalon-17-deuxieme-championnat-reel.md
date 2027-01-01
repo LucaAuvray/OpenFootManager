@@ -21,6 +21,13 @@
 4. Vainqueur de la coupe de la ligue déjà qualifié, ou vainqueur aussi de la coupe nationale, ou relégué.
 5. Nation sans coupe continentale dans les règles, avec `continental_round` donné.
 
+## Écarts au plan
+
+- `neutral_rounds` et `semi_final_legs` sont devenus `neutral_semi_finals` et `two_legged_semi_finals` : aucun autre nombre n'a de sens. `late_tie` et `lower.weekend` s'y ajoutent.
+- Le critère de sortie est vérifié en deux endroits : la saison dans `ofm-sim`, les fichiers et les places européennes dans `ofm-content`.
+- Empreintes : celles du monde et de la saison portent sur les octets de la sauvegarde, donc changent avec son format. Le résultat sportif, lui, est identique.
+- En plus : deux jours de repos en dernier recours, points retirés, place de performance donnée, postes mieux lus par le relevé.
+
 ## Tâches
 
 ### 1. Règles (`ofm-rules`)

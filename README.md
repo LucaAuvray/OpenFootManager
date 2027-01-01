@@ -74,6 +74,7 @@ Mesurés en intégration continue : un objectif manqué fait échouer le build.
 | 14 | Des salaires à la mesure du budget | après le marché d'été, 6 % au plus des clubs dépassent leur budget de salaires de plus de 5 % |
 | 15 | Des qualités selon le poste | à niveau égal, un défenseur central tacle et marque bien mieux qu'un attaquant, qui tire bien mieux que lui |
 | 16 | Une saison réelle | un contenu donne effectifs, calendrier et pays, et la saison se joue comme il le dit |
+| 17 | Un pays à deux coupes | cinq divisions, une coupe de la ligue et des divisions inférieures à leurs propres dates, trois saisons de suite |
 
 ## Jouer à plusieurs
 

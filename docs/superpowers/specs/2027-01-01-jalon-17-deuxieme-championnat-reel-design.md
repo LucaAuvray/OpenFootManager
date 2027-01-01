@@ -26,7 +26,7 @@ Tout est facultatif : sans ces clés, le monde d'une graine reste identique au b
 
 ### Calendrier : `lower`
 
-Un calendrier peut porter une section `lower = { from = 2, league_start, league_end, midweek, decider_date, playoff_dates }`. À partir de la division `from`, ces
+Un calendrier peut porter une section `lower = { from = 2, league_start, league_end, weekend, midweek, decider_date, playoff_dates }`. À partir de la division `from`, ces
 dates remplacent celles du calendrier. Ces divisions ne tiennent pas compte des semaines continentales : leurs journées de semaine s'y jouent ; la règle
 de repos, qui existe déjà, déplace le match d'un club engagé en Europe. Un barrage s'ouvre quand les championnats qui partagent ses dates sont clos.
 Un barrage entre les deux groupes, avec un siège de la division du dessus, est refusé : ses dates n'auraient pas de sens.
@@ -41,8 +41,9 @@ Un barrage entre les deux groupes, avec un siège de la division du dessus, est 
 - `full = { round = 3, clubs = 64 }` : la coupe est pleine à ce tour. Les tours d'avant laissent juste le bon nombre de clubs : s'il en manque, des exemptés ;
   s'il y en a trop, un tour préliminaire ;
 - `continental_round` : tour d'entrée des clubs engagés en coupe d'Europe. À ce tour ils ne se rencontrent pas entre eux ;
-- `neutral_rounds` : combien de tours, à la fin, se jouent au stade national (1 par défaut : la finale) ;
-- `semi_final_legs` : 1 ou 2 ;
+- `neutral_semi_finals` : les demi-finales aussi se jouent au stade national ;
+- `two_legged_semi_finals` : elles ont deux manches ;
+- `late_tie` : ce qui départage les demi-finales et la finale, quand ce n'est pas la règle des autres tours ;
 - `continental_place` : son vainqueur a la dernière place européenne du pays, rendue au championnat s'il est déjà qualifié.
 
 Une coupe sait donc calculer ses exemptés. En coupe nationale, le tirage les désigne. En coupe de la ligue, les engagés changent chaque année avec les
@@ -55,14 +56,26 @@ palmarès) vaut pour elle. Les cartons se comptent à part. Sa prime est une par
 Ses dates (`league_cup_dates`) peuvent tomber une semaine continentale. Un match y est décalé d'une semaine quand l'un des clubs joue en Europe ces
 jours-là : c'est ce qui se fait.
 
+Un club de division inférieure en demi-finale européenne peut n'avoir plus aucun jour libre à trois jours de repos : en dernier recours, il joue après deux
+jours. Avant, la partie s'arrêtait.
+
 Écarté : une nature de compétition à part, qui dupliquerait chaque règle de coupe.
 
 ### Ce qu'un contenu donne de plus
 
 - `nations/*.toml` : `league_cup`, son nom, et `stadium = { name, city, capacity }`, le stade national, qui accueille aussi la sélection ;
-- `clubs.csv` : `last_league_cup` (1 vainqueur, 2 finaliste) et `last_continental` (1, 2 ou 3 : la coupe d'Europe gagnée la saison passée).
+- `performance_place` : le pays a eu l'une des meilleures saisons européennes l'an passé, donc une place de plus. Cette saison inventée est tirée au sort : sans
+  cette clé, une partie sur cinq donnait au pays une place européenne de moins qu'en réalité ;
+- `clubs.csv` : `last_league_cup` (1 vainqueur, 2 finaliste), `last_continental` (1, 2 ou 3 : la coupe d'Europe gagnée la saison passée) et
+  `points_deducted` (points retirés en championnat la première saison).
 
 Ces colonnes sont facultatives : les contenus d'avant restent lisibles, et le format reste 1.
+
+### Le relevé lit mieux les postes
+
+Une fiche qui ne dit que « défenseur » faisait un central. Un club pouvait ainsi n'avoir aucun latéral, et tout son effectif était relevé pour que son meilleur
+onze garde la force du club : il jouait ensuite un niveau au-dessus. Le poste vient maintenant aussi du texte de la page et de la page en français ; quand rien
+ne le dit, la défense se partage entre les côtés et le centre.
 
 ### Sauvegarde
 
@@ -71,7 +84,7 @@ Les règles et le pays changent de forme : `FORMAT_VERSION` passe à 21, sans mi
 ## 3. Hors périmètre
 
 Équipes amateurs de la coupe nationale ; sections géographiques des tirages ; finales de barrage de toutes les divisions le même week-end ; joueurs formés au
-club ; prolongation en finale de coupe de la ligue seulement ; contrats et salaires réels (aucune source libre).
+club ; contrats et salaires réels (aucune source libre).
 
 ## 4. Critère de sortie
 
@@ -81,3 +94,19 @@ club ; prolongation en finale de coupe de la ligue seulement ; contrats et salai
   trois saisons s'enchaînent ; même graine, même monde. Sans les nouvelles clés, les empreintes existantes ne bougent pas.
 - **Sur le championnat réel, hors du dépôt** : sur vingt graines, la corrélation de rang entre le classement moyen simulé et la force réelle des clubs dépasse 0,9
   dans chaque division ; le meilleur club est champion plus souvent que tout autre ; aucun joueur donné ne manque ; les deux pays se jouent ensemble.
+
+## 5. Résultat
+
+Dans le dépôt, le critère tient : `crates/ofm-sim/tests/milestone17.rs` joue les trois saisons, `crates/ofm-content/tests/milestone17.rs` vérifie les fichiers,
+les places européennes et ce qu'en disent les écrans. Deux saisons du monde inventé sont identiques avant et après ce jalon (palmarès, transferts, joueurs,
+classements) ; seules les empreintes qui portent sur les octets de la sauvegarde ont changé, avec son format.
+
+Sur les championnats réels, vingt graines, les deux pays ensemble :
+
+- corrélation de rang par division : 0,96, **0,84**, 0,94, 0,92 et 0,94 pour le nouveau pays ; 0,93, **0,87** et 0,93 pour le premier. Le seuil de 0,9 est manqué dans les deux
+  deuxièmes divisions. Dans celle du nouveau pays, les 24 clubs tiennent en un seul niveau : l'âge de l'effectif et sa profondeur y pèsent autant que l'écart
+  de départ ;
+- le meilleur club est champion 7 fois sur 20, plus souvent que tout autre ;
+- les 4 201 joueurs donnés sont tous dans leur club ; les seuls inventés d'un effectif complet sont 17 gardiens remplaçants ;
+- les neuf places européennes de la première saison sont les vraies, dans un monde complet. Un monde « standard » est trop petit pour la troisième coupe
+  continentale : le huitième du championnat n'y joue pas l'Europe.

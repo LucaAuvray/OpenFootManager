@@ -162,6 +162,8 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 21** (jalon 17) : `Nation` gagne `stadium`, son stade national. Les règles gagnent une seconde coupe, les dates des divisions inférieures et les
+  réglages de coupe qui vont avec ; les finances gagnent `league_cup`. Une sanction peut avoir été prononcée avant la partie (`Ruled`).
 - **Version 20** (jalon 16) : `Nation` gagne `transfers_from`, la date avant laquelle ses clubs ne font aucun transfert.
 - **Version 19** (jalon 15) : les règles du match portent ce que chaque poste demande (`positions`), et gagnent `marking`, `lapse`, `lapse_step` et `precision`.
 - **Version 18** (jalon 14) : les finances gagnent `loyalty_down`.

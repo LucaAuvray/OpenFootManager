@@ -101,7 +101,12 @@ regroupement se font sur les identifiants et les index, jamais sur les chaînes.
   la saison et du championnat, trêve, jours du week-end sur lesquels se répartit une journée,
   soir de semaine, journées de fête, dates de coupe, de supercoupe, de match d'appui et de
   barrages), sous contraintes (repos minimum de 3 jours entre deux matchs d'une équipe, périodes
-  bloquées), jamais écrit à la main. Une saison commence le lendemain de la précédente. Un modèle impossible à tenir est refusé à la création de la
+  bloquées), jamais écrit à la main. Quand plus aucun jour ne convient (un club de deuxième division en
+  demi-finale européenne, à la dernière semaine de son championnat), un match se joue après deux jours de repos :
+  c'est le dernier recours, et jamais moins.
+- Les **divisions inférieures** peuvent avoir leurs propres dates (jalon 17) : elles commencent et finissent plus tôt que
+  l'élite, jouent en semaine même les semaines de coupe d'Europe, et leurs barrages se jouent pendant que l'élite finit.
+- Une saison commence le lendemain de la précédente. Un modèle impossible à tenir est refusé à la création de la
   partie, pas en cours de saison.
 
 ---
@@ -340,7 +345,12 @@ Formats de base en place depuis le jalon 1a, assemblés par les profils de natio
 - **barrage** en **duel** entre deux divisions ou en **échelle** sur plusieurs tours, chaque tour
   déclarant les places du classement qui y entrent ;
 - **supercoupe** à deux clubs (champion, vainqueur de la coupe) ou à quatre (avec le dauphin et
-  le finaliste de la coupe), en ouverture ou en cours de saison.
+  le finaliste de la coupe), en ouverture ou en cours de saison ;
+- **coupe de la ligue** (jalon 17), une seconde coupe facultative aux mêmes règles que la première. Une coupe peut n'ouvrir qu'aux
+  premières divisions, être **pleine à un tour donné** (des clubs exemptés ou un tour préliminaire font le compte), faire entrer plus
+  tard les clubs engagés en Europe, qui ne se rencontrent alors pas entre eux, jouer ses demi-finales en deux manches ou sur
+  terrain neutre, et donner une place européenne, rendue au championnat si son vainqueur est déjà qualifié ;
+- **stade national** : il accueille les finales et la sélection ; sans lui, le plus grand stade de club le fait.
 
 Formats continentaux du jalon 1b, sur le modèle du système européen réel actuel (conception
 `docs/superpowers/specs/2026-12-14-jalon-1b-coupes-continentales-design.md`) :
@@ -774,6 +784,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 14 | Des salaires à la mesure du budget | sur deux graines, chaque 5 septembre de 2027 à 2031, au plus 6 % des clubs paient plus de 5 % au-dessus de leur budget de salaires et 1,5 % plus de 25 % ; parmi les relégués de l'année, 12 % et 3 % |
 | 15 | Des qualités selon le poste | sur deux graines, à la création et après cinq saisons, à niveau égal, un central a au moins 4 points de tacle et de marquage de plus qu'un attaquant, et un attaquant 4 points de tir de plus qu'un central ; le niveau moyen ne dépend pas du poste ; en match, marquage, passe et bon poste comptent |
 | 16 | Une saison réelle | sur un contenu qui donne effectifs, entraîneur, calendrier et pays : chaque match donné se joue à sa date ou est déplacé pour une raison connue, aucun inconnu dans un effectif complet, aucun transfert avant la date dite, chacun a sa nationalité ; à joueurs égaux, aucune formation ne vaut plus de 0,25 but par match |
+| 17 | Un pays à deux coupes | sur un pays inventé de cinq divisions (116 clubs) et trois saisons : chaque division joue toutes ses journées entre ses dates, les barrages du bas finissent avant l'élite ; la coupe de la ligue a 32 clubs au tour où entrent les européens, quel que soit leur nombre, et son vainqueur a sa place ou la rend ; la coupe nationale est pleine au troisième tour ; finales au stade national ; les places européennes de la première saison sont celles que disent les faits donnés |
 
 ---
 

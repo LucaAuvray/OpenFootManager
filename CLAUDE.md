@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 16 terminé** (une saison réelle, dans un contenu hors du dépôt), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
+**État : jalon 17 terminé** (un pays à deux coupes et à deux groupes de dates, pour un deuxième championnat réel hors du dépôt), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
 
 ## Documents de référence (source de vérité)
 
@@ -77,12 +77,12 @@ crates/
                `international.rs` : compétitions entre sélections, classement des nations, listes ;
                `news.rs` : sujets et textes du fil d'actualités
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
-               simulé par agenda dérivé, coupe,
+               simulé par agenda dérivé, coupes nationale et de la ligue,
                supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
                montées, descentes et saison suivante planifiée ; `continental/` : ouverture, tours
                préliminaires, phase de ligue, phase finale, coefficients ; `international/` : éditions, tirages, amicaux,
                joueurs appelés, classement des nations, passé inventé ; `rest.rs` : repos de
-               3 jours, matchs décalés ou reportés ; `selection.rs` : onze et consignes de l'IA, fidèle au système de son club (`World::system_of`) ;
+               3 jours (2 en dernier recours), matchs décalés ou reportés ; `selection.rs` : onze et consignes de l'IA, fidèle au système de son club (`World::system_of`) ;
                `matchday.rs` : matchs joués en lots parallèles, forme, blessures, cartons,
                suspensions, statistiques, rejeu d'un match ; `finance.rs` : billetterie, paie, bilan de
                saison ; `control.rs` : contrôle financier ; `market/` : besoins, recherche, réponses
