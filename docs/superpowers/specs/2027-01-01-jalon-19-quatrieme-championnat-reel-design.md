@@ -62,3 +62,22 @@ divisions gardent leur taille, chaque barrage suit son tableau et ses règles d'
 critères, la coupe suit son tableau et ses numéros, et deux exécutions donnent le même monde.
 `crates/ofm-content/tests/milestone19.rs` : `cup_rank` et les matchs d'une division à groupes, lus, écrits et refusés où
 il faut. Hors du dépôt : les trois divisions du pays, leurs clubs, leurs joueurs et leurs calendriers.
+
+## Résultats
+
+Dans le dépôt, le critère tient sur dix saisons et trente graines. Sans les nouvelles clés, calendriers, effectifs, comptes et transferts d'une
+saison et demie sont ceux d'avant, sur le pays de démonstration comme sur les trois pays réels déjà faits. Les deux empreintes changent avec le numéro du
+format et les clés nouvelles des règles.
+
+Hors du dépôt, avec le contenu réel :
+
+- aucun des 2 844 joueurs donnés ne manque ; avec les trois autres pays, 8 985 joueurs, aucun en double ;
+- les sept places européennes sont les vraies, avec leur raison ;
+- 1 887 des 1 900 matchs se jouent à leur vraie date, les autres un jour avant ou après, pour le repos ;
+- six saisons sur deux graines : tailles constantes, aucune réserve en coupe ni au niveau de son club, sauf dans la dernière division, aucune
+  trésorerie négative ;
+- corrélation de rang sur seize graines : 0,95, **0,81**, puis 0,90, **0,85** et **0,86** dans les trois groupes. Le seuil de 0,9 y est manqué comme au jalon 18, et
+  pour la même raison : ces clubs se tiennent en un niveau et demi.
+
+Dans la dernière division, la plupart des joueurs n'ont pas de page : près de mille années de naissance sont estimées, et la correction de chacun le dit. Leurs
+qualités viennent alors du niveau de leur club et de leur âge, sans plus.
