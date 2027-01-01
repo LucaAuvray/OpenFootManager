@@ -18,6 +18,7 @@ pub struct SeasonDates {
     pub supercup_midseason: Date,
     pub decider: Date,
     pub playoffs: Vec<Date>,
+    pub playouts: Vec<Date>,
 }
 
 /// `year` is the year the season starts in.
@@ -34,6 +35,7 @@ pub fn season_dates(model: &CalendarModel, year: i32) -> SeasonDates {
         supercup_midseason: model.supercup.midseason.resolve(year),
         decider: model.decider_date.resolve(year),
         playoffs: all(&model.playoff_dates),
+        playouts: all(&model.playout_dates),
     }
 }
 
@@ -474,7 +476,7 @@ mod tests {
             ..DateRule::default()
         };
         CalendarModel {
-            lower: Some(LowerDivisions {
+            lower: vec![LowerDivisions {
                 from: 2,
                 league_start: day(0, 8, 15),
                 league_end: day(1, 5, 1),
@@ -486,7 +488,8 @@ mod tests {
                 during_internationals: true,
                 decider_date: day(1, 5, 5),
                 playoff_dates: vec![day(1, 5, 8), day(1, 5, 12)],
-            }),
+                playout_dates: vec![day(1, 5, 9)],
+            }],
             ..model("autumn-spring-festive")
         }
     }
@@ -506,6 +509,7 @@ mod tests {
             (d(2026, 8, 15), d(2027, 5, 1), d(2027, 5, 5))
         );
         assert_eq!(low.playoffs, [d(2027, 5, 8), d(2027, 5, 12)]);
+        assert_eq!((low.playouts, top.playouts), (vec![d(2027, 5, 9)], vec![]));
         assert_eq!(
             (low.start, low.end, &low.cup),
             (top.start, top.end, &top.cup)
@@ -527,6 +531,24 @@ mod tests {
                 .flat_map(|s| &s.days)
                 .all(|&(day, _)| day <= low.league_end)
         );
+    }
+
+    #[test]
+    fn divisions_may_have_three_sets_of_dates() {
+        let mut m = two_speeds();
+        let third = LowerDivisions {
+            from: 3,
+            league_end: DateRule {
+                day: 20,
+                month: 4,
+                ..m.lower[0].league_end
+            },
+            ..m.lower[0].clone()
+        };
+        m.lower.push(third);
+        assert_eq!([0, 1, 2, 5].map(|tier| m.dates_of(tier)), [0, 1, 2, 2]);
+        let end = |tier| season_dates(&m.division(tier), 2026).league_end;
+        assert_eq!((end(1), end(2)), (d(2027, 5, 1), d(2027, 4, 20)));
     }
 
     #[test]

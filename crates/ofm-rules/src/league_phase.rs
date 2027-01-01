@@ -305,7 +305,7 @@ fn single_days(n: usize, phase: &LeaguePhase, pairs: &[Pair], rng: &mut Rng) -> 
     let pots = usize::from(phase.pots);
     let size = n / pots;
     let mut day_of = vec![pots - 1; pots * pots];
-    for (day, round) in round_robin(pots, 1, rng).iter().enumerate() {
+    for (day, round) in round_robin(pots, 1, &[], rng).iter().enumerate() {
         for &(a, b) in round {
             let (a, b) = (usize::from(a), usize::from(b));
             day_of[a * pots + b] = day;

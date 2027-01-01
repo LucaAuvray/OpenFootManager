@@ -4,7 +4,7 @@ use ofm_core::Date;
 use ofm_rules::{Stage, blocked_ranges, leg_days};
 use ofm_world::{CompetitionKind, EditionId, FixtureId, World};
 
-use crate::knockout::{DRAW_LEAD_DAYS, competition, cup_round_dates};
+use crate::knockout::{DRAW_LEAD_DAYS, competition, cup_round_dates, is_playoff};
 use crate::plan::{national_continental_weeks, specials};
 use crate::{Due, Simulation};
 
@@ -178,7 +178,7 @@ fn closed_days(w: &World, edition: EditionId) -> Vec<(Date, Date)> {
     let model = &w.rules.calendars[usize::from(nation.calendar)];
     let c = competition(w, edition);
     let tier = match c.kind {
-        CompetitionKind::League => usize::from(c.tier) - 1,
+        CompetitionKind::League | CompetitionKind::Playout => usize::from(c.tier) - 1,
         CompetitionKind::Playoff => usize::from(c.tier),
         _ => 0,
     };
@@ -249,7 +249,7 @@ fn days(w: &World, f: FixtureId, (reach, rest): (Reach, i32)) -> Vec<Date> {
         _ => {}
     }
     // The play-offs wait for a postponed decider or play-off match (`knockout::playoff_round`).
-    let followed = matches!(c.kind, CompetitionKind::Decider | CompetitionKind::Playoff);
+    let followed = c.kind == CompetitionKind::Decider || is_playoff(c.kind);
     let ignored = matches!(reach, Reach::Reserved | Reach::PostponedReserved)
         || c.kind == CompetitionKind::Supercup
         || followed && postponed;

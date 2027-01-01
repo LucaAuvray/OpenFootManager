@@ -32,7 +32,8 @@ pub(crate) fn next_tiers(world: &World, season: SeasonId) -> Vec<Vec<TeamId>> {
             division.insert(o.team, to);
         }
     }
-    for playoff in editions(world, season, CompetitionKind::Playoff) {
+    let playoffs = [CompetitionKind::Playoff, CompetitionKind::Playout];
+    for playoff in playoffs.map(|kind| editions(world, season, kind)).concat() {
         let upper = usize::from(competition(world, playoff).tier) - 1; // index of the upper division
         for o in outcomes(playoff) {
             let won = matches!(o.reason, Reason::Won { .. });

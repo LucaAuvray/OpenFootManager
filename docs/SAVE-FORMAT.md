@@ -162,6 +162,9 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 23** (jalon 19) : `CompetitionKind` gagne `Playout`, le barrage de maintien. Les règles gagnent la coupe à
+  tableau fixe, la coupe d'une seule division, les sortes de tours de barrage, le match d'appui dès l'égalité de points, et
+  une liste de jeux de dates (`CalendarModel::lower`).
 - **Version 22** (jalon 18) : `Club` gagne `region`, le groupe où il joue de préférence, et `parent`, le club dont il est l'équipe réserve. Les règles
   gagnent les groupes d'une division, l'entrée en coupe des clubs de la supercoupe, les tirages à gros contre petits, un départage et les
   championnats qui jouent pendant les pauses internationales.

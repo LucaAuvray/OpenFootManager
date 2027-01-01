@@ -3,7 +3,13 @@ use ofm_core::Rng;
 /// Round-robin rounds of `(home, away)` pairs (indices into the caller's team list).
 /// Circle method on an order shuffled by `rng`; with an odd count one dummy team is added
 /// and whoever meets it has a bye. Even legs mirror leg 1 (home/away swapped), odd legs repeat it.
-pub fn round_robin(teams: usize, legs: u8, rng: &mut Rng) -> Vec<Vec<(u16, u16)>> {
+/// The two teams of a pair of `apart`, those of one ground, are never at home in the same round.
+pub fn round_robin(
+    teams: usize,
+    legs: u8,
+    apart: &[(u16, u16)],
+    rng: &mut Rng,
+) -> Vec<Vec<(u16, u16)>> {
     if teams < 2 {
         return Vec::new();
     }
@@ -16,6 +22,13 @@ pub fn round_robin(teams: usize, legs: u8, rng: &mut Rng) -> Vec<Vec<(u16, u16)>
         order.push(dummy);
     }
     let m = order.len();
+    // two neighbours of the ring, the first at an even place, always are one at home and the other away
+    for (i, &(a, b)) in apart.iter().enumerate().take((m - 1) / 2) {
+        for (team, place) in [(a, 2 * i), (b, 2 * i + 1)] {
+            let at = order.iter().position(|&t| t == team);
+            order.swap(at.expect("a team of the league"), place);
+        }
+    }
     let fixed = order[m - 1];
     let ring = &order[..m - 1];
     let n_ring = m - 1;
@@ -57,7 +70,7 @@ mod tests {
     use super::*;
 
     fn check(n: usize, legs: u8) {
-        let rounds = round_robin(n, legs, &mut Rng::from_seed(9));
+        let rounds = round_robin(n, legs, &[], &mut Rng::from_seed(9));
         let per_leg = if n.is_multiple_of(2) { n - 1 } else { n };
         assert_eq!(rounds.len(), per_leg * legs as usize, "n={n}");
         let mut meetings = std::collections::BTreeMap::new();
@@ -115,8 +128,31 @@ mod tests {
     }
 
     #[test]
+    fn teams_of_one_ground_are_never_at_home_together() {
+        for (n, apart) in [
+            (20, vec![(3, 17), (8, 0)]),
+            (19, vec![(18, 2)]),
+            (4, vec![(0, 1)]),
+            (2, vec![(1, 0)]),
+        ] {
+            for seed in 0..20 {
+                let rounds = round_robin(n, 2, &apart, &mut Rng::from_seed(seed));
+                let home = |round: &[(u16, u16)], t| round.iter().any(|m| m.0 == t);
+                for &(a, b) in &apart {
+                    let both = |r: &&Vec<(u16, u16)>| home(r, a) && home(r, b);
+                    assert_eq!(rounds.iter().filter(both).count(), 0, "n={n} graine {seed}");
+                }
+            }
+        }
+        // without such a pair, nothing changes
+        let with = |apart: &[_]| round_robin(20, 2, apart, &mut Rng::from_seed(5));
+        assert_eq!(with(&[]).len(), 38);
+        assert_ne!(with(&[]), with(&[(3, 17)]));
+    }
+
+    #[test]
     fn odd_team_count_gets_one_bye_per_round() {
-        for round in round_robin(7, 2, &mut Rng::from_seed(1)) {
+        for round in round_robin(7, 2, &[], &mut Rng::from_seed(1)) {
             assert_eq!(round.len(), 3);
         }
     }
@@ -124,7 +160,7 @@ mod tests {
     #[test]
     fn no_team_plays_three_home_or_away_in_a_row() {
         for n in 2..=24usize {
-            let rounds = round_robin(n, 2, &mut Rng::from_seed(9));
+            let rounds = round_robin(n, 2, &[], &mut Rng::from_seed(9));
             let per_leg = if n.is_multiple_of(2) { n - 1 } else { n };
             for leg in rounds.chunks(per_leg) {
                 for t in 0..n as u16 {
@@ -147,10 +183,10 @@ mod tests {
     #[test]
     fn deterministic_and_degenerate_cases() {
         assert_eq!(
-            round_robin(10, 2, &mut Rng::from_seed(4)),
-            round_robin(10, 2, &mut Rng::from_seed(4))
+            round_robin(10, 2, &[], &mut Rng::from_seed(4)),
+            round_robin(10, 2, &[], &mut Rng::from_seed(4))
         );
-        assert!(round_robin(1, 2, &mut Rng::from_seed(0)).is_empty());
-        assert!(round_robin(0, 2, &mut Rng::from_seed(0)).is_empty());
+        assert!(round_robin(1, 2, &[], &mut Rng::from_seed(0)).is_empty());
+        assert!(round_robin(0, 2, &[], &mut Rng::from_seed(0)).is_empty());
     }
 }

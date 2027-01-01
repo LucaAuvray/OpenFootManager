@@ -1,19 +1,34 @@
 //! League closing: final ranking, outcomes, the decider match of a decisive perfect tie, and
 //! the opening of the play-offs once every league of the season is over.
 
+use std::collections::BTreeMap;
+
 use ofm_core::{Rng, Stream};
 use ofm_rules::{
-    Boundary, LastResort, Played, Ranking, Row, Separator, Side, rank_from, seat_position,
+    Boundary, LastResort, Pairing, Played, PlayoffRound, Ranking, Row, Separator, Side, Split,
+    rank_from, seat_position,
 };
 use ofm_world::{
-    CompetitionId, CompetitionKind, Edition, EditionId, Entry, Outcome, Reason, SeasonId, TeamId,
-    World,
+    CompetitionId, CompetitionKind, Edition, EditionId, Entry, FixtureId, Outcome, OutcomeId,
+    Reason, SeasonId, TeamId, World,
 };
 
 use crate::Simulation;
 use crate::control::withdrawn;
-use crate::knockout::{self, competition, dates_of, national_stadium, profile_index, tie_winner};
+use crate::knockout::{
+    self, competition, dates_of, merit, national_stadium, profile_index, tie_winner,
+};
 use crate::plan::{divisions, editions, leagues, tier_of};
+
+/// Days between the two legs of a decider.
+pub(crate) const RETURN_DAYS: i32 = 4;
+
+/// The legs of each decider of an edition, in the order they were created.
+fn deciders_in(w: &World, edition: EditionId) -> Vec<Vec<FixtureId>> {
+    let mut ties: Vec<Vec<FixtureId>> = knockout::ties(w, edition).into_values().collect();
+    ties.sort_unstable();
+    ties
+}
 
 /// The table of a league: the points withdrawn, its played matches under the profile's points and tie-breakers, then
 /// the season's decider matches between two of its teams, then lots (stream `Lots`, key the
@@ -40,16 +55,16 @@ pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
         .collect();
     let season = world.editions[edition.index()].season;
     let deciders = decider_of(world, season).1;
-    let decided: Vec<(u32, u32)> = deciders
-        .map_or(&[][..], |d| world.fixtures_of(d))
-        .iter()
-        .filter(|f| {
-            let fx = &world.fixtures[f.index()];
-            fx.score.is_some() && teams.contains(&fx.home.0) && teams.contains(&fx.away.0)
+    let deciders = deciders.map_or(Vec::new(), |d| deciders_in(world, d));
+    let decided: Vec<(u32, u32)> = (deciders.iter())
+        .filter(|legs| {
+            let fx = &world.fixtures[legs[0].index()];
+            let over = (legs.iter()).all(|f| world.fixtures[f.index()].score.is_some());
+            over && teams.contains(&fx.home.0) && teams.contains(&fx.away.0)
         })
-        .map(|&f| {
-            let winner = tie_winner(world, &[f]);
-            let loser = knockout::other(&world.fixtures[f.index()], winner);
+        .map(|legs| {
+            let winner = tie_winner(world, legs);
+            let loser = knockout::other(&world.fixtures[legs[0].index()], winner);
             (winner.0, loser.0)
         })
         .collect();
@@ -60,7 +75,7 @@ pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
         ..Row::default()
     };
     let mut rng = Rng::substream(world.meta.seed, Stream::Lots, u64::from(edition.0));
-    rank_from(
+    let mut ranking = rank_from(
         entries().map(start).collect(),
         &played,
         profile.points(),
@@ -68,7 +83,38 @@ pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
         &decided,
         &[],
         &mut rng,
-    )
+    );
+    if profile.level_on_points.is_some() && tier_of(world, edition) == 0 {
+        for (winner, loser) in decided {
+            play_again(&mut ranking, winner, loser);
+        }
+    }
+    ranking
+}
+
+/// Two neighbours level on points played again: whatever the tie-breakers say, the winner is above.
+fn play_again(ranking: &mut Ranking, winner: u32, loser: u32) {
+    let rows = &mut ranking.rows;
+    let pair = |p: &[Row]| {
+        let teams = [p[0].team, p[1].team];
+        p[0].points == p[1].points && (teams == [winner, loser] || teams == [loser, winner])
+    };
+    let Some(upper) = rows.windows(2).position(pair) else {
+        return;
+    };
+    let swapped = rows[upper].team == loser;
+    if swapped {
+        rows.swap(upper, upper + 1);
+    }
+    // what parted them from a third one was about the other
+    let stale = |s: &Split| s.upper == upper || swapped && s.upper.abs_diff(upper) == 1;
+    ranking.splits.retain(|s| !stale(s));
+    ranking.splits.push(Split {
+        upper,
+        by: Separator::Decider,
+        values: (1, 0),
+    });
+    ranking.splits.sort_by_key(|s| s.upper);
 }
 
 /// Positions `p` whose line with `p + 1` decides something: the title, the promotion places
@@ -120,6 +166,11 @@ fn club_tier(w: &World, season: SeasonId, team: TeamId) -> Option<usize> {
     })
 }
 
+/// Whether a team may go up to the division above: the reserve teams of its clubs, and of those below, may not.
+fn climbs(w: &World, season: SeasonId, tier: usize, team: TeamId) -> bool {
+    club_tier(w, season, team).is_none_or(|club| club + 1 < tier)
+}
+
 /// What each row of a final table brings. The places that lead to a division are not for the reserve teams of its clubs,
 /// nor of those below: the next rows have them. A reserve team its club joins goes down, and takes a place from the last rows.
 fn fates(w: &World, edition: EditionId, ranking: &Ranking) -> Vec<Reason> {
@@ -130,13 +181,29 @@ fn fates(w: &World, edition: EditionId, ranking: &Ranking) -> Vec<Reason> {
     let last = tier + 1 == w.tiers(w.season_nation(season));
     let below = (!last).then(|| w.rules.boundary(profile, tier));
     let (up, down) = (above.map_or(0, |b| b.up), below.map_or(0, |b| b.down));
-    let seats = |boundary: Option<&Boundary>, side| -> Vec<usize> {
-        let rounds = boundary.map_or(&[][..], |b| &b.playoff);
-        let seats = rounds.iter().flat_map(|r| &r.seats);
-        seats
-            .filter(|s| s.side == side)
-            .map(|s| usize::from(s.rank.unsigned_abs()) - 1)
-            .collect()
+    // its play-offs with this boundary: where their seats are, from the end of the table they are counted from, and the points
+    // that settle them
+    let seats = |boundary: Option<&Boundary>, side| -> Vec<(Vec<usize>, Option<u8>)> {
+        let of = |rounds: &[PlayoffRound], settled| {
+            let seats = rounds.iter().flat_map(|r| &r.seats);
+            let own = seats.filter(|s| s.side == side);
+            let mut own: Vec<usize> =
+                (own.map(|s| usize::from(s.rank.unsigned_abs()) - 1)).collect();
+            own.sort_unstable();
+            (own, settled)
+        };
+        let playoffs = boundary.map(|b| {
+            [
+                of(&b.playoff, b.playoff_settled_by),
+                of(&b.playout, b.playout_settled_by),
+            ]
+        });
+        let playoffs = playoffs.into_iter().flatten();
+        playoffs.filter(|(own, _)| !own.is_empty()).collect()
+    };
+    let far = |rows: [usize; 2], settled: Option<u8>| {
+        let points = rows.map(|i| i32::from(ranking.rows[i].points));
+        settled.is_some_and(|least| points[0] - points[1] >= i32::from(least))
     };
     let clubs: Vec<Option<usize>> = (ranking.rows.iter())
         .map(|row| club_tier(w, season, TeamId(row.team)))
@@ -157,24 +224,73 @@ fn fates(w: &World, edition: EditionId, ranking: &Ranking) -> Vec<Reason> {
     for &i in &bottom[..usize::from(down) - falling.len()] {
         fates[i] = relegated;
     }
-    for rank in seats(below, Side::Upper) {
-        fates[bottom[rank - falling.len()]] = Reason::PlayoffSpot;
+    for (ranks, settled) in seats(below, Side::Upper) {
+        let rows: Vec<usize> = ranks
+            .iter()
+            .rev()
+            .map(|r| bottom[r - falling.len()])
+            .collect();
+        let over = rows.len() > 1 && far([rows[0], rows[1]], settled);
+        for (i, row) in rows.into_iter().enumerate() {
+            fates[row] = match over {
+                false => Reason::PlayoffSpot,
+                true if i == 0 => Reason::Stay,
+                true => Reason::Relegated { places: down + 1 },
+            };
+        }
     }
 
-    let climbs = |i: &usize| clubs[*i].is_none_or(|club| club + 1 < tier);
+    let climbs = |i: &usize| climbs(w, season, tier, TeamId(ranking.rows[*i].team));
     let top: Vec<usize> = (0..clubs.len()).filter(climbs).collect();
     for &i in &top[..up.into()] {
         fates[i] = Reason::Promoted { places: up };
     }
-    for rank in seats(above, Side::Lower) {
-        fates[top[rank]] = Reason::PlayoffSpot;
+    for (ranks, settled) in seats(above, Side::Lower) {
+        let over = ranks.len() > 1 && far([top[ranks[0]], top[ranks[1]]], settled);
+        for (i, rank) in ranks.into_iter().enumerate() {
+            fates[top[rank]] = match over {
+                false => Reason::PlayoffSpot,
+                true if i == 0 => Reason::Promoted { places: up + 1 },
+                true => Reason::Stay,
+            };
+        }
     }
     fates
 }
 
+/// The pairs of a final table of the top division that play again, level on points at the title or at the last place that does
+/// not go down, the better ranked first, and over how many legs. Not when one of them has a match left elsewhere.
+fn level_on_points(w: &World, edition: EditionId, ranking: &Ranking) -> Vec<(u32, u32, u8)> {
+    let profile = profile_index(w, edition);
+    let Some(legs) =
+        (w.rules.profiles[profile].level_on_points).filter(|_| tier_of(w, edition) == 0)
+    else {
+        return Vec::new();
+    };
+    let nation = w.season_nation(w.editions[edition.index()].season);
+    let down = match w.tiers(nation) {
+        1 => 0,
+        _ => usize::from(w.rules.boundary(profile, 0).down),
+    };
+    let busy = |team: u32| {
+        let own = w.fixtures_of_team(TeamId(team)).iter().rev();
+        let mut own = own.map(|f| &w.fixtures[f.index()]);
+        own.any(|f| f.score.is_none())
+    };
+    let last = ranking.rows.len().saturating_sub(down);
+    let lines = [(1, legs.title), (last, legs.relegation)];
+    (lines.into_iter())
+        .filter(|&(line, legs)| legs > 0 && (1..ranking.rows.len()).contains(&line))
+        .map(|(line, legs)| (&ranking.rows[line - 1], &ranking.rows[line], legs))
+        .filter(|(a, b, _)| a.points == b.points && !busy(a.team) && !busy(b.team))
+        .map(|(a, b, legs)| (a.team, b.team, legs))
+        .collect()
+}
+
 /// Writes the outcomes of a league whose matches are over: position, then promoted, relegated,
 /// play-off seat or stay. With a decider as last resort, a decisive perfect tie between two
-/// teams first gets its decider match, on the season's decider date at the national stadium.
+/// teams first gets its decider match, on the season's decider date at the national stadium; where clubs level on points play
+/// again, they do on their own grounds.
 pub(crate) fn close_league(sim: &mut Simulation, edition: EditionId) {
     let w = &sim.world;
     let ranking = league_ranking(w, edition);
@@ -186,6 +302,13 @@ pub(crate) fn close_league(sim: &mut Simulation, edition: EditionId) {
         teams.any(|t| ranking.rows.iter().any(|row| row.team == t.0))
     });
     let last_resort = w.rules.profiles[profile_index(w, edition)].last_resort;
+    if !held {
+        let level = level_on_points(w, edition, &ranking);
+        if !level.is_empty() {
+            add_deciders(sim, edition, &ranking, &level, false);
+            return;
+        }
+    }
     if last_resort == LastResort::Decider && !held {
         let size = fates.len() as u32;
         let rows = |is: fn(&Reason) -> bool| -> Vec<u32> {
@@ -199,12 +322,13 @@ pub(crate) fn close_league(sim: &mut Simulation, edition: EditionId) {
         let falling = falling.take_while(|&(i, &p)| p + i == size).count();
         let seats = rows(|fate| *fate == Reason::PlayoffSpot);
         let up = up.last().copied().unwrap_or(0);
-        let pairs: Vec<(u32, u32)> = decisive_lines(size, up, falling as u32, &seats)
+        let pairs: Vec<(u32, u32, u8)> = decisive_lines(size, up, falling as u32, &seats)
             .into_iter()
             .filter_map(|line| needs_decider(&ranking, &[line]))
+            .map(|(a, b)| (a, b, 1))
             .collect();
         if !pairs.is_empty() {
-            add_deciders(sim, edition, &ranking, &pairs);
+            add_deciders(sim, edition, &ranking, &pairs, true);
             return;
         }
     }
@@ -218,8 +342,15 @@ pub(crate) fn close_league(sim: &mut Simulation, edition: EditionId) {
     }
 }
 
-/// One decider match per pair of `league`, in the season's decider edition (created at need).
-fn add_deciders(sim: &mut Simulation, league: EditionId, ranking: &Ranking, pairs: &[(u32, u32)]) {
+/// One decider per pair of `league`, over so many legs, in the season's decider edition (created at need): the first team of
+/// the pair is at home in the last leg, or both play on `neutral` ground.
+fn add_deciders(
+    sim: &mut Simulation,
+    league: EditionId,
+    ranking: &Ranking,
+    pairs: &[(u32, u32, u8)],
+    neutral: bool,
+) {
     let w = &sim.world;
     let season = w.editions[league.index()].season;
     let (competition, existing) = decider_of(w, season);
@@ -241,7 +372,7 @@ fn add_deciders(sim: &mut Simulation, league: EditionId, ranking: &Ranking, pair
             season,
         })
     });
-    for &(home, away) in pairs {
+    for &(home, away, legs) in pairs {
         for team in [home, away] {
             sim.world.add_entry(Entry {
                 team: TeamId(team),
@@ -251,54 +382,176 @@ fn add_deciders(sim: &mut Simulation, league: EditionId, ranking: &Ranking, pair
                 cards: 0,
             });
         }
-        let pair = (TeamId(home), TeamId(away));
-        knockout::add_match(sim, decider, (1, 1), date, pair, venue);
+        for leg in 1..=legs {
+            let pair = match leg == legs {
+                true => (TeamId(home), TeamId(away)),
+                false => (TeamId(away), TeamId(home)),
+            };
+            let venue = match neutral {
+                true => venue,
+                false => sim.world.home_stadium(pair.0),
+            };
+            let date = date.add_days(RETURN_DAYS * i32::from(leg - 1));
+            knockout::add_match(sim, decider, (1, leg), date, pair, venue);
+        }
     }
 }
 
-/// Once every league with the dates of its lower division has its outcomes, and only once: the entries of each
+/// The seats of a play-off in one of its two divisions: their rank and their round, from the top of the table.
+fn seats_of(rounds: &[PlayoffRound], side: Side) -> Vec<(i8, u8)> {
+    let mut seats: Vec<(i8, u8)> = (1..)
+        .zip(rounds)
+        .flat_map(|(round, r)| r.seats.iter().map(move |s| (round, s)))
+        .filter(|(_, s)| s.side == side)
+        .map(|(round, s)| (s.rank, round))
+        .collect();
+    seats.sort_unstable();
+    seats
+}
+
+/// Who has a seat of a play-off once its league is over.
+struct Seated {
+    team: TeamId,
+    rank: i8,
+    round: u8,
+}
+
+/// The seat of the winner of the cup of a division in the play-off of its groups, in `round`, or that of the other finalist:
+/// whoever ended up no lower than `last` and is not already in a later round, or up. Without one, it goes to the next club of
+/// the winner's group. If he had a seat, the clubs that follow move up one, and one more comes in.
+fn give_cup_seat(
+    w: &mut World,
+    season: SeasonId,
+    groups: &[EditionId],
+    seated: &mut [Vec<Seated>],
+    (round, last): (u8, u8),
+) {
+    let tier = tier_of(w, groups[0]);
+    // of each group, by place
+    let tables: Vec<Vec<OutcomeId>> = (groups.iter())
+        .map(|e| {
+            let mut all = w.outcomes_of(*e).to_vec();
+            all.sort_by_key(|o| w.outcomes[o.index()].position);
+            all
+        })
+        .collect();
+    let of = |o: &OutcomeId| &w.outcomes[o.index()];
+    let free = |g: usize, o: &OutcomeId| {
+        let o = of(o);
+        let later = seated[g]
+            .iter()
+            .any(|s| s.team == o.team && s.round >= round);
+        let stays = matches!(o.reason, Reason::Stay | Reason::PlayoffSpot);
+        stays && !later && climbs(w, season, tier, o.team)
+    };
+    let finalists: Vec<TeamId> = (editions(w, season, CompetitionKind::Cup).get(1).into_iter())
+        .flat_map(|cup| {
+            let outcomes = w.outcomes_of(*cup).iter().map(of);
+            let mut best: Vec<(u16, TeamId)> = (outcomes.filter(|o| o.position > 0))
+                .map(|o| (o.position, o.team))
+                .collect();
+            best.sort_unstable();
+            best.into_iter().map(|(_, team)| team)
+        })
+        .collect();
+    let find = |team: &TeamId| {
+        let at = |g: usize| tables[g].iter().position(|o| of(o).team == *team);
+        (0..tables.len()).find_map(|g| Some((g, at(g)?)))
+    };
+    let holder = (finalists.iter().filter_map(find))
+        .find(|&(g, i)| i < usize::from(last) && free(g, &tables[g][i]));
+    let group = finalists.first().and_then(find).map_or(0, |(g, _)| g);
+    let next = || Some((group, tables[group].iter().position(|o| free(group, o))?));
+    let Some((g, i)) = holder.or_else(next) else {
+        unreachable!("a group has more clubs than seats: checked when the game is created")
+    };
+    let team = of(&tables[g][i]).team;
+    let own = &mut seated[g];
+    let mut enters = tables[g][i];
+    if let Some(at) = own.iter().position(|s| s.team == team) {
+        let after = own.iter().map(|s| s.team).next_back().expect("its seats");
+        let after = tables[g]
+            .iter()
+            .position(|o| of(o).team == after)
+            .expect("its row");
+        let more = tables[g][after + 1..].iter().find(|o| {
+            let o = of(o);
+            o.reason == Reason::Stay && climbs(w, season, tier, o.team)
+        });
+        enters =
+            *more.expect("a group has more clubs than seats: checked when the game is created");
+        for i in at..own.len() {
+            own[i].team = match own.get(i + 1) {
+                Some(next) => next.team,
+                None => of(&enters).team,
+            };
+        }
+    }
+    let rank = i8::try_from(last).expect("a place");
+    own.push(Seated { team, rank, round });
+    w.outcomes[enters.index()].reason = Reason::PlayoffSpot;
+}
+
+/// Once every league of its dates has its outcomes, and only once: the entries of each
 /// play-off, then the matches of its first round. Seeds go by division, then by seat, then by group: the
-/// groups of a division meet across.
+/// groups of a division meet across. When its rounds say who is seeded, they go by what the clubs did instead. Nothing opens when
+/// the points have settled it.
 pub(crate) fn open_playoffs(sim: &mut Simulation, season: SeasonId) {
     let w = &sim.world;
     let divisions = divisions(w, season);
-    let playoffs = editions(w, season, CompetitionKind::Playoff);
+    let playoffs = [CompetitionKind::Playoff, CompetitionKind::Playout];
+    let playoffs = playoffs.map(|kind| editions(w, season, kind)).concat();
     let nation = &w.nations[w.season_nation(season).index()];
     let calendar = &w.rules.calendars[usize::from(nation.calendar)];
-    let closed = [false, true].map(|lower| {
+    let closed = |dates: usize| {
         let mut all = divisions.iter().enumerate();
         all.all(|(tier, groups)| {
             let over = |e: &EditionId| !w.outcomes_of(*e).is_empty();
-            calendar.is_lower(tier) != lower || groups.iter().all(over)
+            calendar.dates_of(tier) != dates || groups.iter().all(over)
         })
-    });
+    };
     let ready: Vec<EditionId> = (playoffs.into_iter())
         .filter(|&e| {
-            let lower = calendar.is_lower(usize::from(competition(w, e).tier));
-            closed[usize::from(lower)] && w.entries_of(e).is_empty()
+            let c = competition(w, e);
+            let upper = usize::from(c.tier) - 1;
+            let boundary = w.rules.boundary(profile_index(w, e), upper);
+            let playout = c.kind == CompetitionKind::Playout;
+            let tier = if playout { upper } else { upper + 1 };
+            let mut outcomes = (divisions[tier].iter())
+                .flat_map(|e| w.outcomes_of(*e))
+                .map(|o| &w.outcomes[o.index()]);
+            let settled = outcomes.any(|o| match o.reason {
+                Reason::Promoted { places } => !playout && places > boundary.up,
+                Reason::Relegated { places } => playout && places > boundary.down,
+                _ => false,
+            });
+            !settled && closed(calendar.dates_of(tier)) && w.entries_of(e).is_empty()
         })
         .collect();
     for edition in ready {
         let w = &sim.world;
-        let upper = usize::from(competition(w, edition).tier) - 1; // index of the upper division
+        let c = competition(w, edition);
+        let upper = usize::from(c.tier) - 1; // index of the upper division
         let upper_size: usize = (divisions[upper].iter())
             .map(|e| w.entries_of(*e).len())
             .sum();
         let boundary = w.rules.boundary(profile_index(w, edition), upper);
+        let rounds = match c.kind {
+            CompetitionKind::Playout => boundary.playout.clone(),
+            _ => boundary.playoff.clone(),
+        };
+        let by_merit =
+            (rounds.iter()).any(|r| matches!(r.pairing, Pairing::Groups | Pairing::Seeded));
         let mut entries = Vec::new();
         for (side, tier, offset) in [
             (Side::Upper, upper, 0),
             (Side::Lower, upper + 1, upper_size),
         ] {
-            let mut seats: Vec<(i8, u8)> = (1..)
-                .zip(&boundary.playoff)
-                .flat_map(|(round, r)| r.seats.iter().map(move |s| (round, s)))
-                .filter(|(_, s)| s.side == side)
-                .map(|(round, s)| (s.rank, round))
-                .collect();
-            seats.sort_unstable(); // from the top of the table
+            let seats = seats_of(&rounds, side);
             let groups = &divisions[tier];
-            for (g, &league) in groups.iter().enumerate() {
+            let mut seated: Vec<Vec<Seated>> = Vec::new();
+            for &league in groups {
+                let w = &sim.world;
                 let outcomes = w.outcomes_of(league).iter().map(|o| &w.outcomes[o.index()]);
                 let mut spots: Vec<(u16, TeamId)> = outcomes
                     .filter(|o| o.reason == Reason::PlayoffSpot)
@@ -310,8 +563,24 @@ pub(crate) fn open_playoffs(sim: &mut Simulation, season: SeasonId) {
                     Side::Upper => &spots[spots.len() - seats.len()..],
                     Side::Lower => &spots[..seats.len()],
                 };
+                let own = (own.iter().zip(&seats)).map(|(&(_, team), &(rank, round))| Seated {
+                    team,
+                    rank,
+                    round,
+                });
+                seated.push(own.collect());
+            }
+            let cup = (1..)
+                .zip(&rounds)
+                .find_map(|(j, r)| Some((j, r.league_cup_seat?)));
+            if let Some(seat) = cup.filter(|_| side == Side::Lower) {
+                give_cup_seat(&mut sim.world, season, groups, &mut seated, seat);
+            }
+            let w = &sim.world;
+            let first = entries.len();
+            for (g, (&league, own)) in groups.iter().zip(seated).enumerate() {
                 let size = w.entries_of(league).len() as u32;
-                for (&(_, team), &(rank, round)) in own.iter().zip(&seats) {
+                for Seated { team, rank, round } in own {
                     let place = (seat_position(rank, size) as usize - 1) * groups.len() + g + 1;
                     entries.push(Entry {
                         team,
@@ -320,6 +589,18 @@ pub(crate) fn open_playoffs(sim: &mut Simulation, season: SeasonId) {
                         seed: (offset + place) as u16,
                         cards: 0,
                     });
+                }
+            }
+            if by_merit {
+                let mut places = BTreeMap::new();
+                for &league in groups {
+                    for (place, row) in (1..).zip(&league_ranking(w, league).rows) {
+                        places.insert(TeamId(row.team), (place, merit(row)));
+                    }
+                }
+                entries[first..].sort_by_key(|e: &Entry| (places[&e.team], e.team));
+                for (seed, entry) in (offset as u16 + 1..).zip(&mut entries[first..]) {
+                    entry.seed = seed;
                 }
             }
         }
@@ -347,15 +628,17 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
             }
         }
         CompetitionKind::Decider => {
-            for f in w.fixtures_of(edition).to_vec() {
+            for legs in deciders_in(w, edition) {
                 let w = &sim.world;
+                let f = legs[legs.len() - 1];
                 let fx = &w.fixtures[f.index()];
                 let done =
                     (w.outcomes_of(edition).iter()).any(|o| w.outcomes[o.index()].team == fx.home);
-                if fx.score.is_none() || done {
+                let over = (legs.iter()).all(|f| w.fixtures[f.index()].score.is_some());
+                if !over || done {
                     continue;
                 }
-                let winner = tie_winner(w, &[f]);
+                let winner = tie_winner(w, &legs);
                 let loser = knockout::other(fx, winner);
                 let league = (w.league_at(winner, fx.date))
                     .expect("a decider is played between two teams of a league");

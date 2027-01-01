@@ -66,7 +66,7 @@ fn play_groups(
     let legs = if host.is_some() { 1 } else { 2 };
     let mut matches = Vec::new();
     for (g, teams) in groups.iter().enumerate() {
-        let rounds = round_robin(teams.len(), legs, &mut rng);
+        let rounds = round_robin(teams.len(), legs, &[], &mut rng);
         for (day, pairs) in rounds.into_iter().enumerate() {
             let days = c.days(stage, day, year);
             for (a, b) in pairs {

@@ -47,9 +47,28 @@ pub struct CupShape {
 /// Division `i` enters at nominal round `entry_rounds[i]` (1 when absent). A nominal round with
 /// fewer than two teams alive is not played: it leaves the numbering and its entrants join the
 /// next played round. With a full round the numbering never changes: a round may have no match.
+///
+/// In a bracket, a division enters with its last club, and the best clubs of the next one are not counted.
 pub fn cup_shape(tier_sizes: &[u32], rules: &CupRules) -> CupShape {
     let taking_part = rules.divisions.map_or(tier_sizes.len(), usize::from);
     let tier_sizes = &tier_sizes[..taking_part.min(tier_sizes.len())];
+    if let Some(bracket) = &rules.bracket {
+        let last = bracket.entrants.len() as u8;
+        let left = (bracket.entrants.iter()).fold(0, |left, &n| (left + u32::from(n)) / 2);
+        let mut clubs = 0;
+        let entry = |size: &u32| {
+            clubs += size;
+            bracket.round(clubs.clamp(1, bracket.clubs()) as u8)
+        };
+        return CupShape {
+            rounds: last + left.ilog2() as u8,
+            entry_round: tier_sizes.iter().map(entry).collect(),
+        };
+    }
+    let sizes: Vec<u32> = (0..tier_sizes.len())
+        .map(|i| if rules.takes(i) { tier_sizes[i] } else { 0 })
+        .collect();
+    let tier_sizes = &sizes[..];
     let nominal = |i: usize| u32::from(rules.entry_rounds.get(i).copied().unwrap_or(1).max(1));
     if let Some(full) = rules.full {
         return CupShape {
@@ -181,6 +200,18 @@ pub fn draw_unequal(ranked: &[(u16, u32)], rng: &mut Rng) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// Draws the clubs of a region between themselves, as far as their number allows; each has its region. The first of a
+/// pair is at home.
+pub fn draw_regional(teams: &[(u8, u32)], rng: &mut Rng) -> Vec<(u32, u32)> {
+    let mut order = teams.to_vec();
+    for i in (1..order.len()).rev() {
+        order.swap(i, rng.below(i as u32 + 1) as usize);
+    }
+    order.sort_by_key(|club| club.0); // stable
+    let pairs = order.as_chunks().0.iter();
+    pairs.map(|&[a, b]| (a.1, b.1)).collect()
+}
+
 /// Shuffles `teams`, pairs them in draw order (the first drawn of a pair is at home) and leaves
 /// the last drawn out when their number is odd.
 pub fn draw_pairs(teams: &[u32], rng: &mut Rng) -> (Vec<(u32, u32)>, Option<u32>) {
@@ -301,7 +332,7 @@ pub fn check_nation(sizes: &[u32], rules: &RuleSet, profile: usize) -> Result<()
         p.check_moves(b).map_err(|e| format!("{at} : {e}"))?;
         high[b + 1] = u32::from(bd.up);
         low[b] = u32::from(bd.down);
-        for seat in bd.playoff.iter().flat_map(|r| &r.seats) {
+        for seat in (bd.playoff.iter().chain(&bd.playout)).flat_map(|r| &r.seats) {
             let (div, direct, from_top) = match seat.side {
                 Side::Upper => (b, bd.down, false),
                 Side::Lower => (b + 1, bd.up, true),
@@ -554,6 +585,56 @@ mod tests {
     }
 
     #[test]
+    fn a_bracket_and_a_cup_of_one_division_have_their_rounds() {
+        let bracket = crate::CupBracket {
+            entrants: vec![2, 5, 0, 2],
+            order: (1..=9).collect(),
+        };
+        assert_eq!(bracket.clubs(), 9);
+        let rounds = [9, 8, 7, 3, 2, 1].map(|number| bracket.round(number));
+        assert_eq!(rounds, [1, 1, 2, 2, 4, 4]);
+        let cup = CupRules {
+            divisions: Some(2),
+            bracket: Some(crate::CupBracket {
+                entrants: vec![8, 28, 0, 8],
+                order: (1..=44).collect(),
+            }),
+            ..CupRules::default()
+        };
+        // the last club of the second division plays the first round, and so do those invited from the third one
+        let shape = cup_shape(&[20, 20, 60], &cup);
+        assert_eq!((shape.rounds, shape.entry_round), (7, vec![2, 1]));
+        let own = CupRules {
+            division: Some(3),
+            full: Some(FullRound {
+                round: 2,
+                clubs: 32,
+            }),
+            ..CupRules::default()
+        };
+        assert_eq!(
+            [0, 1, 2, 3].map(|t| own.takes(t)),
+            [false, false, true, false]
+        );
+        assert_eq!(cup_shape(&[20, 20, 60], &own).rounds, 6);
+        let open = CupRules { full: None, ..own };
+        assert_eq!(cup_shape(&[20, 20, 60], &open).rounds, 6); // 60, 30, 15, 8, 4, 2
+    }
+
+    #[test]
+    fn clubs_of_a_region_meet_between_themselves() {
+        let teams: Vec<(u8, u32)> = (0..12).map(|id| ((id % 3) as u8, id)).collect();
+        let pairs = draw_regional(&teams, &mut Rng::from_seed(3));
+        assert_eq!(pairs.len(), 6);
+        assert!(pairs.iter().all(|(a, b)| a % 3 == b % 3));
+        // the number of each does not always allow it
+        let odd = [(1, 0), (1, 1), (1, 2), (2, 3), (2, 4), (2, 5)];
+        let pairs = draw_regional(&odd, &mut Rng::from_seed(3));
+        let apart = pairs.iter().filter(|(a, b)| (a / 3) != (b / 3)).count();
+        assert_eq!((pairs.len(), apart), (3, 1));
+    }
+
+    #[test]
     fn a_cup_that_cannot_be_filled_is_refused() {
         let full = FullRound {
             round: 2,
@@ -642,6 +723,7 @@ mod tests {
             down: 4,
             up: 2,
             playoff: Vec::new(),
+            ..crate::Boundary::default()
         };
         assert_eq!(check_nation(&[18, 16, 40], &r, at), Ok(()));
         let e = check_nation(&[18, 16, 41], &r, at).unwrap_err();
@@ -685,6 +767,7 @@ mod tests {
             down: 1,
             up: 1,
             playoff: Vec::new(),
+            ..crate::Boundary::default()
         };
         assert_eq!(
             pyramid_sizes(

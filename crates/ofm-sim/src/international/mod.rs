@@ -174,7 +174,7 @@ fn arrange_friendlies(sim: &mut Simulation) {
         let dates = (1..)
             .map(|i| from.add_days(FRIENDLY_EVERY * i + day))
             .take_while(|d| *d < until);
-        for (date, pairs) in dates.zip(round_robin(teams.len(), 2, &mut rng)) {
+        for (date, pairs) in dates.zip(round_robin(teams.len(), 2, &[], &mut rng)) {
             matches.extend((pairs.into_iter()).map(|(a, b)| {
                 let pair = (teams[usize::from(a)], teams[usize::from(b)]);
                 (date, pair)

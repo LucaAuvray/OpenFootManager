@@ -9,16 +9,17 @@ facultatif : sans ces clés, une graine donne exactement les mêmes résultats q
 | Règle | Ce que le jeu faisait | Ce qu'il apprend |
 |---|---|---|
 | Égalité de points pour le titre ou le maintien : match d'appui **avant** tout autre critère, aller-retour pour le maintien | match d'appui après tous les critères, sur un match | `level_on_points = { title = 1, relegation = 2 }` : nombre de manches, en première division |
-| Barrage de montée de la 2e division : tableau fixe, le gagnant de 5-8 joue le 4e ; pas de barrage si le 3e a 15 points d'avance | meilleur contre moins bon à chaque tour ; toujours joué | `pairing = "bracket"`, `settled_by = 15` |
-| Finale de ce barrage : à égalité, le mieux classé monte, sauf si les deux ont fini à égalité de points | une règle par tour | `tie = "better-ranked-unless-level"` |
+| Barrage de montée de la 2e division : tableau fixe, le gagnant de 5-8 joue le 4e ; pas de barrage si le 3e a 15 points d'avance | meilleur contre moins bon à chaque tour ; toujours joué | `pairing = "bracket"`, `playoff_settled_by = 15` |
+| Finale de ce barrage : à égalité, le mieux classé monte, sauf si les deux ont fini à égalité de points | une règle par tour | `tie = "better_ranked_unless_level"` |
 | Barrage de maintien entre le 16e et le 17e, en plus du barrage de montée | un seul barrage par frontière | `playout` à côté de `playoff`, ses dates à lui |
 | Barrage de montée de la 3e division : deux tours dans chaque groupe, puis deux tours à têtes de série, puis tirage libre | sièges par rang, tous groupes mêlés | `pairing = "groups"`, `"seeded"`, `"open"` |
-| Le vainqueur de la coupe de 3e division entre dans ce barrage au 3e tour | aucun lien | `league_cup_seat = true` sur le tour |
+| Le vainqueur de la coupe de 3e division entre dans ce barrage au 3e tour | aucun lien | `league_cup_seat = 15` sur le tour : la pire place qu'il peut avoir |
 | Coupe nationale à tableau fixe : 44 clubs, leur numéro vient de la saison passée, les 8 premiers entrent en huitièmes | tirage à chaque tour, entrée par division | `bracket = { order, entrants }` |
 | Quatre clubs de 3e division y entrent : le vainqueur de leur coupe et les mieux classés | entrée d'une division entière | ce qui manque au tableau vient de la division d'en dessous |
 | Coupe réservée à la 3e division, réserves comprises, finale aller-retour, premier tour entre voisins | coupe de la ligue depuis la 1re division, sans réserves | `division = 3`, `two_legged_final`, `regional_until` |
 | Supercoupe : si un club a les deux titres, son adversaire est le finaliste de la coupe | le 2e du championnat | `supercup.cup_finalist = true` |
 | Trois divisions, trois calendriers | deux jeux de dates | `[[lower]]` : une liste |
+| Calendriers publiés des trois divisions, dont une seule dans un format que le relevé sait lire | une adresse | un fichier à côté du relevé |
 | Calendriers publiés des trois groupes | une division à groupes n'avait pas de calendrier donné | `fixtures.csv` accepte ses matchs |
 | Deux paires de clubs partagent un stade | deux clubs chez eux le même week-end | clubs d'un même stade en opposition dans les calendriers du jeu |
 
@@ -26,7 +27,10 @@ facultatif : sans ces clés, une graine donne exactement les mêmes résultats q
 
 - **Un barrage de maintien est une compétition à part** (`CompetitionKind::Playout`), pas une moitié de l'autre : ses
   dates sont celles de la division du dessus, et il peut se jouer pendant que l'autre attend.
-- **Barrage déjà réglé.** `settled_by` compare les deux premiers sièges : à cet écart de points, le premier a ce que le
+- **Match d'appui dès l'égalité de points** : celui du titre se joue chez le mieux classé, celui du maintien en deux manches à quatre jours
+  d'écart. Il n'a pas lieu si l'un des deux clubs a encore un match ailleurs, une finale européenne par exemple. À plus de
+  deux clubs à égalité, les critères disent lesquels rejouent. Ce n'est pas un trophée : le fil ne l'annonce plus ainsi.
+- **Barrage déjà réglé.** `playoff_settled_by` et `playout_settled_by` comparent les deux premiers sièges : à cet écart de points, le premier a ce que le
   barrage donnait, les autres ce qu'il coûtait. Le bilan du championnat le dit (une place de plus), et personne n'entre
   en barrage. Seulement entre divisions d'un seul groupe.
 - **Égalité sur deux manches en barrage** : passe celui qui reçoit au retour. C'est le mieux classé, ou la tête de série.
@@ -37,6 +41,10 @@ facultatif : sans ces clés, une graine donne exactement les mêmes résultats q
 - **Numéros de la coupe** : le tenant, puis par division de cette saison et rang de la précédente, les promus après ceux
   qui étaient là. La première saison les prend dans `cup_rank` (`clubs.csv`). Le mieux classé reçoit.
 - **Réserves** : pas dans la coupe nationale, mais dans celle de leur division.
+- **Entre voisins** : les clubs d'un même groupe de championnat cette saison-là, qui est déjà géographique.
+- **Dates.** Les dates d'un barrage de maintien ne bloquent pas celles des autres compétitions : deux clubs seulement y jouent, et leurs matchs
+  se déplacent au besoin. Pour une division qui a ses dates, un tour de coupe après la fin de son championnat ne bloque plus les
+  barrages : seuls des clubs du haut y sont encore.
 - Une coupe a ses clubs dès l'ouverture de la saison quand elle a un tableau : ses numéros dépendent de classements que
   la saison suivante n'a plus.
 

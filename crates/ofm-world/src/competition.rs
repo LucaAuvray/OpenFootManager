@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 
 use ofm_core::Date;
-use ofm_rules::{SupercupFormat, cup_shape};
+use ofm_rules::{SupercupFormat, SupercupRules, cup_shape};
 
 use crate::ids::*;
 use crate::model::*;
@@ -217,9 +217,10 @@ impl World {
         let cup_rounds = cup_shape(&sizes, &profile.cup).entry_round;
         let supercup = previous.map_or_else(Vec::new, |s| {
             let (league, cup) = self.honours(s);
-            supercup_teams(&league, &cup, profile.supercup.format)
+            supercup_teams(&league, &cup, &profile.supercup)
         });
         let supercup_round = profile.cup.supercup_round;
+        let bracket = profile.cup.bracket.is_some();
         // the editions of a division are those of its groups, in order
         let mut leagues: Vec<_> = (tiers.iter().enumerate())
             .map(|(d, teams)| {
@@ -244,7 +245,8 @@ impl World {
                     let teams = group.into_iter().map(|t| (t, 1, tier as u16));
                     self.add_edition_with(competition, season, teams);
                 }
-                CompetitionKind::Cup if tier == 0 => {
+                // the numbers of a bracket are those of tables: the simulation gives them
+                CompetitionKind::Cup if tier == 0 && !bracket => {
                     let mut entries = Vec::new();
                     for ((teams, &round), division) in tiers.iter().zip(&cup_rounds).zip(1..) {
                         for &t in teams.iter().filter(|t| self.parent_of(**t).is_none()) {
@@ -261,7 +263,7 @@ impl World {
                 // its clubs enter with its first draw, once the continental season is open
                 CompetitionKind::Cup => self.add_edition_with(competition, season, []),
                 // `tier` is the upper division: both exist when the lower one, `tier + 1`, does
-                CompetitionKind::Playoff if tier < tiers.len() => {
+                CompetitionKind::Playoff | CompetitionKind::Playout if tier < tiers.len() => {
                     self.add_edition_with(competition, season, []);
                 }
                 _ => {}
@@ -336,17 +338,18 @@ impl World {
 /// finalist): champion and cup winner (`Two`), or champion, runner-up, cup winner and cup
 /// finalist (`Four`). A duplicate gives way to the next league position. Short of four distinct
 /// clubs, the first two play; short of two, nobody.
-fn supercup_teams(league: &[TeamId], cup: &[TeamId], format: SupercupFormat) -> Vec<TeamId> {
-    let wanted = match format {
+fn supercup_teams(league: &[TeamId], cup: &[TeamId], rules: &SupercupRules) -> Vec<TeamId> {
+    let instead = if rules.cup_finalist { cup } else { &[] };
+    let wanted = match rules.format {
         SupercupFormat::Two => vec![league.first(), cup.first()],
         SupercupFormat::Four => vec![league.first(), league.get(1), cup.first(), cup.get(1)],
     };
     let mut teams: Vec<TeamId> = Vec::new();
     for want in wanted {
-        let pick = want
-            .copied()
-            .filter(|t| !teams.contains(t))
-            .or_else(|| league.iter().copied().find(|t| !teams.contains(t)));
+        let pick = want.copied().filter(|t| !teams.contains(t)).or_else(|| {
+            let mut others = instead.iter().chain(league).copied();
+            others.find(|t| !teams.contains(t))
+        });
         teams.extend(pick);
     }
     let keep = match teams.len() {
@@ -592,16 +595,29 @@ mod tests {
     fn supercup_replaces_duplicates_with_the_next_league_positions() {
         use super::supercup_teams;
         use ofm_rules::SupercupFormat::{Four, Two};
+        use ofm_rules::SupercupRules;
+        let [two, four] = [Two, Four].map(|format| SupercupRules {
+            format,
+            ..SupercupRules::default()
+        });
         let [a, b, c, d, e, f] = [0, 1, 2, 3, 4, 5].map(TeamId);
         let league = [a, b, c, d];
-        assert_eq!(supercup_teams(&league, &[e, f], Two), [a, e]);
-        assert_eq!(supercup_teams(&league, &[a, f], Two), [a, b]); // doublé : le dauphin
-        assert_eq!(supercup_teams(&league, &[e, f], Four), [a, b, e, f]);
-        assert_eq!(supercup_teams(&league, &[b, c], Four), [a, b, c, d]);
+        assert_eq!(supercup_teams(&league, &[e, f], &two), [a, e]);
+        assert_eq!(supercup_teams(&league, &[a, f], &two), [a, b]); // doublé : le dauphin
+        assert_eq!(supercup_teams(&league, &[e, f], &four), [a, b, e, f]);
+        assert_eq!(supercup_teams(&league, &[b, c], &four), [a, b, c, d]);
         // three distinct clubs: played by the first two; fewer than two: no supercup
-        assert_eq!(supercup_teams(&[a, b, c], &[b, a], Four), [a, b]);
-        assert_eq!(supercup_teams(&[a], &[a], Four), []);
-        assert_eq!(supercup_teams(&[a], &[a], Two), []);
+        assert_eq!(supercup_teams(&[a, b, c], &[b, a], &four), [a, b]);
+        assert_eq!(supercup_teams(&[a], &[a], &four), []);
+        assert_eq!(supercup_teams(&[a], &[a], &two), []);
+        // the other finalist of the cup, when the rules say so
+        let two = SupercupRules {
+            cup_finalist: true,
+            ..two
+        };
+        assert_eq!(supercup_teams(&league, &[a, f], &two), [a, f]);
+        assert_eq!(supercup_teams(&league, &[e, f], &two), [a, e]);
+        assert_eq!(supercup_teams(&league, &[a], &two), [a, b]);
     }
 
     #[test]

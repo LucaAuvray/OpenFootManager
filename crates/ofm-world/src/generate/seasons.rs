@@ -42,7 +42,9 @@ pub(crate) fn invent_previous_season(
         model.season_end.resolve(year),
     );
     let sizes: Vec<u32> = tiers.iter().map(|t| t.len() as u32).collect();
-    let cup_rounds = cup_shape(&sizes, &w.rules.profiles[usize::from(n.profile)].cup).entry_round;
+    let profile = &w.rules.profiles[usize::from(n.profile)];
+    let cup_rounds = cup_shape(&sizes, &profile.cup).entry_round;
+    let apart = profile.league_cup.as_ref().and_then(|cup| cup.division);
     let of_kind = |kind| -> Vec<CompetitionId> {
         let all = w.competitions_of(nation).iter().copied();
         all.filter(|c| w.competitions[c.index()].kind == kind)
@@ -86,8 +88,12 @@ pub(crate) fn invent_previous_season(
         .filter(|t| w.parent_of(*t).is_none())
         .collect();
     let places: [fn(&ClubContent) -> Option<u8>; 2] = [|c| c.last_cup, |c| c.last_league_cup];
-    for (cup, place) in cups.into_iter().zip(places) {
-        let finalists = draw_by_reputation(w, &mut rng, &pool, 2);
+    for (i, (cup, place)) in cups.into_iter().zip(places).enumerate() {
+        // the cup of a division is between its clubs
+        let own = apart.filter(|_| i > 0);
+        let own = own.and_then(|d| tiers.get(usize::from(d) - 1));
+        let pool = own.unwrap_or(&pool);
+        let finalists = draw_by_reputation(w, &mut rng, pool, 2);
         let finalists = with_given(finalists, &given(plan, tiers, place));
         let edition = w.add_edition(Edition {
             competition: cup,
@@ -99,7 +105,7 @@ pub(crate) fn invent_previous_season(
             w.add_entry(Entry {
                 team,
                 edition,
-                round: cup_rounds[division],
+                round: cup_rounds.get(division).copied().unwrap_or(1),
                 seed: division as u16 + 1,
                 cards: 0,
             });

@@ -421,6 +421,7 @@ fn a_tie_goes_on_until_it_is_settled_as_its_rule_says() {
                     assert_eq!(score.extra.is_some(), level);
                     assert!(score.shootout.is_none());
                 }
+                Tie::BetterRankedUnlessLevel => unreachable!("one of the others before the match"),
             }
             if let Some((h, a)) = score.shootout {
                 shootouts += 1;

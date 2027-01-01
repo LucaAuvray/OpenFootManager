@@ -56,7 +56,7 @@ pub(super) fn club(eye: &Eye, club: ClubId) -> Page {
         let kind = competition_of(w, o.edition).kind;
         let first = match kind {
             CompetitionKind::League => o.position == 1,
-            CompetitionKind::Playoff | CompetitionKind::Decider => false,
+            CompetitionKind::Playoff | CompetitionKind::Playout | CompetitionKind::Decider => false,
             _ => matches!(o.reason, ofm_world::Reason::Won { .. }),
         };
         if first {

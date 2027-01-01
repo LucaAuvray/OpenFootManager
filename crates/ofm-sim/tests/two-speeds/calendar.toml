@@ -35,7 +35,7 @@ supercup = { opening = { month = 8, day = 12, weekday = "sun" }, midseason = { y
 decider_date = { year = 1, month = 5, day = 27, weekday = "wed" }
 playoff_dates = []
 
-[lower]
+[[lower]]
 from = 2
 league_start = { month = 8, day = 11, weekday = "sat" }
 league_end = { year = 1, month = 4, day = 25, weekday = "sat" }

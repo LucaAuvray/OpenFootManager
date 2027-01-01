@@ -109,6 +109,8 @@ pub struct ClubContent {
     pub last_league_cup: Option<u8>,
     /// The continental competition it won last season, 1 for the first one.
     pub last_continental: Option<u8>,
+    /// Its number in the bracket of the first national cup, for a nation whose cup has one.
+    pub cup_rank: Option<u8>,
     /// Points withdrawn from it in the first season.
     pub points_deducted: Option<u8>,
     /// Its group in a division of several, or the one it would play in; 1 for the first.

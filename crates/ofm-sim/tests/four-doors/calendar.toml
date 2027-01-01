@@ -1,0 +1,78 @@
+# Calendrier d'essai : trois divisions, trois jeux de dates. Chaque date part de trois jours avant celle de la première
+# saison, et de six pour la fin de saison des deux premières : les intervalles sont les mêmes d'une année à l'autre, et la
+# pause internationale de juin vient toujours après.
+name = "four-doors"
+season_start = { month = 7, day = 1 }
+season_end = { year = 1, month = 6, day = 30 }
+league_start = { month = 8, day = 19, weekday = "sat" }
+league_end = { year = 1, month = 5, day = 24, weekday = "sun" }
+weekend = [{ day = "fri", weight = 1 }, { day = "sat", weight = 4 }, { day = "sun", weight = 4 }, { day = "mon", weight = 1 }]
+midweek = "thu"
+breaks = [{ start = { month = 12, day = 24 }, days = 6 }]
+cup_dates = [
+  { month = 8, day = 5, weekday = "sat" },
+  { month = 8, day = 13, weekday = "sun" },
+  { month = 8, day = 30, weekday = "wed" },
+  { month = 11, day = 29, weekday = "wed" },
+  { year = 1, month = 1, day = 31, weekday = "wed" },
+  { year = 1, month = 2, day = 28, weekday = "wed" },
+  { year = 1, month = 4, day = 18, weekday = "wed" },
+  { year = 1, month = 5, day = 13, weekday = "wed" },
+]
+league_cup_dates = [
+  { month = 8, day = 12, weekday = "sat" },
+  { month = 8, day = 30, weekday = "wed" },
+  { month = 10, day = 25, weekday = "wed" },
+  { month = 12, day = 5, weekday = "tue" },
+  { year = 1, month = 1, day = 10, weekday = "wed" },
+  { year = 1, month = 1, day = 23, weekday = "tue" },
+  { year = 1, month = 3, day = 14, weekday = "wed" },
+  { year = 1, month = 3, day = 28, weekday = "wed" },
+]
+transfer_windows = [
+  { open = { month = 7, day = 1 }, close = { month = 9, day = 1 } },
+  { open = { year = 1, month = 1, day = 2 }, close = { year = 1, month = 2, day = 1 } },
+]
+supercup = { opening = { month = 8, day = 6, weekday = "sun" }, midseason = { month = 12, day = 16, weekday = "tue" } }
+decider_date = { year = 1, month = 5, day = 27, weekday = "wed" }
+playoff_dates = []
+
+[[lower]]
+from = 2
+league_start = { month = 8, day = 18, weekday = "fri" }
+league_end = { year = 1, month = 5, day = 8, weekday = "fri" }
+weekend = [{ day = "fri", weight = 1 }, { day = "sat", weight = 6 }, { day = "sun", weight = 3 }]
+midweek = "wed"
+decider_date = { year = 1, month = 5, day = 11, weekday = "mon" }
+playoff_dates = [
+  { year = 1, month = 5, day = 12, weekday = "tue" },
+  { year = 1, month = 5, day = 16, weekday = "sat" },
+  { year = 1, month = 5, day = 20, weekday = "wed" },
+  { year = 1, month = 5, day = 24, weekday = "sun" },
+  { year = 1, month = 5, day = 29, weekday = "fri" },
+]
+playout_dates = [
+  { year = 1, month = 5, day = 15, weekday = "fri" },
+  { year = 1, month = 5, day = 22, weekday = "fri" },
+]
+
+[[lower]]
+from = 3
+during_internationals = true
+league_start = { month = 8, day = 18, weekday = "fri" }
+league_end = { year = 1, month = 4, day = 22, weekday = "sun" }
+weekend = [{ day = "fri", weight = 1 }, { day = "sat", weight = 4 }, { day = "sun", weight = 4 }, { day = "mon", weight = 1 }]
+midweek = "thu"
+decider_date = { year = 1, month = 4, day = 26, weekday = "thu" }
+playoff_dates = [
+  { year = 1, month = 4, day = 29, weekday = "sun" },
+  { year = 1, month = 5, day = 2, weekday = "wed" },
+  { year = 1, month = 5, day = 6, weekday = "sun" },
+  { year = 1, month = 5, day = 9, weekday = "wed" },
+  { year = 1, month = 5, day = 13, weekday = "sun" },
+  { year = 1, month = 5, day = 16, weekday = "wed" },
+  { year = 1, month = 5, day = 20, weekday = "sun" },
+  { year = 1, month = 5, day = 23, weekday = "wed" },
+  { year = 1, month = 5, day = 27, weekday = "sun" },
+  { year = 1, month = 6, day = 3, weekday = "sun" },
+]

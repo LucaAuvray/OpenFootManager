@@ -367,6 +367,7 @@ fn competition_map(w: &World, e: EditionId) -> Map {
         CompetitionKind::Cup => "league_cup",
         CompetitionKind::Supercup => "supercup",
         CompetitionKind::Playoff => "playoff",
+        CompetitionKind::Playout => "playout",
         CompetitionKind::Decider => "decider",
         CompetitionKind::Continental => "continental",
         CompetitionKind::ContinentalSupercup => "continental_supercup",

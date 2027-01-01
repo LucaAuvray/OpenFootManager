@@ -8,7 +8,7 @@ use ofm_world::{
 };
 
 use crate::matchday::is_neutral;
-use crate::plan::{editions, leagues};
+use crate::plan::{editions, leagues, tier_of};
 
 pub(crate) fn month_end(day: Date) -> Date {
     let (year, month, _) = day.ymd();
@@ -142,11 +142,20 @@ pub(crate) fn close(w: &mut World, season: SeasonId) {
             paid.push((o.team, Line::Broadcasting, pool * weight / shares));
         }
     }
-    let mean = rules.revenue.at(w.league_level(leagues[0]));
+    let profile = w.nations[w.season_nation(season).index()].profile;
+    let league_cup = &w.rules.profiles[usize::from(profile)].league_cup;
+    // the cup of a division is worth what the division is
+    let apart = league_cup.as_ref().and_then(|cup| cup.division);
+    let apart = apart.and_then(|d| {
+        leagues
+            .iter()
+            .find(|l| tier_of(w, **l) + 1 == usize::from(d))
+    });
+    let mean = |league: EditionId| rules.revenue.at(w.league_level(league));
     for cup in editions(w, season, CompetitionKind::Cup) {
         let top = match w.competitions[w.editions[cup.index()].competition.index()].tier {
-            0 => share(mean, rules.cup),
-            _ => share(mean, rules.league_cup),
+            0 => share(mean(leagues[0]), rules.cup),
+            _ => share(mean(*apart.unwrap_or(&leagues[0])), rules.league_cup),
         };
         let outcomes = w.outcomes_of(cup).iter().map(|o| &w.outcomes[o.index()]);
         let round = |r: &Reason| match r {

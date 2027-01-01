@@ -11,6 +11,7 @@ use ofm_world::{
 };
 
 use crate::international::nations_winner;
+use crate::knockout::is_playoff;
 use crate::life::ONE_SIDED;
 use crate::scouting;
 
@@ -148,11 +149,11 @@ fn trophies(w: &World, club: ClubId, out: &mut Vec<News>) {
             let dates = w.fixtures_of(e).iter().map(|f| w.fixtures[f.index()].date);
             let Some(on) = dates.max() else { continue };
             let of = &w.competitions[w.editions[e.index()].competition.index()];
-            let playoff = of.kind == CompetitionKind::Playoff;
+            let playoff = is_playoff(of.kind);
             for o in w.outcomes_of(e).iter().map(|o| &w.outcomes[o.index()]) {
                 let won = matches!(o.reason, Reason::Won { .. });
                 let edition = Some(e);
-                if o.position == 1 && !playoff {
+                if o.position == 1 && !playoff && of.kind != CompetitionKind::Decider {
                     let winner = w.teams[o.team.index()].club();
                     out.push(News {
                         edition,

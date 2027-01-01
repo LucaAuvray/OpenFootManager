@@ -1,11 +1,13 @@
 //! A season's calendar: league fixtures on planned days, the cup and the supercup scheduled,
 //! and the feasibility check run when a game is created.
 
+use std::collections::BTreeSet;
+
 use ofm_core::{Date, Rng, Stream};
 use ofm_rules::{
-    CalendarModel, CupRules, FullRound, LastResort, RuleSet, SeasonDates, Side, SupercupFormat,
-    SupercupTiming, assign_days, check_nation, continental_weeks, cup_fill, cup_shape,
-    most_engaged, plan_league, round_robin, season_dates,
+    Boundary, CalendarModel, CupRules, FullRound, LastResort, NationProfile, PlayoffRound, RuleSet,
+    SeasonDates, Side, SupercupFormat, SupercupTiming, assign_days, check_nation,
+    continental_weeks, cup_fill, cup_shape, most_engaged, plan_league, round_robin, season_dates,
 };
 use ofm_world::content::{FixtureContent, NationContent};
 use ofm_world::{
@@ -14,6 +16,7 @@ use ofm_world::{
 };
 
 use crate::knockout::{self, DRAW_LEAD_DAYS, competition};
+use crate::league::RETURN_DAYS;
 use crate::rest::ensure_rest;
 use crate::{Due, Simulation};
 
@@ -54,9 +57,9 @@ fn division_weeks(
 }
 
 /// Spec §5.5: the rounds of both cups from the division's entry round (only the divisions playing a
-/// round lose its weekend), save those in one of its `weeks` and the final of the cup of the leagues, the
+/// round lose its weekend), save those in one of its `weeks`, those after the league of a division with dates of its own, and the final of the cup of the leagues, the
 /// supercup (and, three days later, the final of a supercup of
-/// four), the decider when the profile has one, and the first play-off dates, as many as the
+/// four), the decider when the division may have one, and the first play-off dates, as many as the
 /// longest play-off of the divisions with its dates has legs. The supercup dates follow its format, not its
 /// participants (a supercup of four may end up with two): a season reserves exactly what the
 /// feasibility check reserved.
@@ -73,7 +76,7 @@ fn reserved(
     let dates = season_dates(&model.division(tier), year);
     let rounds = |cup: &CupRules, dates: &[Date]| -> Vec<Date> {
         let shape = cup_shape(sizes, cup);
-        let Some(&entry) = shape.entry_round.get(tier) else {
+        let Some(&entry) = shape.entry_round.get(tier).filter(|_| cup.takes(tier)) else {
             return Vec::new();
         };
         let rounds = cup.round_dates(shape.rounds, dates);
@@ -87,6 +90,10 @@ fn reserved(
         days.extend(own);
     }
     days.retain(|day| !weeks.iter().any(|(a, b)| (a..=b).contains(&day)));
+    if model.is_lower(tier) {
+        // its league is over before the last rounds, which one of its clubs seldom plays: its play-offs do not wait for them
+        days.retain(|day| *day <= dates.league_end);
+    }
     let kickoff = match p.supercup.timing {
         SupercupTiming::Opening => dates.supercup_opening,
         SupercupTiming::Midseason => dates.supercup_midseason,
@@ -95,31 +102,41 @@ fn reserved(
     if p.supercup.format == SupercupFormat::Four {
         days.push(kickoff.add_days(3));
     }
-    if p.last_resort == LastResort::Decider {
-        days.push(dates.decider);
-    }
-    let playoffs = playoff_legs(rules, profile, model, sizes.len(), model.is_lower(tier));
+    let deciders = deciders(p, tier);
+    days.extend((0..i32::from(deciders)).map(|leg| dates.decider.add_days(RETURN_DAYS * leg)));
+    // the play-outs are between the same days: nobody plays both
+    let [playoffs, _] = playoff_legs(rules, profile, model, sizes.len(), tier);
     days.extend(dates.playoffs.iter().take(playoffs));
     days
 }
 
-/// The most legs a play-off of the nation plays, over the boundaries whose lower division has the dates of the `lower`
-/// ones, or not.
+/// The most legs a decider of division `tier` is played over.
+fn deciders(profile: &NationProfile, tier: usize) -> u8 {
+    let level = profile.level_on_points.filter(|_| tier == 0);
+    let level = level.map_or(0, |legs| legs.title.max(legs.relegation));
+    level.max(u8::from(profile.last_resort == LastResort::Decider))
+}
+
+/// The most legs a play-off of the nation plays, over the boundaries whose lower division has the dates of `tier`, then a
+/// play-out, over those whose upper division has them.
 fn playoff_legs(
     rules: &RuleSet,
     profile: usize,
     model: &CalendarModel,
     tiers: usize,
-    lower: bool,
-) -> usize {
-    (0..tiers.saturating_sub(1))
-        .filter(|b| model.is_lower(b + 1) == lower)
-        .map(|b| {
-            let rounds = &rules.boundary(profile, b).playoff;
-            rounds.iter().map(|r| usize::from(r.legs)).sum()
-        })
-        .max()
-        .unwrap_or(0)
+    tier: usize,
+) -> [usize; 2] {
+    let most = |below: usize, of: fn(&Boundary) -> &Vec<PlayoffRound>| {
+        (0..tiers.saturating_sub(1))
+            .filter(|b| model.dates_of(b + below) == model.dates_of(tier))
+            .map(|b| {
+                let rounds = of(rules.boundary(profile, b));
+                rounds.iter().map(|r| usize::from(r.legs)).sum()
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    [most(1, |b| &b.playoff), most(0, |b| &b.playout)]
 }
 
 /// Rounds of a league of `teams` teams: with an odd count, each team sits out one round a leg.
@@ -142,6 +159,15 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId, given: Option<
     let year = s.start.ymd().0;
     let legs = w.rules.profiles[profile].legs();
     let (start, end) = (s.start, s.end);
+    // as a content gives them: in the order of their ids
+    let clubs: Vec<Vec<TeamId>> = (divisions(w, season).into_iter())
+        .map(|groups| {
+            let teams = groups.iter().flat_map(|e| w.teams_in_edition(*e));
+            let mut teams: Vec<TeamId> = teams.collect();
+            teams.sort_unstable();
+            teams
+        })
+        .collect();
     for (i, edition) in leagues(w, season).into_iter().enumerate() {
         let w = &sim.world;
         let tier = tier_of(w, edition);
@@ -149,7 +175,7 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId, given: Option<
         let mut teams: Vec<TeamId> = w.teams_in_edition(edition).collect();
         let fixtures = given.map_or(&[][..], |g| &g.divisions[tier].fixtures);
         if !fixtures.is_empty() {
-            add_given(sim, edition, fixtures, &teams, legs);
+            add_given(sim, edition, fixtures, &clubs[tier], legs);
             continue;
         }
         teams.sort_unstable();
@@ -176,7 +202,7 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId, given: Option<
         .expect("league dates: feasibility is checked when the game is created");
         let key = (u64::from(season.0) << 8) | i as u64;
         let mut rng = Rng::substream(w.meta.seed, Stream::Calendar, key);
-        let schedule = round_robin(teams.len(), legs, &mut rng);
+        let schedule = round_robin(teams.len(), legs, &one_ground(w, &teams), &mut rng);
         let per_leg = schedule.len() / usize::from(legs);
         for (k, (matches, slot)) in schedule.iter().zip(&slots).enumerate() {
             let days = assign_days(slot, matches.len(), k);
@@ -203,12 +229,36 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId, given: Option<
     if let Some(&supercup) = editions(&sim.world, season, CompetitionKind::Supercup).first() {
         knockout::schedule_supercup(sim, supercup);
     }
+    let ranks = (given.iter().flat_map(|g| &g.divisions).zip(&clubs))
+        .flat_map(|(d, teams)| d.given.iter().zip(teams))
+        .filter_map(|(club, team)| Some((*team, club.cup_rank?)))
+        .collect();
+    knockout::enter_bracket(&mut sim.world, season, &ranks);
     for cup in editions(&sim.world, season, CompetitionKind::Cup) {
         knockout::schedule_cup(sim, cup);
     }
 }
 
-/// The matches a content gives between `teams`, in the order of its clubs. All of them are there.
+/// The pairs of `teams` that play on one ground: the same name in the same city.
+fn one_ground(w: &World, teams: &[TeamId]) -> Vec<(u16, u16)> {
+    let ground = |t: TeamId| {
+        let stadium = &w.stadiums[w.home_stadium(t).index()];
+        (stadium.name, stadium.city)
+    };
+    let mut alone: Vec<(_, u16)> = Vec::new();
+    let mut pairs = Vec::new();
+    for (i, team) in (0..).zip(teams) {
+        let own = ground(*team);
+        match alone.iter().position(|(other, _)| *other == own) {
+            Some(at) => pairs.push((alone.swap_remove(at).1, i)),
+            None => alone.push((own, i)),
+        }
+    }
+    pairs
+}
+
+/// The matches a content gives to an edition, between the `teams` of its division, in the order of its clubs: all of
+/// them are there.
 fn add_given(
     sim: &mut Simulation,
     edition: EditionId,
@@ -216,8 +266,10 @@ fn add_given(
     teams: &[TeamId],
     legs: u8,
 ) {
-    let per_leg = (league_rounds(teams.len(), legs) / usize::from(legs)).max(1);
+    let own: BTreeSet<TeamId> = sim.world.teams_in_edition(edition).collect();
+    let per_leg = (league_rounds(own.len(), legs) / usize::from(legs)).max(1);
     let mut given = given.to_vec();
+    given.retain(|g| own.contains(&teams[g.home]));
     given.sort_by_key(|g| (g.round, g.date)); // stable
     for g in given {
         let (home, away) = (teams[g.home], teams[g.away]);
@@ -279,10 +331,9 @@ pub fn check_feasibility(
     let cups: Vec<(&str, &CupRules)> = (std::iter::once(("coupe", &p.cup)))
         .chain((p.league_cup.iter()).map(|cup| ("coupe de la ligue", cup)))
         .collect();
-    // the divisions with the dates of the calendar, and those with the dates of the lower ones
-    let groups: Vec<usize> = [false, true]
-        .into_iter()
-        .filter_map(|lower| (0..sizes.len()).find(|&tier| model.is_lower(tier) == lower))
+    // the first division of each set of dates
+    let groups: Vec<usize> = (0..sizes.len())
+        .filter(|&tier| tier == 0 || model.dates_of(tier) != model.dates_of(tier - 1))
         .collect();
     for b in 0..sizes.len().saturating_sub(1) {
         let rounds = &rules.boundary(profile, b).playoff;
@@ -290,7 +341,7 @@ pub fn check_feasibility(
             .iter()
             .flat_map(|r| &r.seats)
             .any(|s| s.side == Side::Upper);
-        if upper && model.is_lower(b) != model.is_lower(b + 1) {
+        if upper && model.dates_of(b) != model.dates_of(b + 1) {
             return Err(format!(
                 "barrage entre les divisions {} et {} : elles n'ont pas les mêmes dates, celle du dessus n'y a pas de place",
                 b + 1,
@@ -332,9 +383,21 @@ pub fn check_feasibility(
         }
         for &tier in &groups {
             let own = season_dates(&model.division(tier), year);
-            let playoffs = playoff_legs(rules, profile, model, sizes.len(), model.is_lower(tier));
-            if let Err(e) = check_league_dates(&own, playoffs, p.last_resort) {
+            let legs = playoff_legs(rules, profile, model, sizes.len(), tier);
+            if let Err(e) = check_league_dates(&own, legs, deciders(p, tier)) {
                 return fail(e);
+            }
+        }
+        // a seat for the winner of the cup of a division: known once its league is over
+        for b in 0..sizes.len().saturating_sub(1) {
+            let mut rounds = rules.boundary(profile, b).playoff.iter();
+            let end = season_dates(&model.division(b + 1), year).league_end;
+            let last = dates.league_cup.last().filter(|last| **last >= end);
+            if let Some(last) = last.filter(|_| rounds.any(|r| r.league_cup_seat.is_some())) {
+                return fail(format!(
+                    "la coupe de la ligue finit le {last}, après le championnat de la division {} ({end}) : son vainqueur a une place en barrage",
+                    b + 2
+                ));
             }
         }
         for (tier, &teams) in sizes.iter().enumerate().filter(|&(_, &n)| n >= 2) {
@@ -365,11 +428,11 @@ pub fn check_reserves(
     for (wrong, say) in [
         (sizes.len() < 2, "il lui faut au moins deux divisions"),
         (
-            p.league_cup.is_some(),
-            "il ne peut pas avoir de coupe de la ligue",
+            p.league_cup.as_ref().is_some_and(|c| c.division.is_none()),
+            "il ne peut pas avoir de coupe de la ligue, sauf celle d'une seule division",
         ),
         (
-            p.cup.full.is_none(),
+            p.cup.full.is_none() && p.cup.bracket.is_none(),
             "sa coupe doit dire à quel tour elle est pleine (clé cup.full)",
         ),
     ] {
@@ -377,6 +440,7 @@ pub fn check_reserves(
             return Err(format!("pays à équipes réserves : {say}"));
         }
     }
+    check_bracket(&p.cup, sizes, reserves)?;
     check_cup_entrants(rules, profile, sizes, reserves)?;
     // whoever they stop, the places of each division find other clubs
     let others: Vec<u32> = (sizes.iter().enumerate())
@@ -384,6 +448,24 @@ pub fn check_reserves(
         .collect();
     check_nation(&others, rules, profile)
         .map_err(|e| format!("sans les {reserves} équipes réserves : {e}"))
+}
+
+/// Whether the divisions of a cup with a bracket, and the next one, have clubs for all its numbers without `reserves` of them.
+fn check_bracket(cup: &CupRules, sizes: &[u32], reserves: u32) -> Result<(), String> {
+    let Some(bracket) = &cup.bracket else {
+        return Ok(());
+    };
+    let (own, next): (Vec<_>, Vec<_>) =
+        (sizes.iter().enumerate()).partition(|(d, _)| cup.takes(*d));
+    let own: u32 = own.into_iter().map(|(_, n)| n).sum();
+    let all = own + next.first().map_or(0, |(_, n)| **n);
+    let places = bracket.clubs();
+    if own > places || all.saturating_sub(reserves) < places {
+        return Err(format!(
+            "coupe : {places} numéros pour {own} clubs, et {all} avec la division suivante"
+        ));
+    }
+    Ok(())
 }
 
 /// Whether the national cup has its whole number of clubs at its round, wherever its `reserves` reserve teams, which do
@@ -438,11 +520,13 @@ fn check_entrants(rules: &RuleSet, profile: usize, sizes: &[u32]) -> Result<(), 
     let p = &rules.profiles[profile];
     let entrants = |cup: &CupRules, full: FullRound| {
         let mut entrants = vec![0; usize::from(full.round)];
-        for (round, clubs) in cup_shape(sizes, cup).entry_round.iter().zip(sizes) {
-            entrants[usize::from(*round) - 1] += clubs;
+        let divisions = (0..).zip(cup_shape(sizes, cup).entry_round).zip(sizes);
+        for ((_, round), clubs) in divisions.filter(|((tier, _), _)| cup.takes(*tier)) {
+            entrants[usize::from(round) - 1] += clubs;
         }
         entrants
     };
+    check_bracket(&p.cup, sizes, 0)?;
     check_cup_entrants(rules, profile, sizes, 0)?;
     let Some((cup, full)) = (p.league_cup.as_ref()).and_then(|cup| Some((cup, cup.full?))) else {
         return Ok(());
@@ -495,7 +579,7 @@ fn check_cup_dates(
     }
     if let Some(legs) = rounds.iter().find(|r| r.len() > 1 && r[1] <= r[0]) {
         return Err(format!(
-            "demi-finales de {name} : le retour, le {}, ne suit pas l'aller",
+            "matchs aller et retour de {name} : le retour, le {}, ne suit pas l'aller",
             legs[1]
         ));
     }
@@ -512,8 +596,8 @@ fn check_cup_dates(
 /// refuses. Each match that follows the league is created once the one before is over.
 fn check_league_dates(
     dates: &SeasonDates,
-    playoffs: usize,
-    last_resort: LastResort,
+    [playoffs, playouts]: [usize; 2],
+    deciders: u8,
 ) -> Result<(), String> {
     if dates.league_start < dates.start {
         return Err(format!(
@@ -527,29 +611,47 @@ fn check_league_dates(
             dates.league_end, dates.end
         ));
     }
-    if playoffs > dates.playoffs.len() {
-        return Err(format!(
-            "{playoffs} manches de barrage pour {} dates de barrage",
-            dates.playoffs.len()
-        ));
+    for (name, legs, dates) in [
+        ("barrage", playoffs, &dates.playoffs),
+        ("barrage de maintien", playouts, &dates.playouts),
+    ] {
+        if legs > dates.len() {
+            return Err(format!(
+                "{legs} manches de {name} pour {} dates de {name}",
+                dates.len()
+            ));
+        }
     }
     // the decider, then the play-off legs
     let mut chain = vec![("la fin du championnat".to_owned(), dates.league_end)];
-    if last_resort == LastResort::Decider {
+    if deciders > 0 {
         chain.push(("le match d'appui".to_owned(), dates.decider));
     }
-    chain.extend(
-        (1..)
-            .zip(&dates.playoffs[..playoffs])
-            .map(|(i, &d)| (format!("la manche de barrage {i}"), d)),
-    );
-    match chain.windows(2).find(|w| w[1].1 <= w[0].1) {
-        Some(w) => Err(format!(
-            "{} le {} ne suit pas {} le {}",
-            w[1].0, w[1].1, w[0].0, w[0].1
-        )),
-        None => Ok(()),
+    if deciders > 1 {
+        let back = dates.decider.add_days(RETURN_DAYS);
+        chain.push(("le match d'appui retour".to_owned(), back));
     }
+    for (name, legs) in [
+        ("barrage", &dates.playoffs[..playoffs]),
+        ("barrage de maintien", &dates.playouts[..playouts]),
+    ] {
+        let legs = (1..).zip(legs);
+        let legs = legs.map(|(i, &d)| (format!("la manche de {name} {i}"), d));
+        let chain: Vec<_> = chain.iter().cloned().chain(legs).collect();
+        if let Some(w) = chain.windows(2).find(|w| w[1].1 <= w[0].1) {
+            return Err(format!(
+                "{} le {} ne suit pas {} le {}",
+                w[1].0, w[1].1, w[0].0, w[0].1
+            ));
+        }
+        if let Some((name, day)) = chain.last().filter(|last| last.1 > dates.end) {
+            let end = dates.end;
+            return Err(format!(
+                "{name} le {day}, après la fin de la saison ({end})"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// "2026-27" for a season over two years, "2026" for a calendar year.

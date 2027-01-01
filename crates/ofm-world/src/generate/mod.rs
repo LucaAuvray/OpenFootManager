@@ -14,7 +14,7 @@ pub use people::{
 use std::collections::{HashMap, HashSet};
 
 use ofm_core::{Date, Rng, Stream};
-use ofm_rules::{RuleSet, pyramid_sizes};
+use ofm_rules::{Boundary, RuleSet, pyramid_sizes};
 
 use crate::content::{ClubContent, Content, CountryContent, NationContent};
 use crate::economy::{Breach, Penalty, Sanction};
@@ -430,9 +430,14 @@ fn add_competitions(
     given: Option<&NationContent>,
 ) {
     // A play-off sits between its upper division and the next one, when that boundary has one.
-    let playoffs: Vec<usize> = (1..tiers)
-        .filter(|&upper| !w.rules.boundary(profile, upper - 1).playoff.is_empty())
-        .collect();
+    let uppers = |has: fn(&Boundary) -> bool| -> Vec<usize> {
+        let all = (1..tiers).filter(|upper| has(w.rules.boundary(profile, upper - 1)));
+        all.collect()
+    };
+    let (playoffs, playouts) = (
+        uppers(|b| !b.playoff.is_empty()),
+        uppers(|b| !b.playout.is_empty()),
+    );
     let groups: Vec<u32> = (0..tiers)
         .map(|t| w.rules.profiles[profile].groups(t))
         .collect();
@@ -467,6 +472,13 @@ fn add_competitions(
         add(
             format!("{name} Play-off {upper}"),
             CompetitionKind::Playoff,
+            upper,
+        );
+    }
+    for upper in playouts {
+        add(
+            format!("{name} Play-out {upper}"),
+            CompetitionKind::Playout,
             upper,
         );
     }

@@ -101,6 +101,8 @@ pub enum CompetitionKind {
     International,
     /// The matches nations play for nothing.
     Friendly,
+    /// A play-off between clubs of the upper division: the losers go down.
+    Playout,
 }
 
 impl CompetitionKind {
