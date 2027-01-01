@@ -67,7 +67,6 @@ calendar = "autumn-spring-break"  # un calendrier de data/calendars/ ou de rules
 strength = 6                      # facultatif : 1 pour le pays le plus fort du monde
 cup = "Coupe des Phares"          # facultatif
 supercup = "Trophée de l'Estuaire"
-league_cup = "Coupe des Ligues"   # facultatif : sa seconde coupe, si son profil en a une
 stadium = { name = "Stade du Phare", city = "Port-Orvan", capacity = 21000 }  # facultatif : le stade national
 performance_place = true          # facultatif : une des meilleures saisons continentales l'an passé, donc une place de plus
 first_names = ["Aldo", "Corin"]   # facultatifs : les noms des habitants
@@ -84,6 +83,8 @@ clubs = 12                        # de 2 à 100
 - À partir de huit pays dans le monde, chacun a une sélection et joue les compétitions de `data/international/`.
 - Avec `transfers_from`, ses clubs n'achètent, ne vendent ni ne prêtent personne avant cette date : sans quoi des effectifs relevés
   après un mercato d'été le vivraient deux fois. Un club qui ne peut plus remplir une feuille de match prend quand même un joueur libre.
+- `league_cup = "Coupe des Ligues"` nomme sa seconde coupe. Il faut un profil qui en a une, à écrire soi-même (« Deux groupes de divisions, deux
+  coupes », plus bas) : sinon, la clé est refusée.
 - Le stade national accueille les finales et la sélection, et n'est celui d'aucun club. Sa ville peut être celle d'un club.
 - Le profil dit les règles : tours de championnat, départages, coupe, montées, barrages. Une division trop petite pour
   ses barrages, ou un calendrier trop court pour ses matchs, est refusé avant de créer la partie, avec la raison.
