@@ -2,9 +2,7 @@
 //! comparisons and square roots on `f32`, which give the same bits on every platform.
 
 use ofm_core::{Rng, mix64};
-use ofm_rules::{
-    ELEVEN, MAX_SQUAD, MatchRules, Orders, Position, Skills, Tie, Weather, WeatherEffect,
-};
+use ofm_rules::{ELEVEN, MAX_SQUAD, MatchRules, Orders, Position, Skills, Weather, WeatherEffect};
 
 use crate::input::{MatchInput, TeamInput, aptitude, familiarity_factor, felt_gap};
 use crate::trace::{Event, Kind, NOBODY, Trace};

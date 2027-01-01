@@ -9,7 +9,7 @@ use ofm_match::{
 };
 use ofm_rules::{
     Call, Confederation, Decision, Discipline, International, MAX_SQUAD, NationProfile, Orders,
-    Squad, Stage, Tendencies, Tie, Weather,
+    Squad, Stage, Tendencies, Weather,
 };
 use ofm_world::{
     Ban, BanReason, CompetitionKind, EditionId, FixtureId, Manager, MatchSheet, NationId, PersonId,

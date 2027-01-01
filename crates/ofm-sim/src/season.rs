@@ -6,20 +6,20 @@ use std::collections::BTreeMap;
 use ofm_world::{CompetitionKind, EditionId, Reason, SeasonId, TeamId, World};
 
 use crate::knockout::competition;
-use crate::plan::{editions, leagues, plan_season};
+use crate::plan::{division_sizes, editions, leagues, plan_season, tier_of};
 use crate::{Due, Simulation};
 use crate::{control, finance, generation, matchday};
 
 /// The divisions of the season after `season`, top first, each sorted by id: a promoted team
 /// goes up one division, a relegated one down one, the others stay; then each play-off sends its
-/// winner to its upper division and every other entrant to the lower one. Deciders are already
-/// folded into the league outcomes.
+/// winners to its upper division and every other entrant to the lower one. Deciders are already
+/// folded into the league outcomes. Last, a reserve team its club has joined makes room (`part_reserves`).
 pub(crate) fn next_tiers(world: &World, season: SeasonId) -> Vec<Vec<TeamId>> {
-    let leagues = leagues(world, season);
     let outcomes =
         |e: EditionId| (world.outcomes_of(e).iter()).map(move |o| &world.outcomes[o.index()]);
     let mut division = BTreeMap::new();
-    for (d, &league) in leagues.iter().enumerate() {
+    for league in leagues(world, season) {
+        let d = tier_of(world, league);
         for o in outcomes(league) {
             let to = match o.reason {
                 Reason::Stay | Reason::PlayoffSpot => d,
@@ -39,19 +39,58 @@ pub(crate) fn next_tiers(world: &World, season: SeasonId) -> Vec<Vec<TeamId>> {
             division.insert(o.team, if won { upper } else { upper + 1 });
         }
     }
-    let mut tiers = vec![Vec::new(); leagues.len()];
+    let sizes = division_sizes(world, season);
+    part_reserves(world, season, &mut division, sizes.len());
+    let mut tiers = vec![Vec::new(); sizes.len()];
     for (team, d) in division {
         tiers[d].push(team); // in id order
     }
-    for (d, (teams, &league)) in tiers.iter().zip(&leagues).enumerate() {
+    for (d, (teams, &size)) in tiers.iter().zip(&sizes).enumerate() {
         assert_eq!(
             teams.len(),
-            world.entries_of(league).len(),
+            size as usize,
             "division {} : la taille change d'une saison à l'autre",
             d + 1
         );
     }
     tiers
+}
+
+/// A league may be over before that of the club of one of its reserve teams: one of them may still end up in the
+/// `division` of its club, or above it. It goes down, and the best team it finds there comes up, one that was to leave its
+/// own division first. Under the last one there is nothing: they stay together.
+fn part_reserves(
+    world: &World,
+    season: SeasonId,
+    division: &mut BTreeMap<TeamId, usize>,
+    divisions: usize,
+) {
+    let mut ranks = BTreeMap::new();
+    for league in leagues(world, season) {
+        let tier = tier_of(world, league);
+        for &o in world.outcomes_of(league) {
+            let o = &world.outcomes[o.index()];
+            ranks.insert(o.team, (tier, o.position, league));
+        }
+    }
+    let club = |t: TeamId| world.parent_of(t).map(|c| world.senior_team(c));
+    for d in 0..divisions - 1 {
+        loop {
+            let under = |team: TeamId, d: usize, division: &BTreeMap<TeamId, usize>| {
+                club(team).is_none_or(|c| division[&c] < d)
+            };
+            let all = || division.iter().map(|(t, to)| (*t, *to));
+            let Some(caught) = all().find(|&(t, to)| to == d && !under(t, d, division)) else {
+                break;
+            };
+            let free = all().filter(|&(t, to)| to == d + 1 && under(t, d, division));
+            let Some(saved) = free.min_by_key(|(t, _)| ranks[t]) else {
+                break;
+            };
+            division.insert(caught.0, d + 1);
+            division.insert(saved.0, d);
+        }
+    }
 }
 
 /// Spec §5.8: every edition of the season must be over; the next season is opened with the

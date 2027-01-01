@@ -173,6 +173,9 @@ pub struct CalendarModel {
     /// Blocked periods, such as a winter break.
     #[serde(default)]
     pub breaks: Vec<Interval>,
+    /// Its leagues go on while the national teams play, without the players called up.
+    #[serde(default)]
+    pub during_internationals: bool,
     /// League rounds on fixed dates, whatever the weekday.
     #[serde(default)]
     pub holiday_rounds: Vec<DateRule>,
@@ -202,6 +205,8 @@ pub struct LowerDivisions {
     pub weekend: Option<Vec<WeekendDay>>,
     #[serde(default)]
     pub midweek: Option<Weekday>,
+    #[serde(default)]
+    pub during_internationals: bool,
     pub decider_date: DateRule,
     pub playoff_dates: Vec<DateRule>,
 }
@@ -220,6 +225,7 @@ impl CalendarModel {
                 league_end: l.league_end,
                 weekend: l.weekend.as_ref().unwrap_or(&self.weekend).clone(),
                 midweek: l.midweek.unwrap_or(self.midweek),
+                during_internationals: l.during_internationals,
                 decider_date: l.decider_date,
                 playoff_dates: l.playoff_dates.clone(),
                 ..self.clone()

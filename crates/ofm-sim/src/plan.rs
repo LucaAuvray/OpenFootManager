@@ -13,7 +13,7 @@ use ofm_world::{
     World,
 };
 
-use crate::knockout::{self, DRAW_LEAD_DAYS};
+use crate::knockout::{self, DRAW_LEAD_DAYS, competition};
 use crate::rest::ensure_rest;
 use crate::{Due, Simulation};
 
@@ -33,10 +33,7 @@ pub fn national_continental_weeks(rules: &RuleSet, start: Date, end: Date) -> Ve
 pub(crate) fn specials(world: &World, season: SeasonId, tier: usize) -> Vec<Date> {
     let s = &world.seasons[season.index()];
     let nation = &world.nations[world.season_nation(season).index()];
-    let sizes: Vec<u32> = leagues(world, season)
-        .iter()
-        .map(|&e| world.entries_of(e).len() as u32)
-        .collect();
+    let sizes = division_sizes(world, season);
     let own = (usize::from(nation.profile), usize::from(nation.calendar));
     let weeks = division_weeks(&world.rules, own.1, tier, s.start, s.end);
     reserved(&world.rules, own, &weeks, s.start.ymd().0, &sizes, tier)
@@ -57,7 +54,7 @@ fn division_weeks(
 }
 
 /// Spec §5.5: the rounds of both cups from the division's entry round (only the divisions playing a
-/// round lose its weekend), save those of the cup of the leagues in one of its `weeks` and the final of that cup, the
+/// round lose its weekend), save those in one of its `weeks` and the final of the cup of the leagues, the
 /// supercup (and, three days later, the final of a supercup of
 /// four), the decider when the profile has one, and the first play-off dates, as many as the
 /// longest play-off of the divisions with its dates has legs. The supercup dates follow its format, not its
@@ -87,9 +84,9 @@ fn reserved(
     if let Some(cup) = &p.league_cup {
         let mut own = rounds(cup, &dates.league_cup);
         own.pop();
-        own.retain(|day| !weeks.iter().any(|(a, b)| (a..=b).contains(&day)));
         days.extend(own);
     }
+    days.retain(|day| !weeks.iter().any(|(a, b)| (a..=b).contains(&day)));
     let kickoff = match p.supercup.timing {
         SupercupTiming::Opening => dates.supercup_opening,
         SupercupTiming::Midseason => dates.supercup_midseason,
@@ -145,8 +142,9 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId, given: Option<
     let year = s.start.ymd().0;
     let legs = w.rules.profiles[profile].legs();
     let (start, end) = (s.start, s.end);
-    for (tier, edition) in leagues(w, season).into_iter().enumerate() {
+    for (i, edition) in leagues(w, season).into_iter().enumerate() {
         let w = &sim.world;
+        let tier = tier_of(w, edition);
         let weeks = division_weeks(&w.rules, calendar, tier, start, end);
         let mut teams: Vec<TeamId> = w.teams_in_edition(edition).collect();
         let fixtures = given.map_or(&[][..], |g| &g.divisions[tier].fixtures);
@@ -176,7 +174,7 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId, given: Option<
             &weeks,
         )
         .expect("league dates: feasibility is checked when the game is created");
-        let key = (u64::from(season.0) << 8) | tier as u64;
+        let key = (u64::from(season.0) << 8) | i as u64;
         let mut rng = Rng::substream(w.meta.seed, Stream::Calendar, key);
         let schedule = round_robin(teams.len(), legs, &mut rng);
         let per_leg = schedule.len() / usize::from(legs);
@@ -342,10 +340,92 @@ pub fn check_feasibility(
         for (tier, &teams) in sizes.iter().enumerate().filter(|&(_, &n)| n >= 2) {
             let weeks = division_weeks(rules, calendar, tier, dates.start, dates.end);
             let days = reserved(rules, (profile, calendar), &weeks, year, sizes, tier);
-            let rounds = league_rounds(teams as usize, p.legs());
+            let rounds = league_rounds((teams / p.groups(tier)) as usize, p.legs());
             let own = model.division(tier);
             if let Err(e) = plan_league(&own, &rules.defaults, year, rounds, &days, &weeks) {
                 return fail(format!("division {}, {e}", tier + 1));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a nation of divisions of `sizes` clubs that cannot do with `reserves` reserve teams among them, wherever they
+/// play below the top one.
+pub fn check_reserves(
+    rules: &RuleSet,
+    profile: usize,
+    sizes: &[u32],
+    reserves: u32,
+) -> Result<(), String> {
+    if reserves == 0 {
+        return Ok(());
+    }
+    let p = &rules.profiles[profile];
+    for (wrong, say) in [
+        (sizes.len() < 2, "il lui faut au moins deux divisions"),
+        (
+            p.league_cup.is_some(),
+            "il ne peut pas avoir de coupe de la ligue",
+        ),
+        (
+            p.cup.full.is_none(),
+            "sa coupe doit dire à quel tour elle est pleine (clé cup.full)",
+        ),
+    ] {
+        if wrong {
+            return Err(format!("pays à équipes réserves : {say}"));
+        }
+    }
+    check_cup_entrants(rules, profile, sizes, reserves)?;
+    // whoever they stop, the places of each division find other clubs
+    let others: Vec<u32> = (sizes.iter().enumerate())
+        .map(|(d, size)| size.saturating_sub(if d > 0 { reserves * p.groups(d) } else { 0 }))
+        .collect();
+    check_nation(&others, rules, profile)
+        .map_err(|e| format!("sans les {reserves} équipes réserves : {e}"))
+}
+
+/// Whether the national cup has its whole number of clubs at its round, wherever its `reserves` reserve teams, which do
+/// not enter, and the clubs of the supercup play. How many clubs enter at each round follows from it in a straight line:
+/// when the extreme cases are sound, so are the others.
+fn check_cup_entrants(
+    rules: &RuleSet,
+    profile: usize,
+    sizes: &[u32],
+    reserves: u32,
+) -> Result<(), String> {
+    let p = &rules.profiles[profile];
+    let Some(full) = p.cup.full else {
+        return Ok(());
+    };
+    let pair = match p.supercup.format {
+        SupercupFormat::Two => 1,
+        SupercupFormat::Four => 2,
+    };
+    let rounds = cup_shape(sizes, &p.cup).entry_round;
+    for home in 0..sizes.len() {
+        for winners in 0..sizes.len() {
+            let mut clubs = sizes.to_vec();
+            if home > 0 {
+                clubs[home] = clubs[home].saturating_sub(reserves);
+            }
+            let mut entrants = vec![0; usize::from(full.round)];
+            if let Some(round) = p.cup.supercup_round {
+                // the best two of the league are in the top division, those of the cup anywhere
+                for division in [0, winners] {
+                    let late = clubs[division].min(pair);
+                    clubs[division] -= late;
+                    entrants[usize::from(round) - 1] += late;
+                }
+            }
+            for (round, clubs) in rounds.iter().zip(&clubs) {
+                entrants[usize::from(*round) - 1] += clubs;
+            }
+            // its clubs are known when the season opens: all of them enter at the round of their division
+            let fill = cup_fill(&entrants, full).map_err(|e| format!("coupe : {e}"))?;
+            if fill.preliminary > 0 {
+                return Err("coupe : trop de clubs au premier tour".to_owned());
             }
         }
     }
@@ -363,13 +443,7 @@ fn check_entrants(rules: &RuleSet, profile: usize, sizes: &[u32]) -> Result<(), 
         }
         entrants
     };
-    if let Some(full) = p.cup.full {
-        let fill = cup_fill(&entrants(&p.cup, full), full);
-        // its clubs are known when the season opens: all of them enter at the round of their division
-        if fill.map_err(|e| format!("coupe : {e}"))?.preliminary > 0 {
-            return Err("coupe : trop de clubs au premier tour".to_owned());
-        }
-    }
+    check_cup_entrants(rules, profile, sizes, 0)?;
     let Some((cup, full)) = (p.league_cup.as_ref()).and_then(|cup| Some((cup, cup.full?))) else {
         return Ok(());
     };
@@ -500,11 +574,36 @@ pub(crate) fn editions(world: &World, season: SeasonId, kind: CompetitionKind) -
         .collect()
 }
 
-/// League editions of the season, top division first.
+/// League editions of the season, top division first: a division in groups has one for each, in order.
 pub(crate) fn leagues(world: &World, season: SeasonId) -> Vec<EditionId> {
     let mut leagues = editions(world, season, CompetitionKind::League);
     leagues.sort_by_key(|e| world.competitions[world.editions[e.index()].competition.index()].tier);
     leagues
+}
+
+/// The division of a league, 0 for the top one.
+pub(crate) fn tier_of(world: &World, league: EditionId) -> usize {
+    usize::from(competition(world, league).tier) - 1
+}
+
+/// The leagues of each division of the season, top division first.
+pub(crate) fn divisions(world: &World, season: SeasonId) -> Vec<Vec<EditionId>> {
+    let mut divisions: Vec<Vec<EditionId>> = Vec::new();
+    for league in leagues(world, season) {
+        let tier = tier_of(world, league);
+        divisions.resize(divisions.len().max(tier + 1), Vec::new());
+        divisions[tier].push(league);
+    }
+    divisions
+}
+
+/// Clubs of each division of the season, top division first.
+pub(crate) fn division_sizes(world: &World, season: SeasonId) -> Vec<u32> {
+    let clubs = |groups: Vec<EditionId>| {
+        let sizes = groups.iter().map(|e| world.entries_of(*e).len() as u32);
+        sizes.sum()
+    };
+    divisions(world, season).into_iter().map(clubs).collect()
 }
 
 #[cfg(test)]

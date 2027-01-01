@@ -1,0 +1,41 @@
+# Calendrier d'essai : une élite en semaine et le week-end, des divisions inférieures qui jouent aussi les semaines continentales.
+name = "grouped"
+season_start = { month = 7, day = 1 }
+season_end = { year = 1, month = 6, day = 30 }
+league_start = { month = 8, day = 15, weekday = "fri" }
+league_end = { year = 1, month = 5, day = 22, weekday = "sun" }
+weekend = [{ day = "fri", weight = 1 }, { day = "sat", weight = 4 }, { day = "sun", weight = 4 }]
+midweek = "wed"
+breaks = [{ start = { month = 12, day = 23 }, days = 7 }]
+cup_dates = [
+  { month = 10, day = 22, weekday = "wed" },
+  { month = 11, day = 26, weekday = "wed" },
+  { month = 12, day = 10, weekday = "wed" }, # une semaine de coupe continentale
+  { month = 12, day = 30, weekday = "tue" },
+  { year = 1, month = 1, day = 7, weekday = "wed" },
+  { year = 1, month = 2, day = 4, weekday = "wed" },
+  { year = 1, month = 2, day = 25, weekday = "wed" },
+  { year = 1, month = 4, day = 18, weekday = "sat" },
+]
+transfer_windows = [
+  { open = { month = 7, day = 1 }, close = { month = 9, day = 1 } },
+  { open = { year = 1, month = 1, day = 2 }, close = { year = 1, month = 2, day = 1 } },
+]
+supercup = { opening = { month = 8, day = 8, weekday = "sat" }, midseason = { year = 1, month = 1, day = 28, weekday = "wed" } }
+decider_date = { year = 1, month = 5, day = 25, weekday = "wed" }
+playoff_dates = []
+
+[lower]
+from = 2
+during_internationals = true
+league_start = { month = 8, day = 15, weekday = "fri" }
+league_end = { year = 1, month = 5, day = 22, weekday = "sun" }
+weekend = [{ day = "fri", weight = 1 }, { day = "sat", weight = 4 }, { day = "sun", weight = 5 }]
+midweek = "wed"
+decider_date = { year = 1, month = 5, day = 25, weekday = "wed" }
+playoff_dates = [
+  { year = 1, month = 5, day = 29, weekday = "sun" },
+  { year = 1, month = 6, day = 1, weekday = "wed" },
+  { year = 1, month = 6, day = 5, weekday = "sun" },
+  { year = 1, month = 6, day = 12, weekday = "sun" },
+]

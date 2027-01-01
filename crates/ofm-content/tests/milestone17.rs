@@ -92,7 +92,7 @@ fn the_files_keep_what_they_say() {
     let all = files(&[]);
     let pack = Pack::parse(&all).unwrap();
     assert!(
-        pack.files()["clubs.csv"].contains("last_league_cup,last_continental,points_deducted\n")
+        pack.files()["clubs.csv"].contains("last_league_cup,last_continental,points_deducted,")
     );
     assert!(pack.files()["nations/orvanie.toml"].contains("performance_place = true"));
     assert_eq!(Pack::parse(&pack.files()).unwrap(), pack);

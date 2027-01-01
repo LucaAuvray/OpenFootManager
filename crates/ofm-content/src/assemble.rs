@@ -5,8 +5,12 @@ use std::ops::RangeInclusive;
 use std::path::Path;
 
 use ofm_rules::RuleSet;
-use ofm_sim::{FEASIBILITY_SEASONS, NewGameError, Simulation, check_feasibility, new_game_with};
-use ofm_world::content::{Content, CountryContent, DivisionContent, NationContent, PackRef};
+use ofm_sim::{
+    FEASIBILITY_SEASONS, NewGameError, Simulation, check_feasibility, check_reserves, new_game_with,
+};
+use ofm_world::content::{
+    ClubContent, Content, CountryContent, DivisionContent, NationContent, PackRef,
+};
 use ofm_world::{GenParams, WorldSize};
 
 use crate::table::{code, date};
@@ -195,6 +199,17 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
                     problems.push(problem(say));
                 }
             }
+            let groups = |division: usize| {
+                let profile = usize::from(content.nations[n].profile);
+                (rules.as_ref()).map_or(u32::MAX, |r| r.profiles[profile].groups(division))
+            };
+            let most = (0..content.nations[n].divisions.len()).map(groups).max();
+            let most = most.unwrap_or(1);
+            if let Some(group) = club.group.filter(|g| u32::from(*g) > most) {
+                let say = format!("group : {group}, les divisions ont {most} groupe(s) au plus");
+                problems.push(problem(say));
+            }
+            let here = groups(d);
             if let Some(coach) = &club.coach {
                 problems.extend(stateless(coach.nationality).map(problem));
                 let age = coach.birth.map(|b| b.age_on(start));
@@ -222,7 +237,46 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
                 problems.push(problem(say));
                 continue;
             }
+            let same = |c: &&ClubContent| c.group.is_some() && c.group == l.club.group;
+            let others = division.given.iter().filter(same).count() as u32;
+            if here > 1 && others >= division.clubs / here {
+                let (group, room) = (l.club.group.unwrap_or(0), division.clubs / here);
+                let say = format!(
+                    "{}, groupe {group} : il n'a que {room} places",
+                    division.name
+                );
+                problems.push(problem(say));
+            }
             division.given.push(l.club.clone());
+        }
+    }
+    for pack in packs {
+        for l in pack.clubs.iter().filter(|l| l.club.reserve_of.is_some()) {
+            let n = codes.get(l.nation.as_str());
+            let Some((n, &(d, _))) = n.and_then(|n| Some((*n, clubs.get(&(*n, &l.club.name))?)))
+            else {
+                continue; // already told
+            };
+            if let Err(say) = reserve(&content.nations[n], &l.club, d) {
+                let p = Problem::new("clubs.csv", format!("reserve_of : {say}"));
+                let p = p.of(&pack.manifest.id);
+                problems.push(if l.line > 0 { p.at(l.line) } else { p });
+            }
+        }
+    }
+    if let Some(rules) = rules.as_ref().filter(|_| problems.is_empty()) {
+        for (file, n, owner) in
+            (packs.iter()).flat_map(|p| p.nations.iter().map(|(f, n)| (f, n, &p.manifest.id)))
+        {
+            let Some(own) = codes.get(n.code.as_str()).map(|n| &content.nations[*n]) else {
+                continue;
+            };
+            let sizes: Vec<u32> = own.divisions.iter().map(|d| d.clubs).collect();
+            let given = own.divisions.iter().flat_map(|d| &d.given);
+            let reserves = given.filter(|c| c.reserve_of.is_some()).count() as u32;
+            if let Err(say) = check_reserves(rules, own.profile.into(), &sizes, reserves) {
+                problems.push(Problem::new(file, format!("{} : {say}", n.name)).of(owner));
+            }
         }
     }
     for pack in packs {
@@ -268,6 +322,32 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
         Some(rules) if problems.is_empty() => Ok(Setup { rules, content }),
         _ => Err(problems),
     }
+}
+
+/// Whether `club`, of division `at`, may be the reserve team of the one it names.
+fn reserve(nation: &NationContent, club: &ClubContent, at: usize) -> Result<(), String> {
+    let name = club.reserve_of.as_ref().expect("a reserve team");
+    let all = || {
+        let divisions = nation.divisions.iter().enumerate();
+        divisions.flat_map(|(d, division)| division.given.iter().map(move |c| (d, c)))
+    };
+    let Some((d, parent)) = all().find(|(_, c)| c.name == *name) else {
+        return Err(format!("aucun club « {name} » dans {}", nation.name));
+    };
+    if parent.reserve_of.is_some() {
+        return Err(format!("{name} est déjà une équipe réserve"));
+    }
+    let first = all().find(|(_, c)| c.reserve_of.as_ref() == Some(name));
+    if first.is_some_and(|(_, c)| c.name != club.name) {
+        return Err(format!("{name} aurait deux équipes réserves"));
+    }
+    if d > at || d == at && at + 1 < nation.divisions.len() {
+        return Err(format!(
+            "{} doit jouer dans une division plus basse que {name}",
+            club.name
+        ));
+    }
+    Ok(())
 }
 
 /// The places of its profile and of its calendar.

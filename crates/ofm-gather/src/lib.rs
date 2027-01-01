@@ -82,10 +82,16 @@ pub fn gather(
         dir: from.with_file_name("cache").join("fr"),
         tell,
     });
+    let spanish = survey.spanish_wiki.as_deref().map(|wiki| Library {
+        wiki,
+        dir: from.with_file_name("cache").join("es"),
+        tell,
+    });
     let mut work = Work {
         survey: &survey,
         library,
         french,
+        spanish,
         estimate: Estimate::standard(),
         rules: &rules,
         report: Report::default(),
@@ -104,6 +110,7 @@ struct Work<'a> {
     survey: &'a Survey,
     library: Library<'a>,
     french: Option<Library<'a>>,
+    spanish: Option<Library<'a>>,
     estimate: Estimate,
     rules: &'a RuleSet,
     report: Report,
@@ -167,6 +174,13 @@ impl Work<'_> {
             let there = there.chain(clubs.iter().filter_map(|(_, c)| c.french_squad.clone()));
             french.fetch(&there.collect::<Vec<_>>(), Part::Whole)?;
         }
+        if let Some(spanish) = &self.spanish {
+            let pages: Vec<String> = clubs.iter().map(|(_, c)| c.page.clone()).collect();
+            self.library.fetch(&pages, Part::Spanish)?;
+            let there = pages.iter();
+            let there = there.filter_map(|p| Some(self.library.page(p, Part::Spanish)?.text));
+            spanish.fetch(&there.collect::<Vec<_>>(), Part::Whole)?;
+        }
         let squads: Vec<Vec<Found>> = (squads.into_iter().zip(&clubs))
             .map(|(members, (_, club))| self.known(members, club, today))
             .collect();
@@ -200,9 +214,18 @@ impl Work<'_> {
             Some((title, french)) => french.page(title, Part::Whole),
             None => self.page_in_french(&club.page),
         };
-        let lines = lines.map_or_else(Vec::new, |p| people::french_squad(&p.text));
-        if self.french.is_some() && lines.is_empty() {
-            (self.report.warnings).push(format!("{} : aucun effectif en français", club.name));
+        let mut lines = lines.map_or_else(Vec::new, |p| people::french_squad(&p.text));
+        if let Some(spanish) = &self.spanish {
+            let title = self.library.page(&club.page, Part::Spanish);
+            let page = title.and_then(|t| spanish.page(&t.text, Part::Whole));
+            let own = page.map_or_else(Vec::new, |p| people::spanish_squad(&p.text));
+            if !own.is_empty() {
+                lines = own;
+            }
+        }
+        if (self.french.is_some() || self.spanish.is_some()) && lines.is_empty() {
+            let say = "aucun effectif en français ni en espagnol";
+            (self.report.warnings).push(format!("{} : {say}", club.name));
         }
         for member in members {
             let title = member.page.as_deref().unwrap_or(&member.name);

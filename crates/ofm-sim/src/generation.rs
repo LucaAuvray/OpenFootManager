@@ -16,7 +16,7 @@ use crate::development::outlook;
 use crate::market::{
     ClubSquad, LEAST_WAGE, MATCH_SQUAD, change_wages, contract_end, cut, last_age, sign,
 };
-use crate::plan::leagues;
+use crate::plan::{leagues, tier_of};
 
 /// Age at which a player leaves the academy.
 pub(crate) const LEAVES_ACADEMY: i32 = 19;
@@ -40,9 +40,11 @@ const NEVER_SIGNED: u32 = 4;
 pub(crate) fn turn_over(sim: &mut Simulation, before: SeasonId, next: SeasonId) {
     let nation = sim.world.season_nation(next);
     let divisions = |w: &World, season: SeasonId| {
-        let mut of: Vec<(ClubId, usize)> = (leagues(w, season).into_iter().enumerate())
-            .flat_map(|(d, league)| w.clubs_in(league).map(move |c| (c, d)).collect::<Vec<_>>())
-            .collect();
+        let mut of: Vec<(ClubId, usize)> = Vec::new();
+        for league in leagues(w, season) {
+            let division = tier_of(w, league);
+            of.extend(w.clubs_in(league).map(|c| (c, division)));
+        }
         of.sort_unstable();
         of
     };

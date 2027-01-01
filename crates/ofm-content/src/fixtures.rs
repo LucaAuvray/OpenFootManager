@@ -80,6 +80,15 @@ fn check(
 ) {
     let division = &nation.divisions[at];
     let first = matches[0].0;
+    let groups = rules.map_or(1, |r| r.profiles[usize::from(nation.profile)].groups(at));
+    if groups > 1 {
+        let say = format!(
+            "{} : pas de calendrier donné pour {groups} groupes",
+            division.name
+        );
+        problems.push(problem(first, say));
+        return;
+    }
     if (division.given.len() as u32) < division.clubs {
         let say = format!(
             "{} : {} clubs donnés sur {}, un calendrier les demande tous",

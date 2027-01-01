@@ -55,7 +55,9 @@ pub use market::{
 pub use matchday::{Live, Moment, Replay, live, replay};
 pub use medical::{Character, character, expected_return, injury_risk, load_at};
 pub use news::{News, Why, news, stops};
-pub use plan::{FEASIBILITY_SEASONS, check_feasibility, national_continental_weeks};
+pub use plan::{
+    FEASIBILITY_SEASONS, check_feasibility, check_reserves, national_continental_weeks,
+};
 pub use scouting::{Judge, Judgement, Means, means};
 pub use selection::{LineUp, Missing, energy_at, line_up, next_fixture, team_strength};
 pub use training::{next_week, week_plan};
@@ -126,9 +128,11 @@ pub fn new_game_with(
         let nation_id = world.season_nation(s);
         let nation = &world.nations[nation_id.index()];
         let (profile, calendar) = (usize::from(nation.profile), usize::from(nation.calendar));
-        let sizes: Vec<u32> = (plan::leagues(&world, s).into_iter())
-            .map(|e| world.entries_of(e).len() as u32)
-            .collect();
+        let sizes = plan::division_sizes(&world, s);
+        let leagues = plan::leagues(&world, s).into_iter();
+        let reserves = (leagues.flat_map(|e| world.clubs_in(e)))
+            .filter(|c| world.clubs[c.index()].parent.is_some())
+            .count();
         check_feasibility(
             &rules,
             profile,
@@ -137,6 +141,7 @@ pub fn new_game_with(
             season.start.ymd().0,
             plan::FEASIBILITY_SEASONS,
         )
+        .and_then(|()| check_reserves(&rules, profile, &sizes, reserves as u32))
         .map_err(|problem| NewGameError::Nation {
             profile: rules.profiles[profile].name.clone(),
             calendar: rules.calendars[calendar].name.clone(),

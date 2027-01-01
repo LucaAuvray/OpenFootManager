@@ -35,10 +35,18 @@ const SQUAD: usize = 11;
 
 /// The players of the first section that lists a squad.
 pub fn squad(text: &str) -> Vec<Member> {
-    let text = clean(text);
-    let is_player = |n: &str| (n.starts_with("fs") || n.contains("squad")) && n.ends_with("player");
-    let lines = wiki::templates(&text, is_player);
-    let mut starts: Vec<usize> = wiki::headings(&text).into_iter().map(|h| h.0).collect();
+    let lines = first_squad(&clean(text), is_player);
+    lines.iter().map(member).collect()
+}
+
+fn is_player(template: &str) -> bool {
+    (template.starts_with("fs") || template.contains("squad")) && template.ends_with("player")
+}
+
+/// The lines of the first section with enough of them.
+fn first_squad(text: &str, wanted: impl Fn(&str) -> bool) -> Vec<Template> {
+    let lines = wiki::templates(text, wanted);
+    let mut starts: Vec<usize> = wiki::headings(text).into_iter().map(|h| h.0).collect();
     starts.push(text.len());
     let within = |from: usize, to: usize| {
         let from = lines.partition_point(|l| l.0 < from);
@@ -47,7 +55,7 @@ pub fn squad(text: &str) -> Vec<Member> {
     let sections = starts.windows(2).map(|w| within(w[0], w[1]));
     let first = sections.into_iter().find(|s| s.len() >= SQUAD);
     let lines = first.unwrap_or_default().iter();
-    lines.map(|(_, line)| member(line)).collect()
+    lines.map(|(_, line)| line.clone()).collect()
 }
 
 fn member(line: &Template) -> Member {
@@ -71,9 +79,9 @@ fn member(line: &Template) -> Member {
     }
 }
 
-/// A line of the squad on the page of a club in French.
+/// A line of the squad on the page of a club in French or in Spanish.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FrenchLine {
+pub struct SquadLine {
     pub first_name: String,
     pub last_name: String,
     pub birth: Option<Date>,
@@ -81,7 +89,7 @@ pub struct FrenchLine {
     pub until: Option<u16>,
 }
 
-pub fn french_squad(text: &str) -> Vec<FrenchLine> {
+pub fn french_squad(text: &str) -> Vec<SquadLine> {
     let text = clean(text);
     let lines = wiki::templates(&text, |n| n == "feff joueur");
     let one = |(_, line): &(usize, Template)| {
@@ -97,7 +105,7 @@ pub fn french_squad(text: &str) -> Vec<FrenchLine> {
         let last = years
             .rsplit(|c: char| !c.is_ascii_digit())
             .find(|y| y.len() == 4);
-        FrenchLine {
+        SquadLine {
             first_name: plain(line.get("prénom")),
             last_name: plain(line.get("nom")),
             birth,
@@ -107,15 +115,39 @@ pub fn french_squad(text: &str) -> Vec<FrenchLine> {
     lines.iter().map(one).collect()
 }
 
+/// The squad of a page in Spanish; those it lends out are not in it.
+pub fn spanish_squad(text: &str) -> Vec<SquadLine> {
+    let own =
+        |n: &str| n == "jugador de fútbol" || n == "jugador de fútbol con esquema" || is_player(n);
+    let one = |line: &Template| {
+        let given = |keys: [&str; 2]| plain(keys.map(|k| line.get(k)).join(" ").trim());
+        let name = given(["nombre", "name"]).replace(['"', '«', '»'], "");
+        let (first, last) = name.split_once(' ').unwrap_or(("", &name));
+        let age = wiki::templates(line.get("edad"), |n| n == "edad");
+        let birth = age.first().and_then(|(_, age)| {
+            let mut parts = age.listed().map(|p| p.trim().parse::<u16>().ok());
+            let (day, month, year) = (parts.next()??, parts.next()??, parts.next()??);
+            Date::from_ymd(year.into(), month.try_into().ok()?, day.try_into().ok()?)
+        });
+        SquadLine {
+            first_name: first.to_owned(),
+            last_name: last.trim().to_owned(),
+            birth,
+            until: plain(line.get("contrato")).trim().parse().ok(),
+        }
+    };
+    first_squad(&clean(text), own).iter().map(one).collect()
+}
+
 /// The line of someone: the one with his names, or the only one that has all those of the shorter name.
-pub fn same_name<'a>(name: &str, lines: &'a [FrenchLine]) -> Option<&'a FrenchLine> {
+pub fn same_name<'a>(name: &str, lines: &'a [SquadLine]) -> Option<&'a SquadLine> {
     let words =
         |name: &str| -> Vec<String> { simple(name).split('-').map(str::to_owned).collect() };
     let own = words(name);
-    let whole = |l: &FrenchLine| words(&format!("{} {}", l.first_name, l.last_name));
+    let whole = |l: &SquadLine| words(&format!("{} {}", l.first_name, l.last_name));
     let within = |a: &[String], b: &[String]| a.iter().all(|w| b.contains(w));
     lines.iter().find(|l| whole(l) == own).or_else(|| {
-        let close = |l: &&FrenchLine| {
+        let close = |l: &&SquadLine| {
             let other = whole(l);
             within(&own, &other) || within(&other, &own)
         };
@@ -665,6 +697,38 @@ mod tests {
             Some(Foot::Left)
         );
         assert_eq!(french_foot("{{Infobox Footballeur}}"), None);
+    }
+
+    #[test]
+    fn a_squad_in_spanish_has_births_and_contracts() {
+        let mut text = "== Historia ==\n{{Jugador de fútbol|num=9|nombre=Ancien|edad={{edad|1|1|1970}}}}\n== Plantilla ==\n\
+            {{Jugador de fútbol con esquema|num='''1'''|nac=ESP|pos=POR|nombre=[[Ilo Tarec Vell|\"Ilo\" '''Tarec''']]|nota={{Cesión}}|edad={{edad|4|12|2002}}|contrato=2027}}\n\
+            {{Jugador de fútbol|no=13|nat=España|name=[[Ové]] {{Canterano}}|pos=DEF|edad={{edad|31|02|2006}}|contrato= }}\n\
+            {{Jugador de fútbol cedido|nombre=[[Parti]]|edad={{edad|4|4|2002}}|contrato=2027}}\n"
+            .to_owned();
+        for i in 0..9 {
+            text += &format!(
+                "{{{{Fs player|name=Joueur Num{i}|edad={{{{edad|1|2|2000}}}}|contrato=2028}}}}\n"
+            );
+        }
+        let lines = spanish_squad(&text);
+        assert_eq!(
+            lines.len(),
+            11,
+            "ni l'ancien joueur, ni celui qui est prêté"
+        );
+        let first = &lines[0];
+        assert_eq!(
+            (first.first_name.as_str(), first.last_name.as_str()),
+            ("Ilo", "Tarec")
+        );
+        assert_eq!(
+            (first.birth, first.until),
+            (Some(date(2002, 12, 4)), Some(2027))
+        );
+        assert_eq!(lines[1].last_name, "Ové");
+        assert_eq!((lines[1].birth, lines[1].until), (None, None));
+        assert!(spanish_squad("== Plantilla ==").is_empty());
     }
 
     #[test]

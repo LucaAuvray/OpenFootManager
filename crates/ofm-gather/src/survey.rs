@@ -15,6 +15,8 @@ pub struct Survey {
     pub wiki: String,
     /// That of the wiki in French: its squads have dates of birth and contracts, its players a foot.
     pub french_wiki: Option<String>,
+    /// That of the wiki in Spanish: its squads have dates of birth and contracts.
+    pub spanish_wiki: Option<String>,
     /// The first year of the season to play.
     pub season: i32,
     /// First and last days of its leagues.
@@ -139,7 +141,11 @@ fn maybe_date<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Date>, D::Err
 impl Survey {
     pub fn parse(text: &str) -> Result<Survey, String> {
         let survey: Survey = toml::from_str(text).map_err(|e| e.to_string())?;
-        let wikis = [Some(&survey.wiki), survey.french_wiki.as_ref()];
+        let wikis = [
+            Some(&survey.wiki),
+            survey.french_wiki.as_ref(),
+            survey.spanish_wiki.as_ref(),
+        ];
         let files = survey.divisions.iter().map(|d| d.fixtures.as_ref());
         for address in wikis.into_iter().chain(files).flatten() {
             if !address.starts_with("https://") {

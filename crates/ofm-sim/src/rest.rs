@@ -170,22 +170,28 @@ fn close_to(
 }
 
 /// The days a national competition never plays on: those its calendar blocks, and the continental weeks. These are open to
-/// the cup of the leagues and to the divisions with dates of their own.
+/// the cup of the leagues and to the divisions with dates of their own, and the national cup plays in those of its rounds.
 fn closed_days(w: &World, edition: EditionId) -> Vec<(Date, Date)> {
     let season = w.editions[edition.index()].season;
     let s = &w.seasons[season.index()];
     let nation = &w.nations[w.season_nation(season).index()];
     let model = &w.rules.calendars[usize::from(nation.calendar)];
-    let mut closed = blocked_ranges(model, &w.rules.defaults, s.start.ymd().0);
     let c = competition(w, edition);
-    let open = match c.kind {
-        CompetitionKind::Cup => c.tier > 0,
-        CompetitionKind::League => model.is_lower(usize::from(c.tier) - 1),
-        CompetitionKind::Playoff => model.is_lower(usize::from(c.tier)),
-        _ => false,
+    let tier = match c.kind {
+        CompetitionKind::League => usize::from(c.tier) - 1,
+        CompetitionKind::Playoff => usize::from(c.tier),
+        _ => 0,
     };
-    if !open {
-        closed.extend(national_continental_weeks(&w.rules, s.start, s.end));
+    let own = model.division(tier);
+    let mut closed = blocked_ranges(&own, &w.rules.defaults, s.start.ymd().0);
+    let league_cup = c.kind == CompetitionKind::Cup && c.tier > 0;
+    if !league_cup && !model.is_lower(tier) {
+        let mut weeks = national_continental_weeks(&w.rules, s.start, s.end);
+        if c.kind == CompetitionKind::Cup {
+            let rounds = cup_round_dates(w, edition);
+            weeks.retain(|(a, b)| !rounds.iter().any(|day| (a..=b).contains(&day)));
+        }
+        closed.extend(weeks);
     }
     closed
 }

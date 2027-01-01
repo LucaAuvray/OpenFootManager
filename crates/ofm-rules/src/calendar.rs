@@ -37,19 +37,18 @@ pub fn season_dates(model: &CalendarModel, year: i32) -> SeasonDates {
     }
 }
 
-/// Breaks of the season and international windows of every calendar year it touches,
-/// inclusive bounds, sorted.
+/// Breaks of the season and, unless its leagues go on during them, international windows of every calendar year it
+/// touches, inclusive bounds, sorted.
 pub fn blocked_ranges(model: &CalendarModel, defaults: &Defaults, year: i32) -> Vec<(Date, Date)> {
     let first = model.season_start.resolve(year).ymd().0;
     let last = model.season_end.resolve(year).ymd().0;
     let mut ranges: Vec<(Date, Date)> = model.breaks.iter().map(|b| b.resolve(year)).collect();
+    let windows = match model.during_internationals {
+        true => &[][..],
+        false => &defaults.international_windows,
+    };
     for civil in first..=last {
-        ranges.extend(
-            defaults
-                .international_windows
-                .iter()
-                .map(|w| w.resolve(civil)),
-        );
+        ranges.extend(windows.iter().map(|w| w.resolve(civil)));
     }
     ranges.sort_unstable();
     ranges
@@ -484,6 +483,7 @@ mod tests {
                     weight: 1,
                 }]),
                 midweek: Some(Weekday::Tue),
+                during_internationals: true,
                 decider_date: day(1, 5, 5),
                 playoff_dates: vec![day(1, 5, 8), day(1, 5, 12)],
             }),
@@ -512,6 +512,13 @@ mod tests {
         );
         assert_eq!(m.division(3).midweek, Weekday::Tue);
         assert_eq!(m.division(0).midweek, m.midweek);
+        let defaults = shipped().defaults;
+        let blocked = |tier| blocked_ranges(&m.division(tier), &defaults, 2026).len();
+        let windows = 2 * defaults.international_windows.len();
+        assert_eq!(
+            (blocked(0), blocked(1)),
+            (m.breaks.len() + windows, m.breaks.len())
+        );
         // 46 rounds fit when the weeks of the continental competitions are not closed
         let slots = plan_league(&m.division(1), &shipped().defaults, 2026, 46, &[], &[]).unwrap();
         assert!(
