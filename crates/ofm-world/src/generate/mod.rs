@@ -322,6 +322,17 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
             }
             tiers.push(teams);
         }
+        let given = plan.given.into_iter().flat_map(|g| &g.divisions);
+        let given: Vec<(&ClubContent, ClubId)> = (given.zip(&tiers))
+            .flat_map(|(division, teams)| division.given.iter().zip(teams))
+            .map(|(club, team)| (club, w.teams[team.index()].club()))
+            .collect();
+        for &(club, id) in &given {
+            let parent = given
+                .iter()
+                .find(|(c, _)| club.reserve_of.as_ref() == Some(&c.name));
+            w.clubs[id.index()].parent = parent.map(|p| p.1);
+        }
         if let Some(own) = plan.given.and_then(|g| g.stadium.as_ref()) {
             let city = given_cities.get(&own.city).copied().unwrap_or_else(|| {
                 w.cities.push(City {
@@ -422,6 +433,9 @@ fn add_competitions(
     let playoffs: Vec<usize> = (1..tiers)
         .filter(|&upper| !w.rules.boundary(profile, upper - 1).playoff.is_empty())
         .collect();
+    let groups: Vec<u32> = (0..tiers)
+        .map(|t| w.rules.profiles[profile].groups(t))
+        .collect();
     let mut add = |label: String, kind, tier: usize| {
         w.competitions.push(Competition {
             name: w.names.intern(&label),
@@ -433,7 +447,11 @@ fn add_competitions(
     for t in 1..=tiers {
         let label = given.map(|g| g.divisions[t - 1].name.clone());
         let label = label.unwrap_or_else(|| format!("{name} Division {t}"));
-        add(label, CompetitionKind::League, t);
+        match groups[t - 1] {
+            1 => add(label, CompetitionKind::League, t),
+            groups => (1..=groups)
+                .for_each(|g| add(format!("{label}, groupe {g}"), CompetitionKind::League, t)),
+        }
     }
     let cup = given.and_then(|g| g.cup.clone());
     let supercup = given.and_then(|g| g.supercup.clone());
@@ -554,6 +572,8 @@ fn add_club(w: &mut World, rng: &mut Rng, new: &NewClub, taken: &mut HashSet<Str
         stadium,
         reputation,
         colors,
+        region: given.and_then(|g| g.group).unwrap_or(0),
+        parent: None,
     });
     w.teams.push(Team {
         owner: Owner::Club(club),

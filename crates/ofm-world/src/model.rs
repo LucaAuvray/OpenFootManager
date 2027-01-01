@@ -42,6 +42,10 @@ pub struct Club {
     pub stadium: StadiumId,
     pub reputation: u16,
     pub colors: [[u8; 3]; 2],
+    /// The group it plays in when its division has several, 1 for the first; 0 for any.
+    pub region: u8,
+    /// The club whose reserve team it is. It never plays in the same division, nor in the cups.
+    pub parent: Option<ClubId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

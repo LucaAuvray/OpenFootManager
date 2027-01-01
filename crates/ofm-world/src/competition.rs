@@ -163,8 +163,40 @@ impl World {
         }
     }
 
+    /// The club whose reserves `team` is.
+    pub fn parent_of(&self, team: TeamId) -> Option<ClubId> {
+        match self.teams[team.index()].owner {
+            Owner::Club(club) => self.clubs[club.index()].parent,
+            Owner::Nation(_) => None,
+        }
+    }
+
+    /// The teams of a division, spread over its groups: each in that of its region while it has room, the last ones
+    /// where there is some.
+    fn in_groups(&self, teams: &[TeamId], groups: usize) -> Vec<Vec<TeamId>> {
+        if groups == 1 {
+            return vec![teams.to_vec()];
+        }
+        let room = teams.len().div_ceil(groups);
+        let mut split = vec![Vec::new(); groups];
+        let mut left = Vec::new();
+        for &team in teams {
+            let region = self.clubs[self.teams[team.index()].club().index()].region;
+            let own = usize::from(region).checked_sub(1);
+            match own.and_then(|g| split.get_mut(g)) {
+                Some(group) if group.len() < room => group.push(team),
+                _ => left.push(team),
+            }
+        }
+        for team in left {
+            let group = split.iter_mut().find(|g| g.len() < room);
+            group.expect("there is room for everybody").push(team);
+        }
+        split
+    }
+
     /// Opens the season of `nation` starting in `year`: one edition per competition, in the order
-    /// of `competitions_of`. `tiers[d]` holds the senior teams of division `d` (0 = top);
+    /// of `competitions_of`. `tiers[d]` holds the senior teams of division `d` (0 = top), its groups together;
     /// `previous` gives the supercup its participants. Play-off entries are added once the
     /// leagues are over; a decider edition is created when needed.
     pub fn open_season(
@@ -187,6 +219,14 @@ impl World {
             let (league, cup) = self.honours(s);
             supercup_teams(&league, &cup, profile.supercup.format)
         });
+        let supercup_round = profile.cup.supercup_round;
+        // the editions of a division are those of its groups, in order
+        let mut leagues: Vec<_> = (tiers.iter().enumerate())
+            .map(|(d, teams)| {
+                self.in_groups(teams, profile.groups(d) as usize)
+                    .into_iter()
+            })
+            .collect();
         let season = self.add_season(Season {
             nation: Some(nation),
             start,
@@ -200,16 +240,19 @@ impl World {
             let tier = usize::from(c.tier);
             match c.kind {
                 CompetitionKind::League => {
-                    let teams = tiers[tier - 1].iter().map(|&t| (t, 1, tier as u16));
+                    let group = leagues[tier - 1].next().expect("a league for each group");
+                    let teams = group.into_iter().map(|t| (t, 1, tier as u16));
                     self.add_edition_with(competition, season, teams);
                 }
                 CompetitionKind::Cup if tier == 0 => {
-                    let teams = tiers.iter().zip(&cup_rounds).zip(1..).flat_map(
-                        |((teams, &round), division)| {
-                            teams.iter().map(move |&t| (t, round, division))
-                        },
-                    );
-                    self.add_edition_with(competition, season, teams);
+                    let mut entries = Vec::new();
+                    for ((teams, &round), division) in tiers.iter().zip(&cup_rounds).zip(1..) {
+                        for &t in teams.iter().filter(|t| self.parent_of(**t).is_none()) {
+                            let late = supercup_round.filter(|_| supercup.contains(&t));
+                            entries.push((t, late.unwrap_or(round), division));
+                        }
+                    }
+                    self.add_edition_with(competition, season, entries);
                 }
                 CompetitionKind::Supercup if supercup.len() >= 2 => {
                     let teams = (1..).zip(&supercup).map(|(seed, &t)| (t, 1, seed));

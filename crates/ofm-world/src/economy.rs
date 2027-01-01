@@ -425,10 +425,12 @@ impl World {
 
     /// Divisions of a nation.
     pub fn tiers(&self, nation: NationId) -> usize {
-        self.competitions_of(nation)
-            .iter()
-            .filter(|c| self.competitions[c.index()].kind == CompetitionKind::League)
-            .count()
+        let all = self.competitions_of(nation).iter();
+        all.map(|c| &self.competitions[c.index()])
+            .filter(|c| c.kind == CompetitionKind::League)
+            .map(|c| usize::from(c.tier))
+            .max()
+            .unwrap_or(0)
     }
 
     /// Level of a division (0 for the first), in tenths: what its clubs are built around, and what

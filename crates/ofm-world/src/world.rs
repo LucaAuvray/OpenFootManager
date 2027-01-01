@@ -524,6 +524,20 @@ impl World {
                 i,
                 "réputation hors bornes",
             )?;
+            let nation = |c: &Club| self.cities[c.city.index()].nation;
+            ensure(
+                c.parent.is_none_or(|p| {
+                    let parent = self.clubs.get(p.index());
+                    parent.is_some_and(|p| {
+                        p.parent.is_none()
+                            && p.city.index() < self.cities.len()
+                            && nation(p) == nation(c)
+                    })
+                }),
+                "clubs",
+                i,
+                "équipe réserve d'un club inconnu, d'un autre pays ou lui-même réserve",
+            )?;
         }
         for (i, t) in self.teams.iter().enumerate() {
             let known = match t.owner {
@@ -902,6 +916,8 @@ pub(crate) fn tiny_world() -> World {
             stadium: StadiumId(0),
             reputation: 5_000,
             colors: [[200, 0, 0], [255, 255, 255]],
+            region: 0,
+            parent: None,
         }],
         teams: vec![Team {
             owner: Owner::Club(ClubId(0)),

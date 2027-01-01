@@ -111,6 +111,10 @@ pub struct ClubContent {
     pub last_continental: Option<u8>,
     /// Points withdrawn from it in the first season.
     pub points_deducted: Option<u8>,
+    /// Its group in a division of several, or the one it would play in; 1 for the first.
+    pub group: Option<u8>,
+    /// The club of the nation whose reserve team it is.
+    pub reserve_of: Option<String>,
     pub players: Vec<PlayerContent>,
 }
 

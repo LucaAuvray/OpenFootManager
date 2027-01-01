@@ -392,7 +392,7 @@ impl Engine {
             return self.s.abandoned;
         }
         if let Some(tie) = input.tie {
-            if tie.rule == Tie::ExtraTimeThenPenalties && self.level(input) {
+            if tie.rule.has_extra_time() && self.level(input) {
                 for team in 0..2 {
                     // one more change and one more stop, as the laws allow
                     self.s.changes_left[team] += input.squad.extra_time_substitutions;
@@ -407,7 +407,7 @@ impl Engine {
                     return self.s.abandoned;
                 }
             }
-            if tie.rule != Tie::BetterRanked && self.level(input) {
+            if tie.rule.has_shootout() && self.level(input) {
                 self.shootout();
             }
         }

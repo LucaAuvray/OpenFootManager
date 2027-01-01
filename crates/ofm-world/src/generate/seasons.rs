@@ -82,7 +82,9 @@ pub(crate) fn invent_previous_season(
         });
     }
 
-    let pool: Vec<TeamId> = tiers.iter().take(2).flatten().copied().collect();
+    let pool: Vec<TeamId> = (tiers.iter().take(2).flatten().copied())
+        .filter(|t| w.parent_of(*t).is_none())
+        .collect();
     let places: [fn(&ClubContent) -> Option<u8>; 2] = [|c| c.last_cup, |c| c.last_league_cup];
     for (cup, place) in cups.into_iter().zip(places) {
         let finalists = draw_by_reputation(w, &mut rng, &pool, 2);

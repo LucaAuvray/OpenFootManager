@@ -51,7 +51,7 @@ pub use economy::{
 };
 pub use format::{
     CupFill, CupShape, check_nation, cup_fill, cup_shape, cup_survivors, draw_apart, draw_pairs,
-    draw_seeded_ties, pyramid_sizes, seat_position, seeded_pairs,
+    draw_seeded_ties, draw_unequal, pyramid_sizes, seat_position, seeded_pairs,
 };
 pub use international::{
     CallUpRules, International, NationRankingRules, NationsCompetition, NationsFormat,

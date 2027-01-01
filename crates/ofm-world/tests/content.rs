@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use ofm_core::Date;
-use ofm_rules::RuleSet;
+use ofm_rules::{CupRules, FullRound, RuleSet, SupercupFormat};
 use ofm_world::content::{
     ClubContent, CoachContent, Content, CountryContent, DivisionContent, NationContent, PackRef,
     PlayerContent, StadiumContent,
@@ -117,6 +117,126 @@ fn find(w: &World, name: &str) -> ClubId {
     let found: Vec<ClubId> = found.filter(|c| name_of(w, *c) == name).collect();
     assert_eq!(found.len(), 1, "{name}");
     found[0]
+}
+
+/// Three divisions of 12, 12 and 24 clubs, the last one in two groups: the first club of the nation has a reserve team, and
+/// so many clubs of the third division are from the region of the first group.
+fn orvanie_in_groups(first_region: usize) -> (RuleSet, Content) {
+    let mut rules = rules();
+    let profile = &mut rules.profiles[1];
+    profile.groups = vec![1, 1, 2];
+    profile.cup = CupRules {
+        entry_rounds: vec![1],
+        tie: profile.cup.tie,
+        full: Some(FullRound {
+            round: 3,
+            clubs: 16,
+        }),
+        supercup_round: Some(3),
+        ..CupRules::default()
+    };
+    profile.supercup.format = SupercupFormat::Four;
+    let mut boundary = profile.boundaries[0].clone();
+    boundary.playoff.clear();
+    (boundary.down, boundary.up) = (4, 2);
+    profile.boundaries = vec![profile.boundaries[0].clone(), boundary];
+    assert_eq!(rules.validate(), Ok(()));
+    let mut nation = orvanie();
+    nation.divisions[1].given[0].group = Some(2);
+    let mut given: Vec<ClubContent> = (0..first_region)
+        .map(|i| ClubContent {
+            group: Some(1),
+            ..club(&format!("Nord {i}"))
+        })
+        .collect();
+    given[3].reserve_of = Some("Marine de Port-Orvan".into());
+    given.push(ClubContent {
+        group: Some(2),
+        ..club("Rade Sud")
+    });
+    nation.divisions.push(DivisionContent {
+        name: "Ligue Trois".into(),
+        clubs: 24,
+        given,
+        fixtures: Vec::new(),
+    });
+    (rules, content(vec![nation]))
+}
+
+#[test]
+fn a_division_in_groups_is_as_many_leagues() {
+    let params = GenParams {
+        clubs: 48,
+        ..GenParams::preset(WorldSize::Demo)
+    };
+    for first_region in [7, 15] {
+        let (rules, content) = orvanie_in_groups(first_region);
+        let w = generate_with(&params, &rules, &content, 7);
+        assert_eq!(w.validate(), Ok(()));
+        let nation = NationId(0);
+        assert_eq!(w.tiers(nation), 3);
+        let season = *w.seasons_of(nation).last().unwrap();
+        let groups: Vec<EditionId> = (w.editions_of_season(season).iter().copied())
+            .filter(|e| {
+                let c = &w.competitions[w.editions[e.index()].competition.index()];
+                (c.kind, c.tier) == (CompetitionKind::League, 3)
+            })
+            .collect();
+        let named = |e: &EditionId| {
+            w.names
+                .get(w.competitions[w.editions[e.index()].competition.index()].name)
+        };
+        let names: Vec<&str> = groups.iter().map(named).collect();
+        assert_eq!(names, ["Ligue Trois, groupe 1", "Ligue Trois, groupe 2"]);
+        for &g in &groups {
+            assert_eq!(w.entries_of(g).len(), 12);
+        }
+        let group_of = |name: &str| {
+            let team = w.senior_team(find(&w, name));
+            groups
+                .iter()
+                .position(|g| w.teams_in_edition(*g).any(|t| t == team))
+        };
+        assert_eq!(group_of("Rade Sud"), Some(1));
+        // each in the group of its region, the last ones in the other when it is full
+        for i in 0..first_region {
+            assert_eq!(group_of(&format!("Nord {i}")), Some(usize::from(i >= 12)));
+        }
+    }
+}
+
+#[test]
+fn a_reserve_team_has_its_club_and_no_cup() {
+    let params = GenParams {
+        clubs: 48,
+        ..GenParams::preset(WorldSize::Demo)
+    };
+    let (rules, content) = orvanie_in_groups(7);
+    let w = generate_with(&params, &rules, &content, 7);
+    let (reserve, parent) = (find(&w, "Nord 3"), find(&w, "Marine de Port-Orvan"));
+    assert_eq!(w.parent_of(w.senior_team(reserve)), Some(parent));
+    assert_eq!(w.parent_of(w.senior_team(parent)), None);
+    let season = *w.seasons_of(NationId(0)).last().unwrap();
+    let edition = |kind| {
+        let of =
+            |e: &&EditionId| w.competitions[w.editions[e.index()].competition.index()].kind == kind;
+        *w.editions_of_season(season).iter().find(of).unwrap()
+    };
+    let cup = edition(CompetitionKind::Cup);
+    assert_eq!(w.entries_of(cup).len(), 47);
+    assert!(w.teams_in_edition(cup).all(|t| t != w.senior_team(reserve)));
+    // the clubs of the supercup enter later than the others
+    let four: Vec<_> = w
+        .teams_in_edition(edition(CompetitionKind::Supercup))
+        .collect();
+    assert_eq!(four.len(), 4);
+    for e in w.entries_of(cup).iter().map(|e| &w.entries[e.index()]) {
+        assert_eq!(e.round, if four.contains(&e.team) { 3 } else { 1 });
+    }
+    assert_eq!(from_bytes(&to_bytes(&w)).unwrap(), w);
+    let mut broken = w.clone();
+    broken.clubs[parent.index()].parent = Some(reserve);
+    assert!(broken.validate().is_err());
 }
 
 #[test]

@@ -749,13 +749,10 @@ mod tests {
         for f in w.fixtures_of(cup).iter().map(|f| &w.fixtures[f.index()]) {
             let s = f.score.unwrap();
             let level = s.home == s.away;
-            assert_eq!(
-                s.extra.is_some(),
-                level && tie == Tie::ExtraTimeThenPenalties
-            );
+            assert_eq!(s.extra.is_some(), level && tie.has_extra_time());
             assert_eq!(
                 s.penalties.is_some(),
-                level && s.total().0 == s.total().1 && tie != Tie::BetterRanked
+                level && s.total().0 == s.total().1 && tie.has_shootout()
             );
             if let Some((h, a)) = s.penalties {
                 assert_ne!(h, a);

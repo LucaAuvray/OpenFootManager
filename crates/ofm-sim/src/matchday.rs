@@ -651,7 +651,7 @@ pub(crate) fn draw_scores(world: &mut World, fixtures: &[FixtureId]) {
             penalties: None,
         };
         let level = decisive_leg(world, f).is_some_and(|(tie, (h, a))| {
-            tie != Tie::BetterRanked && h + u32::from(score.home) == a + u32::from(score.away)
+            tie.has_shootout() && h + u32::from(score.home) == a + u32::from(score.away)
         });
         if level {
             let home = rng.below(2) as u8;

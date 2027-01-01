@@ -140,7 +140,7 @@ pub(crate) const COUNTRIES: &str = "countries.csv";
 const CAPACITIES: std::ops::RangeInclusive<u32> = 100..=250_000;
 const FIXTURE_COLUMNS: [&str; 6] = ["nation", "division", "round", "date", "home", "away"];
 const COUNTRY_COLUMNS: [&str; 5] = ["code", "name", "strength", "profile", "calendar"];
-pub(crate) const CLUB_COLUMNS: [&str; 19] = [
+pub(crate) const CLUB_COLUMNS: [&str; 21] = [
     "nation",
     "division",
     "name",
@@ -160,6 +160,8 @@ pub(crate) const CLUB_COLUMNS: [&str; 19] = [
     "last_league_cup",
     "last_continental",
     "points_deducted",
+    "group",
+    "reserve_of",
 ];
 pub(crate) const PLAYER_COLUMNS: [&str; 15] = [
     "nation",
@@ -401,6 +403,8 @@ fn read_clubs(text: &str, problems: &mut Vec<Problem>) -> Vec<ClubLine> {
                 last_league_cup: row.number("last_league_cup", 1..=2),
                 last_continental: row.number("last_continental", 1..=9),
                 points_deducted: row.number("points_deducted", 1..=99),
+                group: row.number("group", 1..=20),
+                reserve_of: row.name("reserve_of"),
                 players: Vec::new(),
             },
         }
@@ -564,6 +568,8 @@ fn write_clubs(clubs: &[ClubLine]) -> String {
             text(c.last_league_cup),
             text(c.last_continental),
             text(c.points_deducted),
+            text(c.group),
+            text(c.reserve_of.as_ref()),
         ]
     };
     table::write(&CLUB_COLUMNS, clubs.iter().map(row))

@@ -38,6 +38,21 @@ pub enum Tie {
     Penalties,
     /// The better-ranked team goes through.
     BetterRanked,
+    /// The better-ranked team, when extra time does not settle it.
+    ExtraTimeThenBetterRanked,
+}
+
+impl Tie {
+    pub fn has_extra_time(self) -> bool {
+        matches!(
+            self,
+            Tie::ExtraTimeThenPenalties | Tie::ExtraTimeThenBetterRanked
+        )
+    }
+
+    pub fn has_shootout(self) -> bool {
+        matches!(self, Tie::ExtraTimeThenPenalties | Tie::Penalties)
+    }
 }
 
 /// A league tie-breaker. Points always come first, implicitly.
@@ -241,7 +256,7 @@ pub struct Seat {
     pub rank: i8,
 }
 
-/// The seats entering a round meet the previous round's winners.
+/// The seats entering a round meet the previous round's winners, who stay in their bracket when there are none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlayoffRound {
@@ -253,7 +268,8 @@ pub struct PlayoffRound {
     pub neutral: bool,
 }
 
-/// Moves between a tier and the one below: direct relegations, direct promotions, play-off.
+/// Moves between a tier and the one below: direct relegations, direct promotions, play-off. They are those of each
+/// group, in a tier of several.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Boundary {
@@ -283,6 +299,12 @@ pub struct CupRules {
     /// Round of entry of the clubs of a continental competition. They do not meet in it.
     #[serde(default)]
     pub continental_round: Option<u8>,
+    /// Round of entry of the clubs of the supercup of the season.
+    #[serde(default)]
+    pub supercup_round: Option<u8>,
+    /// Up to this round, the biggest clubs are drawn against the smallest: those of the supercup, then by division.
+    #[serde(default)]
+    pub seeded_until: Option<u8>,
     /// On the ground of the final.
     #[serde(default)]
     pub neutral_semi_finals: bool,
@@ -335,6 +357,9 @@ pub struct SupercupRules {
 pub struct NationProfile {
     pub name: String,
     pub pyramid: Pyramid,
+    /// How many groups each tier plays in, as many leagues of the same size; one past the list.
+    #[serde(default)]
+    pub groups: Vec<u8>,
     /// `boundaries[i]` sits between tiers `i` and `i + 1`; the last one repeats below.
     pub boundaries: Vec<Boundary>,
     pub tie_breakers: Vec<Criterion>,
@@ -500,9 +525,9 @@ impl CupRules {
         }
         for (name, tie) in [("tie", self.tie), ("late_tie", self.late_tie)] {
             ensure(
-                tie != Some(Tie::BetterRanked),
+                tie.is_none_or(Tie::has_shootout),
                 &at(name),
-                "une coupe n'a pas de classement : better_ranked impossible",
+                "une coupe n'a pas de classement : il faut des tirs au but",
             )?;
         }
         ensure(self.tie.is_some(), &at("tie"), "non résolu")?;
@@ -522,6 +547,18 @@ impl CupRules {
                 "il faut la clé full, et un tour qui ne vient pas après le sien",
             )?;
         }
+        if let Some(round) = self.supercup_round {
+            ensure(
+                self.full.is_some_and(|f| (1..=f.round).contains(&round)),
+                &at("supercup_round"),
+                "il faut la clé full, et un tour qui ne vient pas après le sien",
+            )?;
+        }
+        ensure(
+            self.seeded_until != Some(0),
+            &at("seeded_until"),
+            "les tours sont numérotés à partir de 1",
+        )?;
         ensure(
             !(self.neutral_semi_finals && self.two_legged_semi_finals),
             &at("neutral_semi_finals"),
@@ -602,12 +639,13 @@ fn check_intervals(key: &str, intervals: &[Interval]) -> Result<(), RulesError> 
     Ok(())
 }
 
-/// A play-off is well formed when every round has an even number of teams (its seats plus the
-/// previous round's winners), at least two, and the last round has a single winner.
-pub fn playoff_winners(rounds: &[PlayoffRound]) -> Result<(), String> {
+/// How many teams win a play-off between tiers of so many `groups`, the upper one first. It is well formed when every
+/// round has an even number of teams (its seats in each group plus the previous round's winners), at least two.
+pub fn playoff_winners(rounds: &[PlayoffRound], groups: [u32; 2]) -> Result<u32, String> {
     let mut winners = 0;
     for (j, round) in rounds.iter().enumerate() {
-        let teams = round.seats.len() + winners;
+        let seats = round.seats.iter().map(|s| groups[s.side as usize]);
+        let teams = seats.sum::<u32>() + winners;
         if teams < 2 || teams % 2 != 0 {
             return Err(format!(
                 "le tour playoff[{j}] compte {teams} équipe(s) : il en faut un nombre pair, au moins 2"
@@ -615,12 +653,7 @@ pub fn playoff_winners(rounds: &[PlayoffRound]) -> Result<(), String> {
         }
         winners = teams / 2;
     }
-    if winners != 1 {
-        return Err(format!(
-            "le dernier tour qualifie {winners} équipe(s) au lieu d'une"
-        ));
-    }
-    Ok(())
+    Ok(winners)
 }
 
 impl Defaults {
@@ -801,6 +834,27 @@ impl CalendarModel {
 }
 
 impl NationProfile {
+    /// How many groups `tier` plays in (0 = top tier).
+    pub fn groups(&self, tier: usize) -> u32 {
+        self.groups.get(tier).map_or(1, |&g| u32::from(g))
+    }
+
+    /// Whether as many clubs go up as down between tiers `upper` and `upper + 1`.
+    pub(crate) fn check_moves(&self, upper: usize) -> Result<(), String> {
+        let b = &self.boundaries[upper.min(self.boundaries.len() - 1)];
+        let groups = [self.groups(upper), self.groups(upper + 1)];
+        let winners = playoff_winners(&b.playoff, groups)?;
+        let seats = b.playoff.iter().flat_map(|r| &r.seats);
+        let defending = seats.filter(|s| s.side == Side::Upper).count() as u32 * groups[0];
+        let (down, up) = (u32::from(b.down) * groups[0], u32::from(b.up) * groups[1]);
+        if down + defending == up + winners {
+            return Ok(());
+        }
+        Err(format!(
+            "{down} descente(s) et {defending} siège(s) de la division du dessus en barrage, pour {up} montée(s) et {winners} vainqueur(s) : les divisions changeraient de taille"
+        ))
+    }
+
     fn check(&self) -> Result<(), RulesError> {
         self.squad().check("squad")?;
         self.discipline().check("discipline")?;
@@ -822,6 +876,15 @@ impl NationProfile {
             "boundaries",
             "aucune frontière entre divisions",
         )?;
+        for (tier, &groups) in self.groups.iter().enumerate() {
+            let key = format!("groups[{tier}]");
+            ensure(groups >= 1, &key, "au moins 1")?;
+            ensure(
+                tier > 0 || groups == 1,
+                &key,
+                "la première division a un seul champion, donc un seul groupe",
+            )?;
+        }
         for (i, b) in self.boundaries.iter().enumerate() {
             let key = format!("boundaries[{i}]");
             for (j, round) in b.playoff.iter().enumerate() {
@@ -838,33 +901,7 @@ impl NationProfile {
                 )?;
                 ensure(round.tie.is_some(), &format!("{key}.tie"), "non résolu")?;
             }
-            if b.playoff.is_empty() {
-                ensure(
-                    b.down == b.up,
-                    &key,
-                    format!(
-                        "sans barrage, {} descente(s) pour {} montée(s) : les divisions changeraient de taille",
-                        b.down, b.up
-                    ),
-                )?;
-            } else {
-                playoff_winners(&b.playoff)
-                    .or_else(|p| ensure(false, &format!("{key}.playoff"), p))?;
-                let upper = b
-                    .playoff
-                    .iter()
-                    .flat_map(|r| &r.seats)
-                    .filter(|s| s.side == Side::Upper)
-                    .count();
-                ensure(
-                    usize::from(b.down) + upper == usize::from(b.up) + 1,
-                    &key,
-                    format!(
-                        "{} descente(s) et {upper} siège(s) de la division du dessus en barrage, pour {} montée(s) et un vainqueur : les divisions changeraient de taille",
-                        b.down, b.up
-                    ),
-                )?;
-            }
+            self.check_moves(i).or_else(|p| ensure(false, &key, p))?;
         }
         for (i, c) in self.tie_breakers.iter().enumerate() {
             ensure(
@@ -886,6 +923,11 @@ impl NationProfile {
         )?;
         if let Some(cup) = &self.league_cup {
             cup.check("league_cup")?;
+            ensure(
+                cup.supercup_round.is_none(),
+                "league_cup.supercup_round",
+                "seulement dans cup",
+            )?;
         }
         ensure(self.points.is_some(), "points", "non résolu")?;
         ensure(self.tie.is_some(), "tie", "non résolu")?;
@@ -1280,6 +1322,49 @@ mod tests {
         let keys = "cup = { full = { round = 5, clubs = 32 }, continental_round = 5 }";
         let e = refusal("nations/compact.toml", keys);
         assert_eq!(e.key, "cup.continental_round", "{e}");
+    }
+
+    #[test]
+    fn the_groups_of_a_division_are_checked() {
+        let seats = "{ side = \"lower\", rank = 2 }, { side = \"lower\", rank = 3 }";
+        let with = |groups: &str, down: u8| {
+            format!(
+                "groups = {groups}\n[[boundaries]]\ndown = 3\nup = 3\nplayoff = []\n\
+                 [[boundaries]]\ndown = {down}\nup = 1\nplayoff = [{{ seats = [{seats}], legs = 2 }}]\n"
+            )
+        };
+        let file = "nations/compact.toml";
+        // one promotion a group, two by the play-off
+        let layer = vec![(file.to_owned(), with("[1, 1, 2]", 4))];
+        let rules = RuleSet::load_layers(&data_dir(), &[layer]).unwrap();
+        let compact = rules.profiles.iter().find(|p| p.name == "compact").unwrap();
+        assert_eq!([0, 2, 7].map(|tier| compact.groups(tier)), [1, 2, 1]);
+        assert_eq!(refusal(file, &with("[1, 1, 2]", 3)).key, "boundaries[1]");
+        assert_eq!(refusal(file, &with("[1, 1, 0]", 4)).key, "groups[2]");
+        assert_eq!(refusal(file, &with("[2, 1, 2]", 4)).key, "groups[0]");
+    }
+
+    #[test]
+    fn the_late_entries_of_a_cup_are_checked() {
+        let file = "nations/compact.toml";
+        let with = |keys: &str| format!("cup = {{ entry_rounds = [1], {keys} }}");
+        let sound = with("full = { round = 3, clubs = 32 }, supercup_round = 3, seeded_until = 4");
+        assert!(RuleSet::load_layers(&data_dir(), &[vec![(file.to_owned(), sound)]]).is_ok());
+        for (keys, key) in [
+            ("supercup_round = 3", "cup.supercup_round"),
+            (
+                "full = { round = 3, clubs = 32 }, supercup_round = 4",
+                "cup.supercup_round",
+            ),
+            ("seeded_until = 0", "cup.seeded_until"),
+        ] {
+            let e = refusal(file, &with(keys));
+            assert_eq!(e.key, key, "{e}");
+        }
+        let second = "league_cup = { entry_rounds = [1], full = { round = 3, clubs = 32 }, supercup_round = 3 }";
+        assert_eq!(refusal(file, second).key, "league_cup.supercup_round");
+        let ranked = with("tie = \"extra_time_then_better_ranked\"");
+        assert_eq!(refusal(file, &ranked).key, "cup.tie");
     }
 
     #[test]
@@ -1854,8 +1939,15 @@ mod tests {
             tie: None,
             neutral: false,
         };
-        assert!(playoff_winners(&[round(vec![seat(4), seat(5)]), round(vec![seat(3)])]).is_ok());
-        assert!(playoff_winners(&[round(vec![seat(3), seat(4), seat(5)])]).is_err());
-        assert!(playoff_winners(&[round(vec![seat(3), seat(6)]), round(vec![])]).is_err()); // un seul participant au tour 2
+        let winners = |rounds: &[PlayoffRound]| playoff_winners(rounds, [1, 1]);
+        assert_eq!(winners(&[]), Ok(0));
+        let ladder = [round(vec![seat(4), seat(5)]), round(vec![seat(3)])];
+        assert_eq!(winners(&ladder), Ok(1));
+        assert!(winners(&[round(vec![seat(3), seat(4), seat(5)])]).is_err());
+        assert!(winners(&[round(vec![seat(3), seat(6)]), round(vec![])]).is_err()); // un seul participant au tour 2
+        // the seats are those of each group: two of them meet
+        let cross = [round((2..=5).map(seat).collect()), round(vec![])];
+        assert_eq!(winners(&cross), Ok(1));
+        assert_eq!(playoff_winners(&cross, [1, 2]), Ok(2));
     }
 }

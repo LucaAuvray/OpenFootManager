@@ -388,6 +388,7 @@ fn a_tie_goes_on_until_it_is_settled_as_its_rule_says() {
             Tie::ExtraTimeThenPenalties,
             Tie::Penalties,
             Tie::BetterRanked,
+            Tie::ExtraTimeThenBetterRanked,
         ] {
             input.tie = Some(TieInput { rule, before });
             let trace = engine.play(&input);
@@ -416,6 +417,10 @@ fn a_tie_goes_on_until_it_is_settled_as_its_rule_says() {
                     assert_eq!(score.shootout.is_some(), level);
                 }
                 Tie::BetterRanked => assert!(score.extra.is_none() && score.shootout.is_none()),
+                Tie::ExtraTimeThenBetterRanked => {
+                    assert_eq!(score.extra.is_some(), level);
+                    assert!(score.shootout.is_none());
+                }
             }
             if let Some((h, a)) = score.shootout {
                 shootouts += 1;

@@ -166,6 +166,21 @@ pub fn draw_apart(apart: &[u32], others: &[u32], rng: &mut Rng) -> Vec<(u32, u32
     pairs
 }
 
+/// Draws the biggest clubs against the smallest, and the biggest first: each has its rank, the lowest for the biggest.
+/// Clubs of a rank are drawn at random, and so is the one of a pair at home, the first. One is left out when their number
+/// is odd.
+pub fn draw_unequal(ranked: &[(u16, u32)], rng: &mut Rng) -> Vec<(u32, u32)> {
+    let mut order = ranked.to_vec();
+    for i in (1..order.len()).rev() {
+        order.swap(i, rng.below(i as u32 + 1) as usize);
+    }
+    order.sort_by_key(|club| club.0); // stable
+    let order: Vec<u32> = order.into_iter().map(|club| club.1).collect();
+    (seeded_pairs(&order).into_iter())
+        .map(|(a, b)| if rng.below(2) == 0 { (a, b) } else { (b, a) })
+        .collect()
+}
+
 /// Shuffles `teams`, pairs them in draw order (the first drawn of a pair is at home) and leaves
 /// the last drawn out when their number is odd.
 pub fn draw_pairs(teams: &[u32], rng: &mut Rng) -> (Vec<(u32, u32)>, Option<u32>) {
@@ -252,8 +267,9 @@ pub fn seat_position(rank: i8, size: u32) -> u32 {
 }
 
 /// Refuses a nation whose boundaries do not fit its divisions: a division of fewer than two
-/// clubs among several, a seat counted from the wrong end of its division, a seat past the end of
-/// its division, a seat already decided by a direct move, or zones that overlap.
+/// clubs among several, groups of unequal sizes, a boundary that would change the size of its divisions, a seat counted
+/// from the wrong end of its division, a seat past the end of its division, a seat already decided by a direct move, or
+/// zones that overlap. Seats and zones are those of each group.
 pub fn check_nation(sizes: &[u32], rules: &RuleSet, profile: usize) -> Result<(), String> {
     // A club alone in a division never plays: its league never closes nor moves anyone.
     if sizes.len() > 1
@@ -264,12 +280,25 @@ pub fn check_nation(sizes: &[u32], rules: &RuleSet, profile: usize) -> Result<()
             d + 1
         ));
     }
+    let p = &rules.profiles[profile];
+    for (d, &size) in sizes.iter().enumerate() {
+        let groups = p.groups(d);
+        if size % groups != 0 {
+            return Err(format!(
+                "division {} : {size} clubs pour {groups} groupes, qui doivent avoir la même taille",
+                d + 1
+            ));
+        }
+    }
+    let groups = (0..).map(|d| p.groups(d));
+    let sizes: Vec<u32> = sizes.iter().zip(groups).map(|(s, g)| s / g).collect();
     // Per division: clubs reserved at the top (up, lower seats) and at the bottom (down, upper seats).
     let mut high = vec![0u32; sizes.len()];
     let mut low = vec![0u32; sizes.len()];
     for b in 0..sizes.len().saturating_sub(1) {
         let bd = rules.boundary(profile, b);
         let at = format!("frontière entre les divisions {} et {}", b + 1, b + 2);
+        p.check_moves(b).map_err(|e| format!("{at} : {e}"))?;
         high[b + 1] = u32::from(bd.up);
         low[b] = u32::from(bd.down);
         for seat in bd.playoff.iter().flat_map(|r| &r.seats) {
@@ -602,6 +631,49 @@ mod tests {
         assert!(check_nation(&[18, 4, 14], &r, compact).is_err());
         // siège de barrage « 3e » absent d'une division de 2 clubs
         assert!(check_nation(&[18, 2], &r, compact).is_err());
+    }
+
+    #[test]
+    fn the_zones_of_a_division_are_those_of_each_group() {
+        let mut r = RuleSet::load_dir(&crate::rules::data_dir()).unwrap();
+        let at = r.profiles.iter().position(|p| p.name == "compact").unwrap();
+        r.profiles[at].groups = vec![1, 1, 2];
+        r.profiles[at].boundaries[1] = crate::Boundary {
+            down: 4,
+            up: 2,
+            playoff: Vec::new(),
+        };
+        assert_eq!(check_nation(&[18, 16, 40], &r, at), Ok(()));
+        let e = check_nation(&[18, 16, 41], &r, at).unwrap_err();
+        assert!(e.contains("division 3 : 41 clubs pour 2 groupes"), "{e}");
+        // two places a group, in groups of one club
+        assert!(check_nation(&[18, 16, 2], &r, at).is_err());
+        // the last boundary, repeated below, is between two divisions of one group
+        let e = check_nation(&[18, 16, 40, 20], &r, at).unwrap_err();
+        assert!(e.contains("divisions 3 et 4"), "{e}");
+    }
+
+    #[test]
+    fn the_biggest_clubs_are_drawn_against_the_smallest() {
+        // two of rank 0, three of rank 1, four of rank 2
+        let ranked: Vec<(u16, u32)> = (0..9)
+            .map(|i| ([0, 0, 1, 1, 1, 2, 2, 2, 2][i], i as u32))
+            .collect();
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..50 {
+            let mut shuffled = ranked.clone();
+            shuffled.rotate_left(seed as usize % 9);
+            let pairs = draw_unequal(&shuffled, &mut Rng::from_seed(seed));
+            assert_eq!(pairs.len(), 4);
+            for (i, &(a, b)) in pairs.iter().enumerate() {
+                let (big, small) = (a.min(b), a.max(b));
+                assert!(small >= 5, "{pairs:?}");
+                // the biggest first: the clubs exempted are the last pairs
+                assert_eq!(big < 2, i < 2, "{pairs:?}");
+            }
+            seen.insert(pairs);
+        }
+        assert!(seen.len() > 30, "{} tirages", seen.len());
     }
 
     #[test]
