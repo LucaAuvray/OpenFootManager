@@ -309,7 +309,8 @@ fn what_cannot_be_played_is_refused() {
     let e = refusal(PROFILE, &[20, 20, 10, 10, 30]).unwrap_err();
     assert!(e.contains("coupe de la ligue"), "{e}");
     // a seat of the top division, whose league is not over when the play-off is played
-    let (before, after) = PROFILE.split_once("[[boundaries]]\n").unwrap();
+    let profile = PROFILE.replace("\r\n", "\n"); // as git may have written it
+    let (before, after) = profile.split_once("[[boundaries]]\n").unwrap();
     let (_, after) = after.split_once("[[boundaries]]\n").unwrap();
     let upper = format!(
         "{before}[[boundaries]]\ndown = 2\nup = 2\nplayoff = [{{ seats = [{{ side = \"upper\", rank = -3 }}, \
