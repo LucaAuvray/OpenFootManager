@@ -96,7 +96,7 @@ regroupement se font sur les identifiants et les index, jamais sur les chaînes.
   une nation sur l'année civile est déjà en pleine saison.
 - Les **pauses internationales** sont communes au monde, sur le modèle du calendrier
   international réel : quatre fenêtres par an (mars, juin, fin septembre-début octobre,
-  novembre). Aucune rencontre de club ne s'y joue ; les sélections nationales y jouent (§10.5).
+  novembre). Aucune rencontre de club ne s'y joue, sauf dans un championnat dont les règles le disent ; les sélections nationales y jouent (§10.5).
 - Le calendrier d'une saison est **généré** à partir de son modèle, décrit en données (dates de
   la saison et du championnat, trêve, jours du week-end sur lesquels se répartit une journée,
   soir de semaine, journées de fête, dates de coupe, de supercoupe, de match d'appui et de
@@ -105,7 +105,8 @@ regroupement se font sur les identifiants et les index, jamais sur les chaînes.
   demi-finale européenne, à la dernière semaine de son championnat), un match se joue après deux jours de repos :
   c'est le dernier recours, et jamais moins.
 - Les **divisions inférieures** peuvent avoir leurs propres dates (jalon 17) : elles commencent et finissent plus tôt que
-  l'élite, jouent en semaine même les semaines de coupe d'Europe, et leurs barrages se jouent pendant que l'élite finit.
+  l'élite, jouent en semaine même les semaines de coupe d'Europe, et leurs barrages se jouent pendant que l'élite finit. Un
+  championnat peut aussi jouer pendant les pauses internationales, sans les joueurs appelés (jalon 18).
 - Une saison commence le lendemain de la précédente. Un modèle impossible à tenir est refusé à la création de la
   partie, pas en cours de saison.
 
@@ -350,6 +351,12 @@ Formats de base en place depuis le jalon 1a, assemblés par les profils de natio
   premières divisions, être **pleine à un tour donné** (des clubs exemptés ou un tour préliminaire font le compte), faire entrer plus
   tard les clubs engagés en Europe, qui ne se rencontrent alors pas entre eux, jouer ses demi-finales en deux manches ou sur
   terrain neutre, et donner une place européenne, rendue au championnat si son vainqueur est déjà qualifié ;
+- **division à groupes** (jalon 18) : plusieurs championnats de même rang et de même taille. Un club va dans le groupe de sa région, tant qu'il y a
+  de la place. Montées, descentes et places de barrage se comptent par groupe ; un barrage croise les groupes et peut avoir plusieurs vainqueurs ;
+- **équipe réserve** (jalon 18) : un club qui a un club parent. Elle ne joue pas les coupes du pays et n'est jamais dans la division de son parent, sauf
+  la dernière : sa montée passe au suivant du classement, et elle est reléguée quand son parent arrive, à la place d'un autre ;
+- **coupe à gros contre petits** (jalon 18) : jusqu'à un tour donné, les clubs de la supercoupe et des plus hautes divisions tirent ceux d'en bas ; les
+  clubs de la supercoupe peuvent entrer plus tard que leur division ;
 - **stade national** : il accueille les finales et la sélection ; sans lui, le plus grand stade de club le fait.
 
 Formats continentaux du jalon 1b, sur le modèle du système européen réel actuel (conception
@@ -785,6 +792,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 15 | Des qualités selon le poste | sur deux graines, à la création et après cinq saisons, à niveau égal, un central a au moins 4 points de tacle et de marquage de plus qu'un attaquant, et un attaquant 4 points de tir de plus qu'un central ; le niveau moyen ne dépend pas du poste ; en match, marquage, passe et bon poste comptent |
 | 16 | Une saison réelle | sur un contenu qui donne effectifs, entraîneur, calendrier et pays : chaque match donné se joue à sa date ou est déplacé pour une raison connue, aucun inconnu dans un effectif complet, aucun transfert avant la date dite, chacun a sa nationalité ; à joueurs égaux, aucune formation ne vaut plus de 0,25 but par match |
 | 17 | Un pays à deux coupes | sur un pays inventé de cinq divisions (116 clubs) et trois saisons : chaque division joue toutes ses journées entre ses dates, les barrages du bas finissent avant l'élite ; la coupe de la ligue a 32 clubs au tour où entrent les européens, quel que soit leur nombre, et son vainqueur a sa place ou la rend ; la coupe nationale est pleine au troisième tour ; finales au stade national ; les places européennes de la première saison sont celles que disent les faits donnés |
+| 18 | Des groupes et des équipes réserves | sur un pays inventé de trois divisions (20, 22 et deux groupes de 20) et huit saisons : tailles constantes, le premier de chaque groupe monte avec les deux vainqueurs d'un barrage croisé ; aucune réserve en coupe ni dans la division de son club ; la coupe a 32 clubs au tour où entrent ceux de la supercoupe, et les plus gros y tirent les plus petits ; même graine, même monde |
 
 ---
 

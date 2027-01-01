@@ -86,6 +86,8 @@ clubs = 12                        # de 2 à 100
 - `league_cup = "Coupe des Ligues"` nomme sa seconde coupe. Il faut un profil qui en a une, à écrire soi-même (« Deux groupes de divisions, deux
   coupes », plus bas) : sinon, la clé est refusée.
 - Le stade national accueille les finales et la sélection, et n'est celui d'aucun club. Sa ville peut être celle d'un club.
+- Une division à groupes (`groups` du profil) se donne en une fois, tous groupes réunis : `clubs = 40` pour deux groupes de vingt, qui
+  s'appelleront « …, groupe 1 » et « …, groupe 2 ».
 - Le profil dit les règles : tours de championnat, départages, coupe, montées, barrages. Une division trop petite pour
   ses barrages, ou un calendrier trop court pour ses matchs, est refusé avant de créer la partie, avec la raison.
 
@@ -104,6 +106,8 @@ clubs = 12                        # de 2 à 100
 | `last_league_cup` | la même chose pour la seconde coupe |
 | `last_continental` | la coupe continentale gagnée la saison passée : `1` pour la première, `2`, `3`. Un seul club par coupe, tous pays confondus |
 | `points_deducted` | points retirés en championnat la première saison, de 1 à 99 |
+| `group` | le groupe où il joue, ou jouerait s'il descendait, quand une division du pays en a plusieurs : `1` pour le premier |
+| `reserve_of` | le club dont il est l'équipe réserve, du même pays et d'une division plus haute, ou de la dernière comme lui |
 
 Une division peut avoir moins de clubs donnés que de places : le jeu invente les autres.
 
@@ -148,7 +152,7 @@ Les matchs de championnat de la **première** saison d'une division, tous. Le je
 
 Tous les clubs de la division sont donnés, chaque affiche y est une fois (selon le nombre de tours du profil), et un club a trois jours au
 moins entre deux matchs. La date donnée fait foi, même un jour que le calendrier du pays laisserait libre ; pendant la partie, un match
-trop près d'un match de coupe se déplace comme les autres.
+trop près d'un match de coupe se déplace comme les autres. Une division à groupes n'a pas de calendrier donné : le jeu fait le sien.
 
 ### `countries.csv`
 
@@ -194,7 +198,10 @@ Dans un **calendrier** (`rules/calendars/`) :
 | Clé | Contenu |
 |---|---|
 | `league_cup_dates` | les dates de la seconde coupe : le tour préliminaire d'abord, puis une par tour, deux pour des demi-finales en deux manches |
-| `[lower]` | les dates des divisions à partir de `from` (`2` pour la deuxième) : `league_start`, `league_end`, `decider_date`, `playoff_dates`, et facultatifs `weekend` et `midweek`. Leurs journées de semaine se jouent aussi les semaines continentales |
+| `[lower]` | les dates des divisions à partir de `from` (`2` pour la deuxième) : `league_start`, `league_end`, `decider_date`, `playoff_dates`, et facultatifs `weekend`, `midweek` et `during_internationals`. Leurs journées de semaine se jouent aussi les semaines continentales |
+| `during_internationals` | `true` : le championnat joue aussi pendant les pauses internationales, sans les joueurs appelés. Dans `[lower]`, pour les divisions du bas seulement |
+
+Un tour d'une des deux coupes peut tomber dans une semaine continentale : les matchs d'un club engagé en Europe se déplacent alors.
 
 Dans un **profil de nation** (`rules/nations/`), pour `cup` comme pour `league_cup` :
 
@@ -207,6 +214,22 @@ Dans un **profil de nation** (`rules/nations/`), pour `cup` comme pour `league_c
 | `neutral_semi_finals`, `two_legged_semi_finals` | `true` : demi-finales au stade national, ou en deux manches |
 | `continental_place` | `true` (seconde coupe) : son vainqueur a la dernière place continentale du pays |
 | `tie`, `late_tie` | ce qui départage : `extra_time_then_penalties` ou `penalties` ; `late_tie` vaut pour les demi-finales et la finale |
+| `supercup_round` | le tour d'entrée des clubs de la supercoupe de la saison |
+| `seeded_until` | jusqu'à ce tour compris, les plus gros clubs tirent les plus petits : ceux de la supercoupe d'abord, puis par division |
+
+### Divisions à groupes, équipes réserves
+
+Un exemple complet, que les tests jouent sur huit saisons : [`crates/ofm-sim/tests/grouped/`](../crates/ofm-sim/tests/grouped).
+
+- `groups = [1, 1, 2]`, dans le profil : combien de groupes a chaque division, un seul au-delà de la liste. Chacun est un championnat, tous de la
+  même taille. À chaque saison, un club va dans le groupe de sa colonne `group` ; quand il est plein, dans un autre.
+- Dans `[[boundaries]]`, `down`, `up` et les places (`seats`) du barrage se comptent **par groupe**. Le barrage a autant de vainqueurs que ses tours en
+  laissent, et il doit y avoir autant de descentes que de montées, sinon la règle est refusée. Un tour sans nouvelle place (`seats = []`) garde son
+  tableau : le vainqueur d'un match rencontre celui du match opposé.
+- `tie = "extra_time_then_better_ranked"`, pour un tour de barrage : prolongation, puis le mieux classé passe, sans tirs au but.
+- Une **équipe réserve** (colonne `reserve_of`) est un club, avec son effectif, son budget et son entraîneur. Elle ne joue aucune coupe et n'est
+  jamais dans la division de son club, sauf la dernière : si elle gagne sa montée, la place va au suivant ; si son club descend jusqu'à elle, elle
+  descend à la place d'un autre. Un pays qui en a dit à quel tour sa coupe est pleine (`cup.full`), et n'a pas de seconde coupe.
 
 ## Plusieurs contenus
 
@@ -341,7 +364,7 @@ Une source est une constante, `{ value = "TAV" }`, ou une colonne, `{ column = "
 ofm contenu relever sources/releve.toml --vers mon-contenu [--donnees data]
 ```
 
-L'outil fait les joueurs et les matchs d'un contenu à partir de sources libres : un wiki (MediaWiki) en anglais, le même en français, et des
+L'outil fait les joueurs et les matchs d'un contenu à partir de sources libres : un wiki (MediaWiki) en anglais, le même en français ou en espagnol, et des
 calendriers au format openfootball. Il n'écrit que `players.csv` et `fixtures.csv` : clubs, nations et règles restent faits à la main, et
 `clubs.csv` doit porter les mêmes noms de clubs que le relevé. Le jeu ne livre ni relevé ni donnée réelle : à chacun de vérifier la licence de
 ses sources et de les citer dans son contenu.
@@ -349,6 +372,7 @@ ses sources et de les citer dans son contenu.
 | Clé de `releve.toml` | Sens |
 |---|---|
 | `wiki`, `french_wiki` | adresses `https://…/w/api.php`. Le second, facultatif, donne les dates de naissance qui manquent, la fin des contrats et le pied fort |
+| `spanish_wiki` | la même chose en espagnol, facultative : naissances et fins de contrat des effectifs, à la place du français pour les clubs qui y ont le leur |
 | `season`, `start`, `end`, `today` | première année de la saison, premier et dernier jours, jour où les pages sont lues |
 | `national_teams` | codes des sélections, la plus forte d'abord |
 | `codes` | `{ DRC = "COD" }` : un code écrit autrement dans les pages |

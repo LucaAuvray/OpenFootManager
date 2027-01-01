@@ -397,8 +397,8 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
 }
 
 /// The matches of play-off `round`: the previous round's winners and the round's seats, best
-/// seed against worst. Without new seats, the bracket goes on: the winner of the best seed's match has its place. One leg: the better ranked hosts, unless on neutral ground; two legs: the
-/// worse ranked hosts first. Legs are created in order, so the last one by id decides the tie.
+/// seed against worst. Without new seats, the bracket goes on: the winner of the best seed's match has its place.
+/// One leg: the better ranked hosts, unless on neutral ground; two legs: the worse ranked hosts first. Legs are created in order, so the last one by id decides the tie.
 /// After a postponed match, the legs still to come follow it as soon as the rest allows.
 pub(crate) fn playoff_round(sim: &mut Simulation, edition: EditionId, round: u8) {
     let w = &sim.world;

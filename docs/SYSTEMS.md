@@ -274,7 +274,7 @@ calendrier, match, tactique, actualités, interface de base, sauvegarde.
 
 **Important (v2)** : entraînement, blessures, progression, morale, board, médias, recrutement.
 
-**Confort (v3)** : récompenses, records, sélections nationales (faites, jalon 12), coupe de la ligue (faite, jalon 17), multijoueur (fait, jalon 8), atelier (fait, jalon 7).
+**Confort (v3)** : récompenses, records, sélections nationales (faites, jalon 12), coupe de la ligue (faite, jalon 17), divisions à groupes et équipes réserves (faites, jalon 18), multijoueur (fait, jalon 8), atelier (fait, jalon 7).
 
 **Optionnel (v4)** : vue 3D, commentaires audio, réseaux sociaux fictifs, mode défi.
 

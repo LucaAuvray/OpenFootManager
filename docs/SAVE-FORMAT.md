@@ -162,6 +162,9 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 22** (jalon 18) : `Club` gagne `region`, le groupe où il joue de préférence, et `parent`, le club dont il est l'équipe réserve. Les règles
+  gagnent les groupes d'une division, l'entrée en coupe des clubs de la supercoupe, les tirages à gros contre petits, un départage et les
+  championnats qui jouent pendant les pauses internationales.
 - **Version 21** (jalon 17) : `Nation` gagne `stadium`, son stade national. Les règles gagnent une seconde coupe, les dates des divisions inférieures et les
   réglages de coupe qui vont avec ; les finances gagnent `league_cup`. Une sanction peut avoir été prononcée avant la partie (`Ruled`).
 - **Version 20** (jalon 16) : `Nation` gagne `transfers_from`, la date avant laquelle ses clubs ne font aucun transfert.

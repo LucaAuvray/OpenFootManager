@@ -44,7 +44,7 @@ pub struct Club {
     pub colors: [[u8; 3]; 2],
     /// The group it plays in when its division has several, 1 for the first; 0 for any.
     pub region: u8,
-    /// The club whose reserve team it is. It never plays in the same division, nor in the cups.
+    /// The club whose reserve team it is. It never plays in the cups, nor in the same division unless it is the last.
     pub parent: Option<ClubId>,
 }
 

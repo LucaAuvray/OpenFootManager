@@ -62,6 +62,7 @@ impl Case {
     fn new(name: &str) -> Case {
         let dir = std::env::temp_dir().join(format!("ofm-gather-{name}-{}", std::process::id()));
         fs::create_dir_all(dir.join("cache/fr")).unwrap();
+        fs::create_dir_all(dir.join("cache/es")).unwrap();
         fs::create_dir_all(dir.join("pack/nations")).unwrap();
         Case { dir }
     }
@@ -279,6 +280,43 @@ fn a_survey_makes_players_and_matches() {
     c.write("pack/players.csv", "nation,club\nORV,Marine\n");
     gather(&c.dir.join("releve.toml"), &to, data(), &|_| ()).unwrap();
     assert_eq!(read(&to).unwrap(), files);
+}
+
+#[test]
+fn a_squad_in_spanish_comes_before_the_one_in_french() {
+    let c = case("spanish");
+    let french = "french_wiki = ";
+    let spanish = "spanish_wiki = \"https://es.wiki.invalid/w/api.php\"\n";
+    c.write(
+        "releve.toml",
+        &SURVEY.replace(french, &format!("{spanish}{french}")),
+    );
+    c.page("es", "Marine FC", "Marine", ""); // no page there: the one in French stays
+    c.page("es", "Dockers", "Dockers", "Estibadores");
+    let line = |name: &str| {
+        format!(
+            "{{{{Jugador de fútbol|nombre={name}|edad={{{{edad|7|3|2007}}}}|contrato=2030}}}}\n"
+        )
+    };
+    let mut squad: String = (0..10).map(|n| line(&format!("[[Dockers {n}]]"))).collect();
+    squad = format!("== Plantilla ==\n{squad}{}", line("Un Inconnu"));
+    c.page("es/page", "Estibadores", "Estibadores", &squad);
+    let to = c.dir.join("pack");
+    let report = gather(&c.dir.join("releve.toml"), &to, data(), &|say| {
+        panic!("{say}")
+    })
+    .unwrap();
+    assert_eq!((report.players, report.left_out.len()), (26, 0));
+    let pack = Pack::parse(&read(&to).unwrap()).unwrap();
+    let told = |club: &str, name: &str| {
+        let mut all = pack.players.iter().map(|l| (&l.club, &l.player));
+        let own = all.find(|(c, p)| *c == club && p.last_name == name);
+        let own = own.unwrap().1;
+        (own.birth.ymd(), own.contract)
+    };
+    assert_eq!(told("Dockers", "Inconnu"), ((2007, 3, 7), Some(2030)));
+    assert_eq!(told("Dockers", "3"), ((1998, 5, 6), Some(2030))); // his page says his birth
+    assert_eq!(told("Marine", "Inconnu"), ((2008, 2, 1), Some(2028)));
 }
 
 #[test]
