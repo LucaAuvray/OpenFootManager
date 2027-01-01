@@ -106,7 +106,8 @@ regroupement se font sur les identifiants et les index, jamais sur les chaînes.
   c'est le dernier recours, et jamais moins.
 - Les **divisions inférieures** peuvent avoir leurs propres dates (jalon 17) : elles commencent et finissent plus tôt que
   l'élite, jouent en semaine même les semaines de coupe d'Europe, et leurs barrages se jouent pendant que l'élite finit. Un
-  championnat peut aussi jouer pendant les pauses internationales, sans les joueurs appelés (jalon 18).
+  championnat peut aussi jouer pendant les pauses internationales, sans les joueurs appelés (jalon 18). Chaque division peut avoir ses
+  dates, et deux clubs d'un même stade ne reçoivent pas à la même journée (jalon 19).
 - Une saison commence le lendemain de la précédente. Un modèle impossible à tenir est refusé à la création de la
   partie, pas en cours de saison.
 
@@ -357,6 +358,12 @@ Formats de base en place depuis le jalon 1a, assemblés par les profils de natio
   la dernière : sa montée passe au suivant du classement, et elle est reléguée quand son parent arrive, à la place d'un autre ;
 - **coupe à gros contre petits** (jalon 18) : jusqu'à un tour donné, les clubs de la supercoupe et des plus hautes divisions tirent ceux d'en bas ; les
   clubs de la supercoupe peuvent entrer plus tard que leur division ;
+- **barrages à deux sens** (jalon 19) : une frontière peut avoir, en plus de son barrage de montée, un **barrage de maintien** entre clubs de la division
+  du haut. L'un comme l'autre peut être **réglé d'avance** par un écart de points. Chaque tour dit comment ses clubs se rencontrent : par rang, à
+  tableau fixe, groupe par groupe, à têtes de série ou au tirage ; et la coupe de la division du bas peut y donner une place ;
+- **coupe à tableau** (jalon 19) : ses numéros suivent la saison passée, le tenant d'abord, et toutes ses affiches possibles sont connues avant la
+  saison ; les derniers numéros sont pour des clubs invités de la division d'en dessous. Une seconde coupe peut être **réservée à une
+  division**, entre voisins aux premiers tours ;
 - **stade national** : il accueille les finales et la sélection ; sans lui, le plus grand stade de club le fait.
 
 Formats continentaux du jalon 1b, sur le modèle du système européen réel actuel (conception
@@ -382,7 +389,9 @@ deux équipes consécutives à égalité de points, le classement dit quel crit�
 les valeurs comparées. **Dernier recours**, au choix du profil : le tirage au sort, ou un match
 d'appui sur terrain neutre quand la place est décisive (titre, montée, descente, barrage) et le
 tirage au sort sinon. Le match d'appui oppose deux équipes : une égalité parfaite entre trois
-équipes ou plus se règle par tirage au sort, même sur une ligne décisive.
+équipes ou plus se règle par tirage au sort, même sur une ligne décisive. Un profil peut aussi vouloir, en première division, le match
+d'appui **avant** tout critère, dès l'égalité de points, en une manche ou en deux (jalon 19) ; à trois équipes ou plus, ce sont alors les
+critères qui choisissent les deux qui rejouent. Il n'a pas lieu si l'une des deux a encore un match ailleurs.
 
 ### 10.3 Montées, descentes et qualifications
 
@@ -793,6 +802,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 16 | Une saison réelle | sur un contenu qui donne effectifs, entraîneur, calendrier et pays : chaque match donné se joue à sa date ou est déplacé pour une raison connue, aucun inconnu dans un effectif complet, aucun transfert avant la date dite, chacun a sa nationalité ; à joueurs égaux, aucune formation ne vaut plus de 0,25 but par match |
 | 17 | Un pays à deux coupes | sur un pays inventé de cinq divisions (116 clubs) et trois saisons : chaque division joue toutes ses journées entre ses dates, les barrages du bas finissent avant l'élite ; la coupe de la ligue a 32 clubs au tour où entrent les européens, quel que soit leur nombre, et son vainqueur a sa place ou la rend ; la coupe nationale est pleine au troisième tour ; finales au stade national ; les places européennes de la première saison sont celles que disent les faits donnés |
 | 18 | Des groupes et des équipes réserves | sur un pays inventé de trois divisions (20, 22 et deux groupes de 20) et huit saisons : tailles constantes, le premier de chaque groupe monte avec les deux vainqueurs d'un barrage croisé ; aucune réserve en coupe ni dans la division de son club ; la coupe a 32 clubs au tour où entrent ceux de la supercoupe, et les plus gros y tirent les plus petits ; même graine, même monde |
+| 19 | Des barrages dans les deux sens et une coupe à tableau | sur un pays inventé de trois divisions (20, 20 et trois groupes de 20) et dix saisons : tailles constantes ; le barrage de montée suit son tableau ou n'a pas lieu à quinze points d'écart, celui de maintien à cinq ; vingt-huit clubs jouent la dernière montée de la troisième division, le vainqueur de leur coupe avec eux ; la coupe suit les numéros de la saison passée ; un match d'appui à égalité de points avant tout critère ; clubs d'un même stade jamais ensemble chez eux ; même graine, même monde, reprise comprise |
 
 ---
 

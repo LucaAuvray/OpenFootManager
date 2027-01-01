@@ -108,6 +108,7 @@ clubs = 12                        # de 2 à 100
 | `points_deducted` | points retirés en championnat la première saison, de 1 à 99 |
 | `group` | le groupe où il joue, ou jouerait s'il descendait, quand une division du pays en a plusieurs : `1` pour le premier |
 | `reserve_of` | le club dont il est l'équipe réserve, du même pays et d'une division plus haute, ou de la dernière comme lui |
+| `cup_rank` | son numéro dans la coupe du pays la première saison, quand son tableau est connu d'avance (`[cup.bracket]` du profil) : `1` pour le premier. Un numéro donné à un club de la division juste en dessous l'y invite |
 
 Une division peut avoir moins de clubs donnés que de places : le jeu invente les autres.
 
@@ -152,7 +153,8 @@ Les matchs de championnat de la **première** saison d'une division, tous. Le je
 
 Tous les clubs de la division sont donnés, chaque affiche y est une fois (selon le nombre de tours du profil), et un club a trois jours au
 moins entre deux matchs. La date donnée fait foi, même un jour que le calendrier du pays laisserait libre ; pendant la partie, un match
-trop près d'un match de coupe se déplace comme les autres. Une division à groupes n'a pas de calendrier donné : le jeu fait le sien.
+trop près d'un match de coupe se déplace comme les autres. Dans une division à groupes, tous ses clubs disent leur `group`, et le fichier
+porte les matchs de tous les groupes.
 
 ### `countries.csv`
 
@@ -198,8 +200,9 @@ Dans un **calendrier** (`rules/calendars/`) :
 | Clé | Contenu |
 |---|---|
 | `league_cup_dates` | les dates de la seconde coupe : le tour préliminaire d'abord, puis une par tour, deux pour des demi-finales en deux manches |
-| `[lower]` | les dates des divisions à partir de `from` (`2` pour la deuxième) : `league_start`, `league_end`, `decider_date`, `playoff_dates`, et facultatifs `weekend`, `midweek` et `during_internationals`. Leurs journées de semaine se jouent aussi les semaines continentales |
-| `during_internationals` | `true` : le championnat joue aussi pendant les pauses internationales, sans les joueurs appelés. Dans `[lower]`, pour les divisions du bas seulement |
+| `[[lower]]` | les dates des divisions à partir de `from` (`2` pour la deuxième), jusqu'au `[[lower]]` suivant : `league_start`, `league_end`, `decider_date`, `playoff_dates`, et facultatifs `playout_dates`, `weekend`, `midweek` et `during_internationals`. Leurs journées de semaine se jouent aussi les semaines continentales |
+| `playout_dates` | les dates d'un barrage de maintien (plus bas), une par manche ; au premier niveau du fichier pour la première division |
+| `during_internationals` | `true` : le championnat joue aussi pendant les pauses internationales, sans les joueurs appelés. Dans `[[lower]]`, pour ces divisions seulement |
 
 Un tour d'une des deux coupes peut tomber dans une semaine continentale : les matchs d'un club engagé en Europe se déplacent alors.
 
@@ -230,6 +233,32 @@ Un exemple complet, que les tests jouent sur huit saisons : [`crates/ofm-sim/tes
 - Une **équipe réserve** (colonne `reserve_of`) est un club, avec son effectif, son budget et son entraîneur. Elle ne joue aucune coupe et n'est
   jamais dans la division de son club, sauf la dernière : si elle gagne sa montée, la place va au suivant ; si son club descend jusqu'à elle, elle
   descend à la place d'un autre. Un pays qui en a dit à quel tour sa coupe est pleine (`cup.full`), et n'a pas de seconde coupe.
+
+### Matchs d'appui, barrages de maintien, coupe à tableau
+
+Un exemple complet, que les tests jouent sur dix saisons : [`crates/ofm-sim/tests/four-doors/`](../crates/ofm-sim/tests/four-doors).
+
+- `level_on_points = { title = 1, relegation = 2 }`, dans le profil : en première division, deux clubs à égalité de points pour le titre, ou pour la
+  dernière place du maintien, rejouent avant tout autre critère, sur une manche (terrain du mieux classé) ou deux (retour chez lui). À plus de
+  deux, les critères du championnat choisissent les deux qui rejouent ; un club encore engagé ailleurs ne rejoue pas.
+- `playoff_settled_by = 15`, dans `[[boundaries]]` : à cet écart de points entre les deux premiers du barrage de montée, il n'a pas lieu et le premier monte.
+- `playout` : un barrage de maintien entre clubs de la division du haut, en plus de `playoff`. `{ side = "upper", rank = -4 }` est la première place
+  au-dessus de trois relégués directs. `playout_settled_by` : à cet écart, il n'a pas lieu et le dernier descend.
+- `pairing`, pour un tour de barrage : `ranked` (sans elle : le mieux classé contre le moins bien), `bracket` (la même chose, et le vainqueur prend la place
+  du mieux classé des deux), `groups` (chaque groupe de son côté), `seeded` (ceux qui entrent à ce tour, puis les mieux classés, sont têtes de série)
+  ou `open` (tirage libre).
+- `tie = "better_ranked"` ou `"better_ranked_unless_level"` : à égalité, le mieux classé passe ; avec le second, des tirs au but après prolongation
+  quand les deux clubs ont fini à égalité de points.
+- `league_cup_seat = 15`, pour un tour : une place de plus pour le vainqueur de la seconde coupe, s'il a fini entre les places déjà données aux tours
+  suivants et la quinzième ; sinon pour l'autre finaliste, sinon pour le suivant du groupe du vainqueur.
+- `[cup.bracket]` : une coupe dont le tableau est connu avant la saison. `entrants = [8, 28, 0, 8]` dit combien de clubs entrent à chaque tour, les
+  derniers numéros d'abord ; `order`, les numéros de haut en bas du tableau. `divisions` dit quelles divisions y jouent en entier ; les places qui
+  restent vont à la division d'en dessous : le vainqueur de sa coupe, puis les mieux classés. Les numéros suivent la saison passée, le tenant
+  d'abord, et le mieux classé reçoit.
+- `division = 3`, dans `[league_cup]` : une coupe réservée à cette division, équipes réserves comprises. `regional_until = 3` : jusqu'à ce tour
+  compris, les clubs d'un même groupe se rencontrent. `two_legged_final` : finale en deux manches, sans stade neutre.
+- `supercup = { …, cup_finalist = true }` : si un club a gagné le championnat et la coupe, son adversaire est l'autre finaliste.
+- Deux clubs qui ont le même stade (même nom, même ville) ne reçoivent jamais à la même journée dans les calendriers que fait le jeu.
 
 ## Plusieurs contenus
 
@@ -284,7 +313,7 @@ Un identifiant (`id`, `club`, `player`…) est un nombre ; ce qui manque vaut `(
 | `squad(club)`, `squad(club, "under19")` | les joueurs de l'équipe, comme `player` |
 | `player(id)` | voir plus bas |
 | `attribute(joueur, "passing")` | 1 à 20 ; pour un joueur d'un autre club, le milieu de la fourchette que ses recruteurs en donnent |
-| `competitions()`, `competition(id)` | `id`, `name`, `kind` (`league`, `cup`, `supercup`, `playoff`, `decider`, `continental`, `continental_supercup`, `international`, `friendly`), `tier`, `nation`, `nation_id` ; seulement celles de la saison en cours pour la première |
+| `competitions()`, `competition(id)` | `id`, `name`, `kind` (`league`, `cup`, `supercup`, `playoff`, `playout`, `decider`, `continental`, `continental_supercup`, `international`, `friendly`), `tier`, `nation`, `nation_id` ; seulement celles de la saison en cours pour la première |
 | `table(compétition)` | le classement : `rank`, `club`, `name`, `played`, `won`, `drawn`, `lost`, `goals_for`, `goals_against`, `points` ; vide pour une coupe et entre sélections |
 | `stats(compétition)` | un joueur par ligne : `player`, `name`, `club` (`()` pour une sélection), `club_name` (le nom de l'équipe), et ses chiffres |
 | `matches(compétition)`, `fixtures(club)` | `id`, `date`, `competition`, `competition_name`, `round`, `home`, `away`, `home_name`, `away_name`, `played`, `home_goals`, `away_goals`, `home_penalties`, `away_penalties` ; `home` et `away` valent `()` pour une sélection |
@@ -379,7 +408,7 @@ ses sources et de les citer dans son contenu.
 | `homes` | championnat d'un club dont la page n'en nomme pas, par le titre de cette page |
 | `results` | pages de saison `{ page, league, season }` dont la grille des scores dit la force de chaque club |
 | `leagues` | `{ names, level, matches }` : titres de ses pages, niveau du meilleur onze moyen en dixièmes, matchs d'une saison |
-| `[[divisions]]` | `nation`, `division`, `league`, `fixtures` (adresse du calendrier, facultative) et `clubs = [{ name, page, calls, french_squad }]` : nom dans `clubs.csv`, titre de sa page, ses noms dans le calendrier, page de son effectif en français quand elle est à part |
+| `[[divisions]]` | `nation`, `division`, `league`, `fixtures` (adresse du calendrier, ou nom d'un fichier voisin du relevé ; facultative) et `clubs = [{ name, page, calls, french_squad }]` : nom dans `clubs.csv`, titre de sa page, ses noms dans le calendrier, page de son effectif en français quand elle est à part |
 | `[[corrections]]` | `player` (titre de sa page, ou son nom) et `why`, puis ce qu'on corrige : `leave_out`, `first_name`, `last_name`, `birth`, `nationality`, `position`, `foot`, `level` (en dixièmes), `potential` |
 
 Les pages lues restent dans le dossier `cache` voisin du relevé : relancer l'outil ne redemande rien. Supprimer ce dossier pour relire les sources.

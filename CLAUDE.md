@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 18 terminé** (une division à groupes et des équipes réserves, pour un troisième championnat réel hors du dépôt), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
+**État : jalon 19 terminé** (barrages de maintien, match d'appui dès l'égalité de points et coupe à tableau, pour un quatrième championnat réel hors du dépôt), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
 
 ## Documents de référence (source de vérité)
 
@@ -77,8 +77,8 @@ crates/
                `international.rs` : compétitions entre sélections, classement des nations, listes ;
                `news.rs` : sujets et textes du fil d'actualités
   ofm-sim/     création de partie (faisabilité des calendriers), calendrier de saison, jour
-               simulé par agenda dérivé, coupes nationale et de la ligue,
-               supercoupe, clôture des championnats, match d'appui, barrages, fin de saison avec
+               simulé par agenda dérivé, coupes nationale et de la ligue, au tirage ou à tableau,
+               supercoupe, clôture des championnats, match d'appui, barrages de montée et de maintien, fin de saison avec
                montées, descentes et saison suivante planifiée ; `continental/` : ouverture, tours
                préliminaires, phase de ligue, phase finale, coefficients ; `international/` : éditions, tirages, amicaux,
                joueurs appelés, classement des nations, passé inventé ; `rest.rs` : repos de
