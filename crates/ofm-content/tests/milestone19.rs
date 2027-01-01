@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use ofm_content::{Files, Pack, assemble};
 use ofm_core::{Date, Rng};
 use ofm_rules::round_robin;
-use ofm_view::view;
 use ofm_view::view::Screen;
+use ofm_view::{honours_lines, view};
 use ofm_world::{CompetitionKind, GenParams, TeamId, World, WorldSize};
 
 const NATION: &str = r#"
@@ -141,6 +141,11 @@ fn the_groups_have_their_calendar_and_the_cup_its_numbers() {
     let chosen = ["Marine", "Phare", "Dockers", "Trois 1"].map(|club| numbers[club]);
     assert_eq!(chosen, [1, 2, 21, 44]);
     assert_eq!(numbers.get("Trois 0"), None);
+
+    // the cup of one division is called so
+    let honours = honours_lines(&w, ofm_world::NationId(0));
+    let last = |l: &&String| l.starts_with("    Coupe de la division 3 : Trois ");
+    assert!(honours.iter().any(|l| last(&l)), "{honours:?}");
 
     // every screen of these competitions can be drawn
     for &e in w.editions_of_season(season) {

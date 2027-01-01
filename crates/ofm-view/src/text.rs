@@ -362,6 +362,11 @@ pub fn movements(
 /// Honours of a nation, season by season: champion, cup, supercup, promotions and relegations.
 pub fn honours_lines(w: &World, nation: NationId) -> Vec<String> {
     let mut lines = vec![name_of(w, w.nations[nation.index()].name).to_owned()];
+    let profile = &w.rules.profiles[usize::from(w.nations[nation.index()].profile)];
+    let apart = profile.league_cup.as_ref().and_then(|cup| cup.division);
+    let second = apart.map_or("Coupe de la ligue".to_owned(), |d| {
+        format!("Coupe de la division {d}")
+    });
     for &s in w.seasons_of(nation) {
         let season = &w.seasons[s.index()];
         if !season.closed {
@@ -376,7 +381,7 @@ pub fn honours_lines(w: &World, nation: NationId) -> Vec<String> {
         for (label, kind, tier) in [
             ("Champion", CompetitionKind::League, 1),
             ("Coupe", CompetitionKind::Cup, 0),
-            ("Coupe de la ligue", CompetitionKind::Cup, 1),
+            (&second, CompetitionKind::Cup, 1),
             ("Supercoupe", CompetitionKind::Supercup, 0),
         ] {
             if let Some(team) = winner(w, s, kind, tier) {
