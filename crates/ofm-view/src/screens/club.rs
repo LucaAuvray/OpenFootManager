@@ -32,6 +32,13 @@ pub(super) fn club(eye: &Eye, club: ClubId) -> Page {
         ("Réputation", c.reputation.to_string().into()),
         ("Entraîneur", coach_text(w, club).into()),
     ];
+    if let Some(parent) = c.parent {
+        let hint = "Elle ne joue pas la coupe et ne monte pas dans la division de son club : sa place passe au suivant. Elle descend si son club la rejoint.";
+        facts.push(("Réserve de", eye.club(parent).hint(hint)));
+    }
+    if let Some(reserve) = w.clubs.iter().position(|c| c.parent == Some(club)) {
+        facts.push(("Équipe réserve", eye.club(ClubId(reserve as u32))));
+    }
     if let Some(league) = w.league_at(team, eye.today) {
         let ranking = league_ranking(w, league);
         let place = ranking.rows.iter().position(|r| r.team == team.0);

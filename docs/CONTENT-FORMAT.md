@@ -384,6 +384,10 @@ ses sources et de les citer dans son contenu.
 
 Les pages lues restent dans le dossier `cache` voisin du relevé : relancer l'outil ne redemande rien. Supprimer ce dossier pour relire les sources.
 
+**Un joueur, un club.** Celui que sa page de club dit prêté ailleurs n'y est pas. Celui que deux effectifs citent va au club qui l'a reçu en
+prêt, sinon à celui que nomme sa fiche, sinon au premier du relevé ; l'outil le signale. Il ne compare pas deux relevés entre eux : une
+correction `leave_out` retire le joueur de l'un des deux.
+
 **D'où viennent les postes.** La fiche d'un joueur, sinon le texte de sa page, sinon sa page en français. Quand aucune ne dit mieux que
 « défenseur », la défense d'un effectif se partage entre les côtés et le centre, les plus petits sur les côtés : une estimation, que
 `position` corrige joueur par joueur.

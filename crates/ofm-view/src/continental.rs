@@ -15,7 +15,7 @@ use ofm_world::{
 };
 
 use crate::{
-    competition_of, international, name_of, ranking_lines, score_text, season_label, short,
+    competition_of, international, market, name_of, ranking_lines, score_text, season_label, short,
     team_name,
 };
 
@@ -502,6 +502,13 @@ pub fn qualification_lines(w: &World, team: TeamId) -> Vec<String> {
         "{} : non qualifié pour {label}",
         club_label(w, team)
     ));
+    if let Some(parent) = w.parent_of(team) {
+        lines.push(format!(
+            "  Équipe réserve de {} : elle ne joue ni la coupe ni dans la division de son club, et ne peut pas se qualifier",
+            market::club_name(w, parent)
+        ));
+        return lines;
+    }
     let nation = w.nation_of_team(team);
     let ranking = nation_ranking(w, year - i32::from(conf.access_delay));
     let rank = 1 + ranking.iter().position(|&n| n == nation).expect("ranked");

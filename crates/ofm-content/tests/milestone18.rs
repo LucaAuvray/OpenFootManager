@@ -3,7 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use ofm_content::{Files, Pack, assemble};
-use ofm_world::{GenParams, WorldSize};
+use ofm_view::continental::qualification_lines;
+use ofm_view::view;
+use ofm_view::view::{Block, Screen};
+use ofm_world::{ClubId, GenParams, WorldSize};
 
 const NATION: &str = r#"
 code = "ORV"
@@ -77,6 +80,32 @@ fn a_content_places_its_clubs_in_groups_and_ties_its_reserve_teams() {
         (Some("Marine"), Some("Dockers"), None)
     );
     assert_eq!((named("Marine").region, named("Dockers").region), (2, 0));
+
+    // what its screens say of it
+    let id = |name: &str| {
+        let at = w.clubs.iter().position(|c| w.names.get(c.name) == name);
+        ClubId(at.unwrap() as u32)
+    };
+    let told = qualification_lines(&w, w.senior_team(id("Marine B"))).join("\n");
+    assert!(told.contains("Équipe réserve de Marine"), "{told}");
+    assert!(!told.contains("Il fallait finir"), "{told}");
+    let fact = |club: &str, name: &str| {
+        let shown = view(&w, None, &Screen::Club(id(club)));
+        let mut facts = shown.each().into_iter().filter_map(|b| match b {
+            Block::Facts(facts) => facts.iter().find(|f| f.0 == name),
+            _ => None,
+        });
+        facts.next().map(|f| f.1.text.clone())
+    };
+    assert_eq!(fact("Marine B", "Réserve de").as_deref(), Some("Marine"));
+    assert_eq!(
+        fact("Marine", "Équipe réserve").as_deref(),
+        Some("Marine B")
+    );
+    assert_eq!(
+        fact("Fanal", "Réserve de").or(fact("Fanal", "Équipe réserve")),
+        None
+    );
 }
 
 #[test]
