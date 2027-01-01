@@ -78,3 +78,19 @@ groupes (aucune source) ; joueurs partagés avec la réserve ; limite des joueur
 2. Sans les nouvelles clés, les résultats sont ceux d'avant.
 3. Avec le contenu réel, sur vingt graines : aucun joueur donné ne manque, le classement moyen de chaque championnat suit la force réelle des clubs (corrélation de
    rang au-dessus de 0,9), les places européennes de la première saison sont les vraies, et les trois pays réels se jouent ensemble.
+
+## 5. Résultats
+
+Dans le dépôt, le critère tient, sur huit saisons au lieu de trois : `crates/ofm-sim/tests/milestone18.rs` et `crates/ofm-content/tests/milestone18.rs`.
+Sans les nouvelles clés, classement, palmarès, transferts et coefficients d'une saison du monde standard sont ceux d'avant.
+
+Hors du dépôt, avec le contenu réel :
+
+- aucun des 6 141 joueurs donnés des trois pays ne manque, aucun n'est dans deux clubs ;
+- les huit places européennes sont les vraies, avec leur raison ;
+- six saisons sur trois graines : tailles constantes, aucune réserve en coupe ni au niveau de son club, sauf dans la dernière division ;
+- corrélation de rang sur vingt graines : 0,92 et 0,91 dans les deux premières divisions, **0,74** et **0,87** dans les deux groupes de la troisième. Le seuil de 0,9 y est
+  manqué : la plupart de leurs clubs se tiennent en un niveau, moins que ce que la profondeur de l'effectif et le hasard déplacent.
+
+Trouvé en route, et corrigé dans l'outil de relevé : un joueur cité par deux effectifs (prêteur et emprunteur, club et réserve) était créé deux fois, et un nom sans
+lien prenait la fiche d'un homonyme. Le deuxième pays y a perdu 37 joueurs, qui étaient restés chez leur prêteur.
