@@ -17,6 +17,8 @@ pub struct Survey {
     pub french_wiki: Option<String>,
     /// That of the wiki in Spanish: its squads have dates of birth and contracts.
     pub spanish_wiki: Option<String>,
+    /// That of the wiki in German: the same, and the careers of those without a page in English.
+    pub german_wiki: Option<String>,
     /// The first year of the season to play.
     pub season: i32,
     /// First and last days of its leagues.
@@ -145,6 +147,7 @@ impl Survey {
             Some(&survey.wiki),
             survey.french_wiki.as_ref(),
             survey.spanish_wiki.as_ref(),
+            survey.german_wiki.as_ref(),
         ];
         for address in wikis.into_iter().flatten() {
             if !address.starts_with("https://") {

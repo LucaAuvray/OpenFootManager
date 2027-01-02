@@ -63,6 +63,7 @@ impl Case {
         let dir = std::env::temp_dir().join(format!("ofm-gather-{name}-{}", std::process::id()));
         fs::create_dir_all(dir.join("cache/fr")).unwrap();
         fs::create_dir_all(dir.join("cache/es")).unwrap();
+        fs::create_dir_all(dir.join("cache/de")).unwrap();
         fs::create_dir_all(dir.join("pack/nations")).unwrap();
         Case { dir }
     }
@@ -342,6 +343,51 @@ fn a_squad_in_spanish_comes_before_the_one_in_french() {
     assert_eq!(told("Dockers", "Inconnu"), ((2007, 3, 7), Some(2030)));
     assert_eq!(told("Dockers", "3"), ((1998, 5, 6), Some(2030))); // his page says his birth
     assert_eq!(told("Marine", "Inconnu"), ((2008, 2, 1), Some(2028)));
+}
+
+#[test]
+fn a_page_in_german_tells_of_who_has_none_in_english() {
+    let c = case("german");
+    let german = "german_wiki = \"https://de.wiki.invalid/w/api.php\"\n";
+    c.write(
+        "releve.toml",
+        &SURVEY.replace("french_wiki = ", &format!("{german}french_wiki = ")),
+    );
+    c.page("de", "Marine FC", "Marine", ""); // no page there: the one in French stays
+    c.page("de", "Dockers", "Dockers", "Hafen");
+    let line = |name: &str| format!("|-\n| 1 || {name} || {{{{DatumZelle|2007-03-07}}}} || 2030\n");
+    let lines: String = (0..10).map(|n| line(&format!("Dockers {n}"))).collect();
+    let squad = format!(
+        "== Kader ==\n{{|\n|-\n! Nr. !! Spieler !! Geboren !! Vertrag bis\n{lines}{}|}}\n",
+        line("{{PersonZelle|Un|Inconnu}}")
+    );
+    c.page("de/page", "Hafen", "Hafen", &squad);
+    let own = "{{Infobox Fußballspieler|geburtstag=[[9. März]] [[2007]]|größe=201 cm|position=[[Torwart]]\n\
+               |vereine_tabelle={{Team-Station|2025–2026|[[Weitweg]]|30 (0)}}}}";
+    c.page("de/page", "Un Inconnu", "Un Inconnu", own);
+    c.page("de/en", "Weitweg", "Weitweg", "FC Loin");
+    let to = c.dir.join("pack");
+    let report = gather(&c.dir.join("releve.toml"), &to, data(), &|say| {
+        panic!("{say}")
+    })
+    .unwrap();
+    assert_eq!((report.players, report.left_out.len()), (26, 0));
+    // his club has another title in English
+    assert_eq!(report.unknown_leagues, [("Ligue Lointaine".to_owned(), 2)]);
+    let pack = Pack::parse(&read(&to).unwrap()).unwrap();
+    let told = |club: &str, name: &str| {
+        let mut all = pack.players.iter().map(|l| (&l.club, &l.player));
+        let own = all.find(|(c, p)| *c == club && p.last_name == name);
+        own.unwrap().1
+    };
+    let him = told("Dockers", "Inconnu");
+    assert_eq!((him.birth.ymd(), him.contract), ((2007, 3, 9), Some(2030)));
+    assert_eq!(
+        (him.height_cm, him.position),
+        (Some(201), Position::Goalkeeper)
+    );
+    assert_eq!(told("Dockers", "3").contract, Some(2030));
+    assert_eq!(told("Marine", "Inconnu").contract, Some(2028));
 }
 
 #[test]

@@ -83,7 +83,7 @@ fn member(line: &Template) -> Member {
     }
 }
 
-/// A line of the squad on the page of a club in French or in Spanish.
+/// A line of the squad on the page of a club in another language.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SquadLine {
     pub first_name: String,
@@ -91,6 +91,8 @@ pub struct SquadLine {
     pub birth: Option<Date>,
     /// The year his contract ends in.
     pub until: Option<u16>,
+    /// The title of his page in that language, when it is read too.
+    pub page: Option<String>,
 }
 
 pub fn french_squad(text: &str) -> Vec<SquadLine> {
@@ -105,18 +107,21 @@ pub fn french_squad(text: &str) -> Vec<SquadLine> {
             );
             Date::from_ymd(part("an")?.into(), month, day)
         })();
-        let years = plain(line.get("contrat"));
-        let last = years
-            .rsplit(|c: char| !c.is_ascii_digit())
-            .find(|y| y.len() == 4);
         SquadLine {
             first_name: plain(line.get("prénom")),
             last_name: plain(line.get("nom")),
             birth,
-            until: last.and_then(|y| y.parse().ok()),
+            until: last_year(line.get("contrat")),
+            page: None,
         }
     };
     lines.iter().map(one).collect()
+}
+
+fn last_year(text: &str) -> Option<u16> {
+    let text = plain(text);
+    let mut numbers = text.rsplit(|c: char| !c.is_ascii_digit());
+    numbers.find(|y| y.len() == 4)?.parse().ok()
 }
 
 /// The squad of a page in Spanish; those it lends out are not in it.
@@ -138,9 +143,135 @@ pub fn spanish_squad(text: &str) -> Vec<SquadLine> {
             last_name: last.trim().to_owned(),
             birth,
             until: plain(line.get("contrato")).trim().parse().ok(),
+            page: None,
         }
     };
     first_squad(&clean(text), own).iter().map(one).collect()
+}
+
+/// The squads of a page in German, that of the second team too: their tables, or else the pages they lead to.
+pub fn german_squad(text: &str) -> Vec<SquadLine> {
+    let text = clean(text);
+    let heads = wiki::headings(&text);
+    let mut found = Vec::new();
+    for (i, (at, title)) in heads.iter().enumerate() {
+        let title = title.to_lowercase();
+        if !title.contains("kader") && title != "spieler" {
+            continue;
+        }
+        let section = &text[*at..heads.get(i + 1).map_or(text.len(), |h| h.0)];
+        let lines = german_table(&wiki::table(section));
+        if lines.is_empty() {
+            let links = section.match_indices("[[");
+            found.extend(links.filter_map(|(at, _)| german_name(&section[at..])));
+        } else {
+            found.extend(lines);
+        }
+    }
+    found
+}
+
+fn german_table(grid: &[Vec<String>]) -> Vec<SquadLine> {
+    let column = |row: &[String], wanted: fn(&str) -> bool| {
+        (row.iter()).position(|cell| wanted(&plain(cell).to_lowercase()))
+    };
+    let named = |row: &Vec<String>| column(row, |c| c == "spieler" || c == "name");
+    let Some((top, name)) = (grid.iter().enumerate()).find_map(|(i, r)| Some((i, named(r)?)))
+    else {
+        return Vec::new();
+    };
+    let birth = column(&grid[top], |c| c.starts_with("geb"));
+    let until = column(&grid[top], |c| c.starts_with("vertrag bis"));
+    let line = |row: &Vec<String>| {
+        let cell = |at: Option<usize>| row.get(at?).map(String::as_str);
+        Some(SquadLine {
+            birth: cell(birth).and_then(german_day),
+            until: cell(until).and_then(last_year),
+            ..german_name(cell(Some(name))?)?
+        })
+    };
+    // a title over the whole table names nobody
+    let apart = |row: &&Vec<String>| row.iter().any(|cell| *cell != row[0]);
+    (grid[top + 1..].iter().filter(apart).filter_map(line)).collect()
+}
+
+/// A name and the page it leads to, at the start of a text.
+fn german_name(text: &str) -> Option<SquadLine> {
+    let told = wiki::templates(text, |n| n == "personzelle");
+    let (first, last, page) = if let Some((_, told)) = told.first() {
+        let mut parts = told.listed().map(plain);
+        let (first, last) = (parts.next()?, parts.next().unwrap_or_default());
+        let page = parts.next().unwrap_or_else(|| match told.get("k") {
+            "" => format!("{first} {last}"),
+            more => format!("{first} {last} ({more})"),
+        });
+        (first, last, told.get("nl").is_empty().then_some(page))
+    } else {
+        let to = link(text);
+        let name = to
+            .as_ref()
+            .map_or_else(|| plain(text), |(_, name)| name.clone());
+        let (first, last) = name.split_once(' ').unwrap_or(("", &name));
+        (first.to_owned(), last.to_owned(), to.map(|(page, _)| page))
+    };
+    (!last.is_empty()).then_some(SquadLine {
+        first_name: first,
+        last_name: last,
+        birth: None,
+        until: None,
+        page,
+    })
+}
+
+/// "2004-01-07", "7. Januar 2004" or "07.01.2004", in a template or not.
+fn german_day(text: &str) -> Option<Date> {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mär", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "dez",
+    ];
+    let own = wiki::templates(text, |n| n == "datumzelle");
+    let own = own.first().and_then(|(_, own)| own.listed().next());
+    let text = plain(own.unwrap_or(text)).to_lowercase();
+    let mut parts = text.split([' ', '.', '-', '(']).filter(|p| !p.is_empty());
+    let (a, month, c) = (parts.next()?, parts.next()?, parts.next()?);
+    let word = || MONTHS.iter().position(|m| month.starts_with(m));
+    let month = (month.parse().ok()).or_else(|| Some(word()? as u8 + 1))?;
+    let (year, day) = if a.len() == 4 { (a, c) } else { (c, a) };
+    Date::from_ymd(year.parse().ok()?, month, day.parse().ok()?)
+}
+
+/// What the page of a player in German says on a day, its clubs by their titles there. His national team is left out.
+pub fn german_career(text: &str, today: Date) -> Career {
+    let text = clean(text);
+    let boxes = wiki::templates(&text, |n| n == "infobox fußballspieler");
+    let Some((_, own)) = boxes.first() else {
+        return Career::default();
+    };
+    let updated = german_day(own.get("lgupdate")).filter(|d| *d <= today);
+    let now = season_of(updated.unwrap_or(today));
+    let stations = wiki::templates(own.get("vereine_tabelle"), |n| n == "team-station");
+    let spells = stations.iter().filter_map(|(_, station)| {
+        let mut parts = station.listed();
+        let (years, club, played) = (parts.next()?, parts.next()?, parts.next()?);
+        let goals = played.split_once('(').and_then(|(_, goals)| number(goals));
+        Some(spell(
+            plain(years).as_str(),
+            club,
+            (number(played)?, goals),
+            now,
+        ))
+    });
+    let place = plain(own.get("position")).to_lowercase();
+    let (positions, exact) = exact_positions(&place, &text.to_lowercase(), &GERMAN_POSITIONS);
+    Career {
+        birth: german_day(own.get("geburtstag")),
+        height: height(&own.get("größe").replace(',', ".")),
+        left: place.contains("link"),
+        positions,
+        exact,
+        seasons: spells.flatten().collect(),
+        updated,
+        ..Career::default()
+    }
 }
 
 /// The line of someone: the one with his names, or the only one that has all those of the shorter name.
@@ -238,15 +369,20 @@ pub fn career(text: &str, today: Date) -> Career {
     let place = plain(&first(&["position"])).to_lowercase();
     let updated = day(&plain(&first(&["club_update", "club-update", "pcupdate"])));
     let updated = updated.filter(|d| *d <= today);
-    let (year, m, _) = updated.unwrap_or(today).ymd();
-    let now = year - i32::from(m < 7);
+    let now = season_of(updated.unwrap_or(today));
 
     let mut seasons = by_season(&text);
     let last = seasons.iter().map(|s| s.year).max();
-    let spells = (1..=40).flat_map(|n| spell(own, n, now));
+    let spells = (1..=40).filter_map(|n| {
+        let count = |key: &str| number(own.get(&format!("{key}{n}")));
+        let years = plain(own.get(&format!("years{n}")));
+        let club = own.get(&format!("clubs{n}"));
+        Some(spell(&years, club, (count("caps")?, count("goals")), now))
+    });
+    let spells = spells.flatten();
     seasons.extend(spells.filter(|s| last.is_none_or(|last| s.year > last)));
 
-    let (positions, exact) = exact_positions(&place, &text.to_lowercase());
+    let (positions, exact) = exact_positions(&place, &text.to_lowercase(), &POSITIONS);
     let mut found = Career {
         birth: birth(&first(&["birth_date", "dateofbirth"])),
         height: height(&first(&["height"])),
@@ -276,18 +412,18 @@ pub fn career(text: &str, today: Date) -> Career {
     found
 }
 
-/// The seasons one spell of the summary covers, its matches shared between them.
-fn spell(own: &Template, n: usize, now: i32) -> Vec<Season> {
-    let club = own.get(&format!("clubs{n}"));
-    let years = plain(own.get(&format!("years{n}")));
-    let (Some(club), Some((first, last))) = (team(club), span(&years, now)) else {
+/// The first year of the season a day is in.
+fn season_of(day: Date) -> i32 {
+    let (year, month, _) = day.ymd();
+    year - i32::from(month < 7)
+}
+
+/// The seasons one spell of the summary covers, its matches and its goals shared between them.
+fn spell(years: &str, club: &str, (matches, goals): (f64, Option<f64>), now: i32) -> Vec<Season> {
+    let (Some(club), Some((first, last))) = (team(club), span(years, now)) else {
         return Vec::new();
     };
-    let count = |key: &str| number(own.get(&format!("{key}{n}")));
-    let Some(matches) = count("caps") else {
-        return Vec::new();
-    };
-    let goals = count("goals").unwrap_or(0.0);
+    let goals = goals.unwrap_or(0.0);
     let seasons = f64::from(last - first + 1);
     let one = |year| Season {
         year,
@@ -315,13 +451,18 @@ fn team(text: &str) -> Option<Club> {
     let (page, _) = link(text)?;
     let words = plain(text);
     let words = words.trim_start_matches('→').replace("(loan)", "");
-    let last = words.split_whitespace().last().unwrap_or_default();
+    let reserve = is_reserve(&words);
+    Some(Club { page, reserve })
+}
+
+/// Whether the name of a team is that of a second one, or of an academy.
+pub fn is_reserve(name: &str) -> bool {
+    let last = name.split_whitespace().last().unwrap_or_default();
     let marks = [
         "B", "II", "2", "C", "III", "U19", "U21", "U23", "U20", "U18",
     ];
     let named = ["Reserves", "Jong ", "Academy", " Youth"];
-    let reserve = marks.contains(&last) || named.iter().any(|n| words.contains(n));
-    Some(Club { page, reserve })
+    marks.contains(&last) || named.iter().any(|n| name.contains(n))
 }
 
 /// The table of his career, season by season.
@@ -509,29 +650,39 @@ const POSITIONS: [(&str, Position); 38] = {
 };
 
 /// What a page says for want of better, and the positions it may mean.
-const FAMILIES: [(&str, &[Position]); 3] = {
+const FAMILIES: [(&[&str], &[Position]); 3] = {
     use Position::*;
     [
-        ("defender", &[CentreBack, FullBack]),
         (
-            "midfielder",
+            &["defender", "abwehr", "verteidiger"],
+            &[CentreBack, FullBack],
+        ),
+        (
+            &["midfielder", "mittelfeld"],
             &[DefensiveMid, CentralMid, AttackingMid, WideMid, Winger],
         ),
-        ("forward", &[Striker, Winger]),
+        (
+            &["forward", "sturm", "stürmer", "angriff"],
+            &[Striker, Winger],
+        ),
     ]
 };
 
 fn family(word: &str) -> Option<&'static [Position]> {
-    FAMILIES.iter().find(|f| f.0 == word).map(|f| f.1)
+    FAMILIES.iter().find(|f| f.0.contains(&word)).map(|f| f.1)
 }
 
 /// The positions a box gives. One that only tells a family is the one of it that the page, `text`, names the most, or else
 /// the usual one: whether the first is better than that.
-fn exact_positions(place: &str, text: &str) -> (Vec<Position>, bool) {
+fn exact_positions(
+    place: &str,
+    text: &str,
+    words: &[(&'static str, Position)],
+) -> (Vec<Position>, bool) {
     let (mut found, mut exact) = (Vec::new(), false);
-    for (word, usual) in named(place, &POSITIONS) {
+    for (word, usual) in named(place, words) {
         let position = family(word).and_then(|may| {
-            let mut said = named(text, &POSITIONS);
+            let mut said = named(text, words);
             said.retain(|w| family(w.0).is_none());
             let times = |p: &Position| said.iter().filter(|w| w.1 == *p).count();
             let most = may.iter().map(times).max().filter(|most| *most > 0)?;
@@ -578,6 +729,50 @@ pub fn french_positions(text: &str, may: &[Position]) -> Option<(Vec<Position>, 
     let left = ["arrière gauche", "latéral gauche", "piston gauche"];
     Some((found, left.iter().any(|w| place.contains(w))))
 }
+
+/// Parts of words: "abwehr" and "abwehrspieler" tell the same.
+const GERMAN_POSITIONS: [(&str, Position); 37] = {
+    use Position::*;
+    [
+        ("torwart", Goalkeeper),
+        ("torhüter", Goalkeeper),
+        ("tor", Goalkeeper),
+        ("abwehr", CentreBack),
+        ("verteidiger", CentreBack),
+        ("innenverteidig", CentreBack),
+        ("außenverteidig", FullBack),
+        ("rechtsverteidig", FullBack),
+        ("linksverteidig", FullBack),
+        ("rechter verteidiger", FullBack),
+        ("linker verteidiger", FullBack),
+        ("rechten verteidiger", FullBack),
+        ("linken verteidiger", FullBack),
+        ("schienenspieler", FullBack),
+        ("mittelfeld", CentralMid),
+        ("zentrales mittelfeld", CentralMid),
+        ("zentralen mittelfeld", CentralMid),
+        ("zentraler mittelfeld", CentralMid),
+        ("defensives mittelfeld", DefensiveMid),
+        ("defensiven mittelfeld", DefensiveMid),
+        ("defensiver mittelfeld", DefensiveMid),
+        ("offensives mittelfeld", AttackingMid),
+        ("offensiven mittelfeld", AttackingMid),
+        ("offensiver mittelfeld", AttackingMid),
+        ("spielmacher", AttackingMid),
+        ("rechtes mittelfeld", WideMid),
+        ("linkes mittelfeld", WideMid),
+        ("flügel", Winger),
+        ("rechtsaußen", Winger),
+        ("linksaußen", Winger),
+        ("außenstürmer", Winger),
+        ("außenbahn", Winger),
+        ("sturm", Striker),
+        ("stürmer", Striker),
+        ("angriff", Striker),
+        ("mittelstürmer", Striker),
+        ("sturmspitze", Striker),
+    ]
+};
 
 /// The exact ones only: "défenseur" says no more than a page in English.
 const FRENCH_POSITIONS: [(&str, Position); 24] = {
@@ -738,6 +933,106 @@ mod tests {
         assert_eq!(lines[1].last_name, "Ové");
         assert_eq!((lines[1].birth, lines[1].until), (None, None));
         assert!(spanish_squad("== Plantilla ==").is_empty());
+    }
+
+    #[test]
+    fn a_squad_in_german_is_a_table_of_its_page() {
+        let line = |name: &str, born: &str| {
+            format!(
+                "|-\n| '''{{{{0}}}}1''' || {{{{ORV|#}}}} ||style=\"a\"| {name} || {born} || 2021 || 2027\n"
+            )
+        };
+        let text = ["== Ehemalige Spieler ==\n{|\n|-\n! Spieler !! Geboren\n|-\n| Vieux Vell || 1. Mai 1950\n|}\n\
+            === Kader 2026/27 ===\n{|\n|-\n! Nr. !! Nat. !! Spieler !! Geb.-Dat. !! im Verein seit !! Vertrag bis\n"
+            .to_owned(),
+ line("[[Ilo Tamar (Spieler)|Ilo Tamar]] {{Kapitän}}", "{{DatumZelle|2004-01-07}}"),
+            line("{{PersonZelle|Ossian|Vell Mar|k=Spieler, 2001}}", "28. März 2001 ({{Alter|2001|3|28}})"),
+            line("{{PersonZelle|Un|Inconnu|nl=1}}", "09.02.2006"),
+            line("{{PersonZelle|Ana|Bel|Bel Ana}}", "{{DatumZelle|9. September 1988|type=isoDate}}"),
+            "|}\n=== Zweiter Kader ===\n{|\n|-\n! Tor\n|-\n|\n{|\n|-\n| 1 || [[Tir Nam]] || [[FC Loin]]\n|}\n|}\n".to_owned()].concat();
+        let squad = german_squad(&text);
+        let told = |l: &SquadLine| {
+            let birth = l.birth.map(|b| b.ymd());
+            let page = l.page.clone().unwrap_or_default();
+            (
+                format!("{}/{}", l.first_name, l.last_name),
+                page,
+                birth,
+                l.until,
+            )
+        };
+        let told: Vec<_> = squad.iter().map(told).collect();
+        let one =
+            |name: &str, page: &str, birth, until| (name.to_owned(), page.to_owned(), birth, until);
+        assert_eq!(
+            told,
+            [
+                one(
+                    "Ilo/Tamar",
+                    "Ilo Tamar (Spieler)",
+                    Some((2004, 1, 7)),
+                    Some(2027)
+                ),
+                one(
+                    "Ossian/Vell Mar",
+                    "Ossian Vell Mar (Spieler, 2001)",
+                    Some((2001, 3, 28)),
+                    Some(2027)
+                ),
+                one("Un/Inconnu", "", Some((2006, 2, 9)), Some(2027)),
+                one("Ana/Bel", "Bel Ana", Some((1988, 9, 9)), Some(2027)),
+                // no table to read: the pages it leads to
+                one("Tir/Nam", "Tir Nam", None, None),
+                one("FC/Loin", "FC Loin", None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_page_in_german_tells_a_career() {
+        let text = "{{Infobox Fußballspieler\n| geburtstag = [[30. April]] [[2005]]\n| größe = 1,81 m\n\
+            | position = [[Außenverteidiger]] (links),<br />[[Mittelfeldspieler]]\n\
+            | vereine_tabelle = {{Team-Station|{{0|0000}}–2022|[[Alt]]|3 (0)}}\n\
+            {{Team-Station|2023–2025|[[Marine#Zweite|Marine II]]|40 {{0}}(2)}}\n\
+            {{Team-Station|2024|[[Dockers]]|4 (1)|leihe=1}}\n{{Team-Station|2026–|[[Phare]]|1 (0)}}\n\
+            | lgupdate = 2026-10-07\n}}";
+        let him = german_career(text, date(2026, 12, 1));
+        assert_eq!(him.birth, Some(date(2005, 4, 30)));
+        assert_eq!((him.height, him.left, him.exact), (Some(181), true, true));
+        assert_eq!(him.positions, [Position::FullBack, Position::CentralMid]);
+        assert_eq!(him.updated, Some(date(2026, 10, 7)));
+        let seasons: Vec<_> = (him.seasons.iter())
+            .map(|s| {
+                (
+                    s.year,
+                    s.club.page.as_str(),
+                    s.club.reserve,
+                    s.matches,
+                    s.goals,
+                )
+            })
+            .collect();
+        assert_eq!(
+            seasons,
+            [
+                (2023, "Marine", true, 20.0, 1.0),
+                (2024, "Marine", true, 20.0, 1.0),
+                (2024, "Dockers", false, 4.0, 1.0),
+                (2026, "Phare", false, 1.0, 0.0),
+            ]
+        );
+        let vague = german_career(
+            "{{Infobox Fußballspieler|position=[[Abwehrspieler|Abwehr]]}} Der Innenverteidiger spielt als Innenverteidiger.",
+            date(2026, 12, 1),
+        );
+        assert_eq!(
+            (vague.positions, vague.exact),
+            (vec![Position::CentreBack], true)
+        );
+        assert_eq!(
+            german_career("Ein Dorf.", date(2026, 12, 1)),
+            Career::default()
+        );
     }
 
     #[test]
@@ -902,7 +1197,7 @@ mod tests {
         assert_eq!(height("{{convert|6|ft|2|in}}"), Some(188));
         assert_eq!(height("?"), None);
         let text = "attacking midfielder, left winger, right wing-back / second striker";
-        let (both, _) = exact_positions(text, "");
+        let (both, _) = exact_positions(text, "", &POSITIONS);
         use Position::*;
         assert_eq!(both, [AttackingMid, Winger, FullBack, Striker]);
         assert_eq!(without_year("2019–20 Ligue Une"), "Ligue Une");

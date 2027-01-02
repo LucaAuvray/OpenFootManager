@@ -21,12 +21,15 @@ use ofm_world::{Foot, TeamKind};
 
 use estimate::{Estimate, Placed, Settled, Subject, settle};
 use fetch::{Library, Part};
-use people::{Career, Member, Season, career, squad};
+use people::{Career, Member, Season, SquadLine, career, squad};
 use results::{fixtures, grid, ratings};
 use survey::{ClubPage, Division, Survey};
 
 /// The files written; the rest of the content is not touched.
 const MADE: [&str; 2] = ["players.csv", "fixtures.csv"];
+
+/// Reads a squad in the text of a page.
+type ReadSquad = fn(&str) -> Vec<SquadLine>;
 
 /// What was made, and what to look at again.
 #[derive(Debug, Default)]
@@ -87,12 +90,18 @@ pub fn gather(
         dir: from.with_file_name("cache").join("es"),
         tell,
     });
+    let german = survey.german_wiki.as_deref().map(|wiki| Library {
+        wiki,
+        dir: from.with_file_name("cache").join("de"),
+        tell,
+    });
     let mut work = Work {
         from,
         survey: &survey,
         library,
         french,
         spanish,
+        german,
         estimate: Estimate::standard(),
         rules: &rules,
         report: Report::default(),
@@ -113,6 +122,7 @@ struct Work<'a> {
     library: Library<'a>,
     french: Option<Library<'a>>,
     spanish: Option<Library<'a>>,
+    german: Option<Library<'a>>,
     estimate: Estimate,
     rules: &'a RuleSet,
     report: Report,
@@ -141,7 +151,7 @@ struct Places {
     league_of: BTreeMap<String, String>,
 }
 
-impl Work<'_> {
+impl<'a> Work<'a> {
     fn players(&mut self) -> Result<Vec<PlayerLine>, String> {
         let survey = self.survey;
         let today = survey.today;
@@ -176,12 +186,26 @@ impl Work<'_> {
             let there = there.chain(clubs.iter().filter_map(|(_, c)| c.french_squad.clone()));
             french.fetch(&there.collect::<Vec<_>>(), Part::Whole)?;
         }
-        if let Some(spanish) = &self.spanish {
+        for (library, part, _) in self.others() {
             let pages: Vec<String> = clubs.iter().map(|(_, c)| c.page.clone()).collect();
-            self.library.fetch(&pages, Part::Spanish)?;
+            self.library.fetch(&pages, part)?;
             let there = pages.iter();
-            let there = there.filter_map(|p| Some(self.library.page(p, Part::Spanish)?.text));
-            spanish.fetch(&there.collect::<Vec<_>>(), Part::Whole)?;
+            let there = there.filter_map(|p| Some(self.library.page(p, part)?.text));
+            library.fetch(&there.collect::<Vec<_>>(), Part::Whole)?;
+        }
+        if let Some(german) = &self.german {
+            let mut pages = Vec::new();
+            for (members, (_, club)) in squads.iter().zip(&clubs) {
+                let lines = self.squad_elsewhere(club);
+                let apart = members.iter().filter(|m| self.page_of(m).is_none());
+                let own = apart.filter_map(|m| people::same_name(&m.name, &lines)?.page.clone());
+                pages.extend(own);
+            }
+            german.fetch(&pages, Part::Whole)?;
+            let careers = pages.iter().filter_map(|p| german.page(p, Part::Whole));
+            let careers = careers.map(|p| people::german_career(&p.text, today));
+            let there = careers.flat_map(|c| c.seasons).map(|s| s.club.page);
+            german.fetch(&there.collect::<Vec<_>>(), Part::English)?;
         }
         let mut squads: Vec<Vec<Found>> = (squads.into_iter().zip(&clubs))
             .map(|(members, (_, club))| self.known(members, club, today))
@@ -198,6 +222,52 @@ impl Work<'_> {
             (self.report.warnings).push(format!("correction sans joueur : {}", wrong.player));
         }
         Ok(lines)
+    }
+
+    /// The wikis whose squads are read from the page of each club, and how.
+    fn others(&self) -> Vec<(&Library<'a>, Part, ReadSquad)> {
+        let spanish = self.spanish.iter();
+        let spanish = spanish.map(|l| (l, Part::Spanish, people::spanish_squad as ReadSquad));
+        let german = self.german.iter();
+        let german = german.map(|l| (l, Part::German, people::german_squad as ReadSquad));
+        spanish.chain(german).collect()
+    }
+
+    /// The squad of a club in another language than English: the last one that has it.
+    fn squad_elsewhere(&self, club: &ClubPage) -> Vec<SquadLine> {
+        let apart = club.french_squad.as_ref();
+        let lines = match apart.zip(self.french.as_ref()) {
+            Some((title, french)) => french.page(title, Part::Whole),
+            None => self.page_in_french(&club.page),
+        };
+        let mut lines = lines.map_or_else(Vec::new, |p| people::french_squad(&p.text));
+        for (library, part, squad) in self.others() {
+            let title = self.library.page(&club.page, part);
+            let page = title.and_then(|t| library.page(&t.text, Part::Whole));
+            let own = page.map_or_else(Vec::new, |p| squad(&p.text));
+            if !own.is_empty() {
+                lines = own;
+            }
+        }
+        lines
+    }
+
+    /// His page in English; without a link, a page under his name is that of someone else.
+    fn page_of(&self, member: &Member) -> Option<fetch::Page> {
+        self.library.page(member.page.as_deref()?, Part::Whole)
+    }
+
+    /// The career of someone without a page in English, his clubs by their titles in English.
+    fn german_career(&self, line: Option<&SquadLine>, today: Date) -> Option<Career> {
+        let german = self.german.as_ref()?;
+        let page = german.page(line?.page.as_ref()?, Part::Whole)?;
+        let mut career = people::german_career(&page.text, today);
+        for season in &mut career.seasons {
+            if let Some(there) = german.page(&season.club.page, Part::English) {
+                season.club.page = there.text;
+            }
+        }
+        Some(career)
     }
 
     fn title_in_french(&self, page: &str) -> Option<String> {
@@ -250,22 +320,9 @@ impl Work<'_> {
     /// The members of a squad whose pages say enough.
     fn known(&mut self, members: Vec<Member>, club: &ClubPage, today: Date) -> Vec<Found> {
         let mut found: Vec<Found> = Vec::new();
-        let apart = club.french_squad.as_ref();
-        let lines = match apart.zip(self.french.as_ref()) {
-            Some((title, french)) => french.page(title, Part::Whole),
-            None => self.page_in_french(&club.page),
-        };
-        let mut lines = lines.map_or_else(Vec::new, |p| people::french_squad(&p.text));
-        if let Some(spanish) = &self.spanish {
-            let title = self.library.page(&club.page, Part::Spanish);
-            let page = title.and_then(|t| spanish.page(&t.text, Part::Whole));
-            let own = page.map_or_else(Vec::new, |p| people::spanish_squad(&p.text));
-            if !own.is_empty() {
-                lines = own;
-            }
-        }
-        if (self.french.is_some() || self.spanish.is_some()) && lines.is_empty() {
-            let say = "aucun effectif en français ni en espagnol";
+        let lines = self.squad_elsewhere(club);
+        if (self.french.is_some() || !self.others().is_empty()) && lines.is_empty() {
+            let say = "aucun effectif dans une autre langue que l'anglais";
             (self.report.warnings).push(format!("{} : {say}", club.name));
         }
         for member in members {
@@ -274,18 +331,19 @@ impl Work<'_> {
             if fix.is_some_and(|c| c.leave_out) {
                 continue;
             }
-            // without a link, a page under his name is that of someone else
             let own = member.page.as_deref();
-            let page = own.and_then(|own| self.library.page(own, Part::Whole));
-            let mut career = page.map_or_else(Career::default, |p| career(&p.text, today));
             let line = people::same_name(&member.name, &lines);
+            let mut career = match self.page_of(&member) {
+                Some(page) => career(&page.text, today),
+                None => self.german_career(line, today).unwrap_or_default(),
+            };
             let birth = fix.and_then(|c| c.birth).or(career.birth);
             let Some(birth) = birth.or(line.and_then(|l| l.birth)) else {
                 let who = format!("{} ({})", member.name, club.name);
                 self.report.left_out.push(who);
                 continue;
             };
-            // the line in French knows where the first name ends
+            // the line in another language knows where the first name ends
             let names = line.map(|l| (l.first_name.clone(), l.last_name.clone()));
             let same = |(first, last): &(String, String)| {
                 simple(&format!("{first} {last}")) == simple(&member.name)
@@ -431,8 +489,8 @@ impl Work<'_> {
         let own = places.clubs.get(&club).filter(|_| {
             recent && !season.club.reserve && Some(league) == places.league_of.get(&club)
         });
-        // a reserve team plays somewhere under its club
-        let under = named.is_none() && season.club.reserve;
+        // a reserve team plays somewhere under its club, unless a page of its own tells its league
+        let under = named.is_none() && season.club.reserve && !people::is_reserve(&club);
         let level = own.copied().unwrap_or(level) + if under { self.estimate.reserve } else { 0 };
         Some(Placed {
             season,

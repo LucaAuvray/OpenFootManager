@@ -31,6 +31,9 @@ pub enum Part {
     French,
     /// And on the one in Spanish.
     Spanish,
+    German,
+    /// From another wiki, that of the one in English.
+    English,
 }
 
 pub struct Page {
@@ -120,6 +123,8 @@ impl Library<'_> {
                 Part::Lead => "revisions&rvprop=content&rvslots=main&rvsection=0",
                 Part::French => "langlinks&lllang=fr&lllimit=max",
                 Part::Spanish => "langlinks&lllang=es&lllimit=max",
+                Part::German => "langlinks&lllang=de&lllimit=max",
+                Part::English => "langlinks&lllang=en&lllimit=max",
             },
             asked.join("%7C"),
         );
@@ -174,6 +179,8 @@ fn name_of(title: &str, part: Part) -> String {
         Part::Lead => "intro",
         Part::French => "fr",
         Part::Spanish => "es",
+        Part::German => "de",
+        Part::English => "en",
     };
     format!("{kind}-{}.txt", encoded(title))
 }
