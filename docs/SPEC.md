@@ -370,6 +370,12 @@ Formats de base en place depuis le jalon 1a, assemblés par les profils de natio
 - **réserve de jeunes** (jalon 20) : un profil peut fermer ses premières divisions à toutes les équipes réserves, et dire l'âge de leurs joueurs, avec
   quelques places pour de plus âgés. L'âge se compte au premier jour de la saison ; une réserve ne signe ni ne prolonge au-delà de ses places ;
 - **supercoupe chez l'adversaire du champion** (jalon 20), et le même week-end que la coupe si ses deux clubs y ont une autre date ;
+- **division en deux phases** (jalon 21) : la dernière division joue d'abord ses groupes, puis des poules qui mêlent les groupes, chacune avec les places
+  qu'un profil lui donne et, au besoin, des points de départ. La première poule décide des montées et du barrage ; la place d'un club dans la saison
+  reste celle de son groupe, et c'est elle que sa direction juge ;
+- **coupe réservée aux meilleurs** (jalon 21) : les premiers de chaque division de la saison passée, dans un tableau fixe dont les tours peuvent se suivre
+  en quelques jours ;
+- **stade de la supercoupe et de la seconde coupe** (jalon 21), quand ce n'est pas le stade national ;
 - **stade national** : il accueille les finales et la sélection ; sans lui, le plus grand stade de club le fait.
 
 Formats continentaux du jalon 1b, sur le modèle du système européen réel actuel (conception
@@ -810,6 +816,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 18 | Des groupes et des équipes réserves | sur un pays inventé de trois divisions (20, 22 et deux groupes de 20) et huit saisons : tailles constantes, le premier de chaque groupe monte avec les deux vainqueurs d'un barrage croisé ; aucune réserve en coupe ni dans la division de son club ; la coupe a 32 clubs au tour où entrent ceux de la supercoupe, et les plus gros y tirent les plus petits ; même graine, même monde |
 | 19 | Des barrages dans les deux sens et une coupe à tableau | sur un pays inventé de trois divisions (20, 20 et trois groupes de 20) et dix saisons : tailles constantes ; le barrage de montée suit son tableau ou n'a pas lieu à quinze points d'écart, celui de maintien à cinq ; vingt-huit clubs jouent la dernière montée de la troisième division, le vainqueur de leur coupe avec eux ; la coupe suit les numéros de la saison passée ; un match d'appui à égalité de points avant tout critère ; clubs d'un même stade jamais ensemble chez eux ; même graine, même monde, reprise comprise |
 | 20 | Une coupe à deux chapeaux et des réserves de jeunes | sur un pays inventé de trois divisions (18, 18 et 20) et dix saisons : tailles constantes ; aucune réserve au-dessus de la troisième division, ni plus de trois joueurs trop âgés marché fermé ; chaque tour de coupe suit ses chapeaux et ses terrains ; la supercoupe chez l'adversaire du champion, le week-end du premier tour ; le barrage commence chez le club désigné ; même graine, même monde, reprise comprise |
+| 21 | Une division en deux phases et une coupe réservée | sur un pays inventé de trois divisions (18, 18 et 20) et huit saisons : tailles constantes ; chaque poule a ses clubs et ses points de départ ; la première phase finit avant la seconde, la seconde avant le barrage ; montées et barrage viennent de la première poule ; la coupe de la ligue a ses huit clubs et son tableau, les clubs européens entrent au tour des 32, chaque finale a son stade ; même graine, même monde, reprise comprise |
 
 ---
 

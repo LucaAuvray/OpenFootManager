@@ -37,7 +37,12 @@ facultatif : sans ces clés, une graine donne exactement les mêmes résultats q
 - **Coupe réservée** : les numéros suivent les divisions, puis les places de la saison passée, sans équipe réserve. La première saison les
   prend dans `cup_rank` (`clubs.csv`) ; ce qui manque va aux mieux classés connus, puis aux plus réputés de la division.
 - **Coupe nationale avec clubs européens** : comme pour la coupe de la ligue, les participants sont fixés au premier tirage, une fois la
-  saison continentale ouverte. Personne n'est exempté d'office au premier tour : les derniers appariés du tirage passent.
+  saison continentale ouverte. Personne n'est exempté d'office au premier tour : les derniers appariés du tirage passent. Au tour
+  où ils entrent, deux clubs européens peuvent se rencontrer, comme cette saison au vrai quatrième tour ; dans la coupe de la ligue, le
+  jeu continue de les séparer.
+- **La direction juge la place dans le groupe**, comme avant : un club qui manque la poule de montée de peu, puis gagne la sienne, garde le
+  jugement de sa première phase. L'objectif annoncé en début de saison parle de ce classement-là.
+- **Clubs européens et supercoupe** : `continental_round` et `supercup_round` ne vont pas ensemble, un club ne peut pas entrer à deux tours.
 - **Un tour de tableau sans attendre** : rien à tirer au sort, donc les matchs naissent le lendemain du tour précédent si la semaine habituelle
   n'y est pas. Il faut le repos minimum entre les deux dates.
 
@@ -57,3 +62,29 @@ barrages, montées et barrage viennent de la première poule, la coupe de la lig
 entrent au bon tour, les finales ont leurs stades, et deux exécutions donnent le même monde.
 `crates/ofm-content/tests/milestone21.rs` : les stades et `cup_rank` lus, écrits et refusés où il faut. Hors du dépôt : les trois
 divisions du pays, leurs clubs, leurs joueurs et leur calendrier.
+
+## Résultats
+
+Dans le dépôt, le critère tient sur huit saisons. Sans les nouvelles clés, calendriers, effectifs, comptes et transferts d'une saison et
+d'un mois sont ceux d'avant, sur le pays de démonstration comme sur les cinq pays réels déjà faits. Les deux empreintes changent avec le
+numéro du format et les clés nouvelles des règles.
+
+Hors du dépôt, avec le contenu réel :
+
+- aucun des 1 584 joueurs donnés ne manque ; aucun en double avec les cinq autres pays ;
+- sur seize graines, le calendrier de la première division se joue à 302 matchs sur 306 à sa vraie date, les autres un ou deux jours à côté, pour
+  le repos autour de la coupe de la ligue ;
+- six saisons sur deux graines : tailles constantes, aucune réserve en coupe ni au-dessus de son club ;
+- les six pays réels jouent ensemble : une saison en dix secondes, 3,8 Mo après six saisons ;
+- quatre des cinq places européennes sont les vraies. Le deuxième du championnat passe par un tour préliminaire, alors qu'il est entré
+  directement en phase de ligue : il y a reçu la place libre du tenant de la deuxième coupe, qui va au meilleur coefficient. Le jeu a cette
+  règle, mais les coefficients des clubs y sont inventés, et un autre la reçoit. Un contenu ne peut pas encore les donner ;
+- corrélation de rang avec le niveau sur seize graines : 0,95 en première division, **0,59** en deuxième, 0,83 et 0,93 dans les groupes de la
+  troisième. Les dix-huit clubs de la deuxième tiennent en un point de niveau, et un joueur sur trois y est peu connu.
+
+Seul dans un petit monde, le pays a le rang de force 1 : ses clubs y gagnent trois à quatre fois trop. Avec les cinq autres, ou dans un monde
+complet, il est septième et les comptes redeviennent plausibles.
+
+Le contenu réel a trouvé deux défauts : le tirage de la coupe nationale séparait les clubs européens, et une correction du relevé visait tous
+les joueurs du même nom (elle peut maintenant dire le club). Un tiers des joueurs, 528, n'a de date de naissance dans aucune source libre : leur
+année est estimée, au 1er janvier, et la correction de chacun le dit.

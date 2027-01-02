@@ -1,6 +1,6 @@
 # Format de sauvegarde
 
-Code : `crates/ofm-world/src/save.rs`. Version du format : **20**.
+Code : `crates/ofm-world/src/save.rs`. Version du format : **25**.
 
 Une sauvegarde contient le monde canonique et rien d'autre. Les index dérivés (équipes d'un club,
 contrats d'une personne…) ne sont jamais écrits : ils sont reconstruits au chargement.
@@ -162,6 +162,9 @@ avec la première version publique.
 
 ## Historique
 
+- **Version 25** (jalon 21) : `CompetitionKind` gagne `SecondStage`, une poule de la seconde phase d'une division, et `Competition` gagne `stadium`, le
+  stade de ses matchs neutres quand ce n'est pas celui du pays. Les règles gagnent la division en deux phases et ses dates, la coupe réservée aux
+  meilleurs, la fin de l'avantage du terrain au plus petit, et le pas le plus court entre deux suspensions pour cartons jaunes.
 - **Version 24** (jalon 20) : les règles gagnent la coupe à deux chapeaux, l'âge des joueurs d'une équipe réserve et la plus haute division où elle
   joue, la supercoupe chez l'adversaire du champion et sa seconde date de coupe, l'ordre des manches d'un barrage, et un départage.
 - **Version 23** (jalon 19) : `CompetitionKind` gagne `Playout`, le barrage de maintien. Les règles gagnent la coupe à
