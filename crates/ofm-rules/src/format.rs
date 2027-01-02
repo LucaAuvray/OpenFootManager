@@ -200,6 +200,24 @@ pub fn draw_unequal(ranked: &[(u16, u32)], rng: &mut Rng) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// Draws each club of the smaller pot against one of the other, then those left in the bigger one between themselves. In
+/// a tie between both pots, the club of the second one is at home.
+pub fn draw_pots(first: &[u32], second: &[u32], rng: &mut Rng) -> Vec<(u32, u32)> {
+    let [first, second] = [first, second].map(|pot| {
+        let mut order = pot.to_vec();
+        for i in (1..order.len()).rev() {
+            order.swap(i, rng.below(i as u32 + 1) as usize);
+        }
+        order
+    });
+    let across = first.len().min(second.len());
+    let left = first[across..].as_chunks().0.iter();
+    let left = left.chain(second[across..].as_chunks().0);
+    (second.iter().copied().zip(first.iter().copied()))
+        .chain(left.map(|&[a, b]| (a, b)))
+        .collect()
+}
+
 /// Draws the clubs of a region between themselves, as far as their number allows; each has its region. The first of a
 /// pair is at home.
 pub fn draw_regional(teams: &[(u8, u32)], rng: &mut Rng) -> Vec<(u32, u32)> {
@@ -442,6 +460,38 @@ mod seeded_tie_tests {
 mod tests {
     use super::*;
     use ofm_core::Date;
+
+    #[test]
+    fn a_club_of_one_pot_meets_one_of_the_other() {
+        let side = |t: u32| u8::from(t > 100);
+        for (first, second) in [(8, 8), (10, 4), (3, 9), (6, 0), (0, 6), (5, 2)] {
+            let pots = [
+                (1..=first).collect::<Vec<u32>>(),
+                (101..=100 + second).collect(),
+            ];
+            let draw = |seed| draw_pots(&pots[0], &pots[1], &mut Rng::from_seed(seed));
+            let pairs = draw(7);
+            assert_eq!(pairs, draw(7));
+            assert_eq!(
+                pairs.len() as u32,
+                (first + second) / 2,
+                "{first} et {second}"
+            );
+            let mut drawn: Vec<u32> = pairs.iter().flat_map(|&(a, b)| [a, b]).collect();
+            drawn.sort_unstable();
+            drawn.dedup();
+            assert_eq!(drawn.len(), 2 * pairs.len());
+            // as many as the smaller pot has clubs come first, the second pot at home; the others are all of one pot
+            let across = first.min(second) as usize;
+            assert!(
+                pairs[..across]
+                    .iter()
+                    .all(|&(a, b)| (side(a), side(b)) == (1, 0))
+            );
+            assert!(pairs[across..].iter().all(|&(a, b)| side(a) == side(b)));
+            assert!(pairs.len() < 2 || (8..40).any(|seed| draw(seed) != pairs));
+        }
+    }
 
     const COMPACT: Pyramid = Pyramid {
         top: 18,

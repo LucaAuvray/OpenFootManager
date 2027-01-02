@@ -4,8 +4,10 @@ use std::cmp::Reverse;
 
 use ofm_core::Date;
 use ofm_match::familiarity_factor;
-use ofm_rules::{Position, Shape};
+use ofm_rules::{Position, Registration, Shape};
 use ofm_world::{ClubId, ContractId, ContractKind, NationId, PersonId, TeamKind, World, share};
+
+use super::{profile, season_start};
 
 /// What a player is to his club.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -68,6 +70,8 @@ pub(crate) struct Squad {
     /// Players its formation starts in each position, and those it wants there.
     starters: Shape,
     depth: Shape,
+    /// Who it may register, and since when the age of its players counts.
+    limits: (Registration, Date),
 }
 
 /// A place to fill.
@@ -97,11 +101,40 @@ fn seat(w: &World, starters: &Shape, person: PersonId, level: i32) -> (Position,
     (at, ((level + suited) as f32 * kept) as i32)
 }
 
+/// Whether its nation has other limits for the reserve teams, and a club is one.
+fn is_limited_reserve(w: &World, club: ClubId, nation: NationId) -> bool {
+    w.clubs[club.index()].parent.is_some() && profile(w, nation).registration().reserves.is_some()
+}
+
+/// Who a club may register on a day, and the day the age of its players is theirs: that day, or the first one of the
+/// season in a reserve team with its own limits.
+pub(super) fn limits(w: &World, club: ClubId, nation: NationId, on: Date) -> (Registration, Date) {
+    let rules = profile(w, nation).registration();
+    match rules
+        .reserves
+        .filter(|_| is_limited_reserve(w, club, nation))
+    {
+        Some(own) => {
+            let limits = Registration {
+                squad: own.over,
+                free_age: own.free_age,
+                foreigners: own.over,
+                ..rules
+            };
+            (limits, season_start(w, nation, on))
+        }
+        None => (rules, on),
+    }
+}
+
 /// Whether a player takes one of the places of a club: old enough, and foreign or not.
-fn registration(w: &World, person: PersonId, nation: NationId, on: Date) -> (bool, bool) {
+fn registration(
+    w: &World,
+    person: PersonId,
+    nation: NationId,
+    (rules, on): (Registration, Date),
+) -> (bool, bool) {
     let p = &w.persons[person.index()];
-    let profile = w.nations[nation.index()].profile;
-    let rules = w.rules.profiles[usize::from(profile)].registration();
     let counts = p.birth.age_on(on) > i32::from(rules.free_age);
     (counts, counts && p.nation != nation)
 }
@@ -113,6 +146,7 @@ impl Squad {
         let nation = w.nation_of_team(senior);
         let system = &w.rules.tactics.formations[w.system_of(club, on)];
         let (starters, depth) = (system.places(), system.squad(rules.keepers, rules.outfield));
+        let limits = limits(w, club, nation, on);
         let mut members = Vec::with_capacity(32);
         let (mut players, mut others) = (0, 0);
         for &team in w.teams_of_club(club) {
@@ -132,7 +166,7 @@ impl Squad {
                 }
                 players += cost;
                 if lent.is_none() {
-                    let (registered, foreign) = registration(w, c.person, nation, on);
+                    let (registered, foreign) = registration(w, c.person, nation, limits);
                     let (position, here) = seat(w, &starters, c.person, p.ability(&w.rules));
                     members.push(Member {
                         person: c.person,
@@ -166,7 +200,12 @@ impl Squad {
             scale: ((budget - others) * 1_000 / (paid + missing).max(1)).clamp(600, 1_500),
             starters,
             depth,
+            limits,
         }
+    }
+
+    pub fn limits(&self) -> Registration {
+        self.limits.0
     }
 
     pub fn at(&self, position: Position) -> &[Member] {
@@ -199,15 +238,26 @@ impl Squad {
         self.at(position).len() < self.depth[position as usize].into()
     }
 
-    /// Seasons it offers at most.
-    pub fn longest(&self, w: &World) -> i32 {
-        w.rules.market.years_by_level.at(i64::from(self.target)) as i32
+    /// Seasons it offers a player at most, from `start` on: a reserve team, those before he is too old for it.
+    pub fn longest(&self, w: &World, person: PersonId, start: Date) -> i32 {
+        let most = w.rules.market.years_by_level.at(i64::from(self.target)) as i32;
+        if !is_limited_reserve(w, self.club, self.nation) {
+            return most;
+        }
+        let (rules, on) = limits(w, self.club, self.nation, start);
+        let young = i32::from(rules.free_age) - w.persons[person.index()].birth.age_on(on) + 1;
+        if young > 0 { most.min(young) } else { most }
+    }
+
+    /// Whether a reserve team with its own limits has no place for a player who is too old for it.
+    pub fn outgrown(&self, w: &World, person: PersonId, on: Date) -> bool {
+        is_limited_reserve(w, self.club, self.nation) && !self.can_register(w, person, on)
     }
 
     /// One more player signs for `wage`.
     pub fn add(&mut self, w: &World, person: PersonId, contract: ContractId, wage: i64, on: Date) {
         let p = &w.persons[person.index()];
-        let (registered, foreign) = registration(w, person, self.nation, on);
+        let (registered, foreign) = registration(w, person, self.nation, self.limits);
         let (position, here) = seat(w, &self.starters, person, p.ability(&w.rules));
         let m = Member {
             person,
@@ -308,9 +358,9 @@ impl Squad {
 
     /// Whether one more player fits in the squad and in the lists of the competition.
     pub fn can_register(&self, w: &World, person: PersonId, on: Date) -> bool {
-        let profile = w.nations[self.nation.index()].profile;
-        let rules = w.rules.profiles[usize::from(profile)].registration();
-        let (counts, foreign) = registration(w, person, self.nation, on);
+        let limits = limits(w, self.club, self.nation, on);
+        let rules = limits.0;
+        let (counts, foreign) = registration(w, person, self.nation, limits);
         let count = |f: fn(&Member) -> bool| self.members.iter().filter(|m| f(m)).count();
         self.members.len() < usize::from(w.rules.market.squad[1])
             && (!counts || count(|m| m.registered) < usize::from(rules.squad))

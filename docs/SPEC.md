@@ -107,7 +107,8 @@ regroupement se font sur les identifiants et les index, jamais sur les chaînes.
 - Les **divisions inférieures** peuvent avoir leurs propres dates (jalon 17) : elles commencent et finissent plus tôt que
   l'élite, jouent en semaine même les semaines de coupe d'Europe, et leurs barrages se jouent pendant que l'élite finit. Un
   championnat peut aussi jouer pendant les pauses internationales, sans les joueurs appelés (jalon 18). Chaque division peut avoir ses
-  dates, et deux clubs d'un même stade ne reçoivent pas à la même journée (jalon 19).
+  dates, et deux clubs d'un même stade ne reçoivent pas à la même journée (jalon 19). Un barrage peut opposer deux divisions qui n'ont pas les mêmes
+  dates, si le championnat de celle du haut finit avant lui (jalon 20).
 - Une saison commence le lendemain de la précédente. Un modèle impossible à tenir est refusé à la création de la
   partie, pas en cours de saison.
 
@@ -364,6 +365,11 @@ Formats de base en place depuis le jalon 1a, assemblés par les profils de natio
 - **coupe à tableau** (jalon 19) : ses numéros suivent la saison passée, le tenant d'abord, et toutes ses affiches possibles sont connues avant la
   saison ; les derniers numéros sont pour des clubs invités de la division d'en dessous. Une seconde coupe peut être **réservée à une
   division**, entre voisins aux premiers tours ;
+- **coupe à deux chapeaux** (jalon 20) : au premier tour, les mieux classés de la saison passée tirent les autres, qui reçoivent ; au deuxième, les
+  clubs des premières divisions tirent ceux d'en dessous, qui reçoivent ensuite toujours. Ce qui reste d'un chapeau plus grand se tire entre soi ;
+- **réserve de jeunes** (jalon 20) : un profil peut fermer ses premières divisions à toutes les équipes réserves, et dire l'âge de leurs joueurs, avec
+  quelques places pour de plus âgés. L'âge se compte au premier jour de la saison ; une réserve ne signe ni ne prolonge au-delà de ses places ;
+- **supercoupe chez l'adversaire du champion** (jalon 20), et le même week-end que la coupe si ses deux clubs y ont une autre date ;
 - **stade national** : il accueille les finales et la sélection ; sans lui, le plus grand stade de club le fait.
 
 Formats continentaux du jalon 1b, sur le modèle du système européen réel actuel (conception
@@ -803,6 +809,7 @@ L'adresse doit être joignable : réseau local, VPN ou port ouvert, en IPv4. Hô
 | 17 | Un pays à deux coupes | sur un pays inventé de cinq divisions (116 clubs) et trois saisons : chaque division joue toutes ses journées entre ses dates, les barrages du bas finissent avant l'élite ; la coupe de la ligue a 32 clubs au tour où entrent les européens, quel que soit leur nombre, et son vainqueur a sa place ou la rend ; la coupe nationale est pleine au troisième tour ; finales au stade national ; les places européennes de la première saison sont celles que disent les faits donnés |
 | 18 | Des groupes et des équipes réserves | sur un pays inventé de trois divisions (20, 22 et deux groupes de 20) et huit saisons : tailles constantes, le premier de chaque groupe monte avec les deux vainqueurs d'un barrage croisé ; aucune réserve en coupe ni dans la division de son club ; la coupe a 32 clubs au tour où entrent ceux de la supercoupe, et les plus gros y tirent les plus petits ; même graine, même monde |
 | 19 | Des barrages dans les deux sens et une coupe à tableau | sur un pays inventé de trois divisions (20, 20 et trois groupes de 20) et dix saisons : tailles constantes ; le barrage de montée suit son tableau ou n'a pas lieu à quinze points d'écart, celui de maintien à cinq ; vingt-huit clubs jouent la dernière montée de la troisième division, le vainqueur de leur coupe avec eux ; la coupe suit les numéros de la saison passée ; un match d'appui à égalité de points avant tout critère ; clubs d'un même stade jamais ensemble chez eux ; même graine, même monde, reprise comprise |
+| 20 | Une coupe à deux chapeaux et des réserves de jeunes | sur un pays inventé de trois divisions (18, 18 et 20) et dix saisons : tailles constantes ; aucune réserve au-dessus de la troisième division, ni plus de trois joueurs trop âgés marché fermé ; chaque tour de coupe suit ses chapeaux et ses terrains ; la supercoupe chez l'adversaire du champion, le week-end du premier tour ; le barrage commence chez le club désigné ; même graine, même monde, reprise comprise |
 
 ---
 

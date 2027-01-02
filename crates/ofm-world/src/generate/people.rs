@@ -253,6 +253,11 @@ pub(crate) fn add_club_people(
         (senior, system.squad(SENIORS.0, SENIORS.1), longest),
         (u19, tactics.common_squad(UNDER_19S.0, UNDER_19S.1), 3),
     ];
+    // the oldest an invented player of a reserve team may be
+    let profile = usize::from(w.nations[ctx.nation.index()].profile);
+    let young = (club.and_then(|c| c.reserve_of.as_ref()))
+        .and(w.rules.profiles[profile].registration().reserves)
+        .map(|own| own.free_age.into());
     for (team, shape, max_years) in squads {
         let kind = w.teams[team.index()].kind;
         let whole =
@@ -278,13 +283,17 @@ pub(crate) fn add_club_people(
             for _ in there..wanted {
                 let nation = club_nationality(rng, ctx);
                 let names = ctx.pools[nation.index()].draw(rng);
-                let age = if team == u19 {
-                    rng.range(15, 18)
-                } else {
-                    senior_age(rng)
+                let age = match young {
+                    _ if team == u19 => rng.range(15, 18),
+                    Some(oldest) => rng.range(18, oldest),
+                    None => senior_age(rng),
                 };
                 let mut p = person(rng, names, nation, Role::Player, age, ctx.start);
-                let own = club_level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
+                let mut own = club_level + rng.range(-PLAYER_SPREAD_TENTHS, PLAYER_SPREAD_TENTHS);
+                if young.is_some() && team == senior {
+                    // as good as the others of its division, young as they are
+                    own -= by_age(&LEVEL_BY_AGE, age);
+                }
                 fill_player(&mut p, &w.rules, rng, position, own, age);
                 let wage = first_wage(w, rng, &p, team == u19);
                 sign(w, rng, p, team, max_years, wage, ctx);

@@ -1,0 +1,24 @@
+# Profil d'essai : des équipes réserves tenues à la dernière division et faites de jeunes, une coupe à deux chapeaux, une
+# supercoupe chez l'adversaire du champion, et un barrage dont le club du haut reçoit la première manche.
+name = "two-pots"
+tie_breakers = ["goal_difference", "goals_for", "head_to_head_points", "head_to_head_goal_difference", "head_to_head_away_goals", "away_goals_for"]
+last_resort = "decider"
+pyramid = { top = 18, lower = 18, min = 10 }
+reserves_from = 3
+registration = { squad = 30, free_age = 21, foreigners = 30, loans = 6, loans_per_club = 3, clubs_per_season = 3, reserves = { free_age = 22, over = 3 } }
+supercup = { format = "two", timing = "opening", at_challenger = true }
+
+[cup]
+entry_rounds = [1]
+full = { round = 2, clubs = 32 }
+pots = { best = 32, divisions = 2 }
+
+[[boundaries]]
+down = 2
+up = 2
+playoff = [{ seats = [{ side = "upper", rank = -3 }, { side = "lower", rank = 3 }], legs = 2, better_ranked_opens = true }]
+
+[[boundaries]]
+down = 2
+up = 2
+playoff = [{ seats = [{ side = "upper", rank = -3 }, { side = "lower", rank = 3 }], legs = 2 }]

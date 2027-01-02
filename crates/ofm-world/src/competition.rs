@@ -220,7 +220,7 @@ impl World {
             supercup_teams(&league, &cup, &profile.supercup)
         });
         let supercup_round = profile.cup.supercup_round;
-        let bracket = profile.cup.bracket.is_some();
+        let numbered = profile.cup.bracket.is_some() || profile.cup.pots.is_some();
         // the editions of a division are those of its groups, in order
         let mut leagues: Vec<_> = (tiers.iter().enumerate())
             .map(|(d, teams)| {
@@ -245,8 +245,8 @@ impl World {
                     let teams = group.into_iter().map(|t| (t, 1, tier as u16));
                     self.add_edition_with(competition, season, teams);
                 }
-                // the numbers of a bracket are those of tables: the simulation gives them
-                CompetitionKind::Cup if tier == 0 && !bracket => {
+                // the numbers of a bracket, or of two pots, are those of tables: the simulation gives them
+                CompetitionKind::Cup if tier == 0 && !numbered => {
                     let mut entries = Vec::new();
                     for ((teams, &round), division) in tiers.iter().zip(&cup_rounds).zip(1..) {
                         for &t in teams.iter().filter(|t| self.parent_of(**t).is_none()) {

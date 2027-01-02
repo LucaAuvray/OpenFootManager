@@ -317,5 +317,8 @@ fn what_cannot_be_played_is_refused() {
          {{ side = \"lower\", rank = 3 }}], legs = 1 }}]\n[[boundaries]]\n{after}"
     );
     let e = refusal(&upper, &SIZES).unwrap_err();
-    assert!(e.contains("divisions 1 et 2") && e.contains("dates"), "{e}");
+    assert!(
+        e.contains("divisions 1 et 2") && e.contains("avant la fin"),
+        "{e}"
+    );
 }

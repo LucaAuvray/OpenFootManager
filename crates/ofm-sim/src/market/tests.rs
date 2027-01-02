@@ -1,4 +1,4 @@
-use ofm_rules::{Attr, Curve, Position};
+use ofm_rules::{Attr, Curve, Position, ReserveAge};
 use ofm_world::{
     Breach, ClauseKind, Contract, GenParams, Line, Marks, Penalty, Sanction, WorldSize, to_bytes,
 };
@@ -1029,6 +1029,45 @@ fn a_player_changes_club_twice_a_season_at_most() {
         });
     }
     assert!(!stands(&w, &deal), "un quatrième club");
+}
+
+#[test]
+fn a_reserve_team_has_few_players_over_its_age() {
+    let mut w = world_on(d(2026, 8, 31));
+    let profile = usize::from(w.nations[0].profile);
+    let rules = w.rules.profiles[profile].registration.as_mut().unwrap();
+    rules.reserves = Some(ReserveAge {
+        free_age: 22,
+        over: 3,
+    });
+    let members = squad(&w, A).members;
+    let born = |w: &mut World, m: &Member, birth| w.persons[m.person.index()].birth = birth;
+    // one is 23 the day the season starts, the others the day after
+    let (old, young) = (d(2003, 7, 1), d(2003, 7, 2));
+    for (i, m) in members.iter().enumerate() {
+        born(&mut w, m, if i < 5 { old } else { young });
+    }
+    let older = |w: &World| {
+        let squad = squad(w, A);
+        squad.members.iter().filter(|m| m.registered).count()
+    };
+    let start = d(2027, 7, 1);
+    let longest = |w: &World, m: &Member| Squad::new(w, A, start).longest(w, m.person, start);
+    // the same players in a team that is nobody's reserves
+    assert_eq!(older(&w), members.len());
+    let usual = longest(&w, &members[6]);
+    w.clubs[A.index()].parent = Some(B);
+    assert_eq!(older(&w), 5);
+    born(&mut w, &members[6], d(2005, 8, 1));
+    assert!(usual > 2);
+    assert_eq!(longest(&w, &members[6]), 2, "21 puis 22 ans");
+    assert!(!squad(&w, A).can_register(&w, members[0].person, d(2026, 9, 1)));
+    assert!(squad(&w, A).can_register(&w, members[7].person, d(2026, 9, 1)));
+    let mut sim = Simulation::new(w);
+    trim(&mut sim, A);
+    let w = sim.world();
+    assert_eq!(older(w), 3);
+    assert_eq!(squad(w, A).members.len(), members.len() - 2);
 }
 
 #[test]

@@ -172,8 +172,19 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
             });
             let cup =
                 (rules.as_ref()).map(|r| &r.profiles[usize::from(content.nations[n].profile)].cup);
-            let bracket = cup.map_or(u32::MAX, |cup| {
-                cup.bracket.as_ref().map_or(0, |bracket| bracket.clubs())
+            // each club of a cup with two pots has a number, reserve teams aside
+            let drawn = |cup: &CupRules| {
+                let divisions = content.nations[n].divisions.iter().enumerate();
+                let taken = divisions.filter(|(d, _)| cup.takes(*d));
+                let own = packs.iter().flat_map(|p| &p.clubs);
+                let own = own.filter(|o| o.nation == l.nation && o.club.reserve_of.is_some());
+                let reserves = own.filter(|o| cup.takes(usize::from(o.division).wrapping_sub(1)));
+                let clubs = taken.map(|(_, d)| d.clubs).sum::<u32>();
+                clubs.saturating_sub(reserves.count() as u32)
+            };
+            let numbers = cup.map_or(u32::MAX, |cup| match &cup.bracket {
+                Some(bracket) => bracket.clubs(),
+                None => cup.pots.map_or(0, |_| drawn(cup)),
             });
             let continental = rules.as_ref().map_or(u32::MAX, |r| {
                 (r.continental.as_ref()).map_or(0, |c| c.competitions.len() as u32)
@@ -194,7 +205,7 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
                     club.last_continental,
                     continental,
                 ),
-                (n, "cup_rank", club.cup_rank, bracket),
+                (n, "cup_rank", club.cup_rank, numbers),
             ] {
                 let Some(place) = place else { continue };
                 if u32::from(place) > last {
@@ -269,7 +280,10 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
             else {
                 continue; // already told
             };
-            if let Err(say) = reserve(&content.nations[n], &l.club, d) {
+            let highest = rules.as_ref().map_or(1, |r| {
+                r.profiles[usize::from(content.nations[n].profile)].reserves_from()
+            });
+            if let Err(say) = reserve(&content.nations[n], &l.club, d, highest) {
                 let p = Problem::new("clubs.csv", format!("reserve_of : {say}"));
                 let p = p.of(&pack.manifest.id);
                 problems.push(if l.line > 0 { p.at(l.line) } else { p });
@@ -357,8 +371,13 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
     }
 }
 
-/// Whether `club`, of division `at`, may be the reserve team of the one it names.
-fn reserve(nation: &NationContent, club: &ClubContent, at: usize) -> Result<(), String> {
+/// Whether `club`, of division `at`, may be the reserve team of the one it names; `highest`: where they may play.
+fn reserve(
+    nation: &NationContent,
+    club: &ClubContent,
+    at: usize,
+    highest: usize,
+) -> Result<(), String> {
     let name = club.reserve_of.as_ref().expect("a reserve team");
     let all = || {
         let divisions = nation.divisions.iter().enumerate();
@@ -378,6 +397,13 @@ fn reserve(nation: &NationContent, club: &ClubContent, at: usize) -> Result<(), 
         return Err(format!(
             "{} doit jouer dans une division plus basse que {name}",
             club.name
+        ));
+    }
+    if at < highest {
+        return Err(format!(
+            "{} : une équipe réserve ne joue pas au-dessus de la division {}",
+            club.name,
+            highest + 1
         ));
     }
     Ok(())

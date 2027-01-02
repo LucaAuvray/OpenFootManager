@@ -134,6 +134,17 @@ pub struct Registration {
     pub loans_per_club: u8,
     /// Clubs a player can be registered with in a season.
     pub clubs_per_season: u8,
+    /// Another limit for the reserve teams.
+    #[serde(default)]
+    pub reserves: Option<ReserveAge>,
+}
+
+/// The players over an age a reserve team may have: theirs on the first day of the season.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReserveAge {
+    pub free_age: u8,
+    pub over: u8,
 }
 
 impl Registration {
@@ -142,6 +153,11 @@ impl Registration {
             self.squad >= 18 && self.foreigners <= self.squad,
             key,
             "au moins 18 joueurs, étrangers compris",
+        )?;
+        ensure(
+            self.reserves.is_none_or(|r| r.free_age >= 19),
+            key,
+            "réserves : un âge d'au moins 19 ans",
         )?;
         ensure(
             self.clubs_per_season >= 1,

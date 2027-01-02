@@ -1,0 +1,50 @@
+# Calendrier d'essai : les deux dernières divisions commencent trois semaines avant la première, avec leurs propres dates, et la
+# supercoupe se joue le même week-end que le premier tour de la coupe.
+name = "two-pots"
+season_start = { month = 7, day = 1 }
+season_end = { year = 1, month = 6, day = 30 }
+league_start = { month = 8, day = 25, weekday = "sat" }
+league_end = { year = 1, month = 5, day = 16, weekday = "sat" }
+weekend = [{ day = "fri", weight = 1 }, { day = "sat", weight = 6 }, { day = "sun", weight = 2 }]
+midweek = "wed"
+breaks = [{ start = { month = 12, day = 21 }, days = 16 }]
+cup_dates = [
+  { month = 8, day = 19, weekday = "sat" },
+  { month = 10, day = 25, weekday = "wed" },
+  { month = 12, day = 4, weekday = "wed" },
+  { year = 1, month = 2, day = 6, weekday = "wed" },
+  { year = 1, month = 4, day = 18, weekday = "wed" },
+  { year = 1, month = 5, day = 23, weekday = "sat" },
+]
+transfer_windows = [
+  { open = { month = 7, day = 1 }, close = { month = 9, day = 1 } },
+  { open = { year = 1, month = 1, day = 2 }, close = { year = 1, month = 2, day = 1 } },
+]
+supercup = { opening = { month = 8, day = 19, weekday = "sat" }, midseason = { month = 12, day = 16, weekday = "tue" }, late_cup = { month = 9, day = 1, weekday = "wed" } }
+decider_date = { year = 1, month = 5, day = 19, weekday = "tue" }
+playoff_dates = []
+
+[[lower]]
+from = 2
+league_start = { month = 8, day = 5, weekday = "sat" }
+league_end = { year = 1, month = 5, day = 16, weekday = "sat" }
+weekend = [{ day = "fri", weight = 2 }, { day = "sat", weight = 4 }, { day = "sun", weight = 3 }]
+midweek = "wed"
+decider_date = { year = 1, month = 5, day = 19, weekday = "tue" }
+playoff_dates = [
+  { year = 1, month = 5, day = 22, weekday = "fri" },
+  { year = 1, month = 5, day = 26, weekday = "tue" },
+]
+
+# la dernière finit un jour plus tôt que celle du dessus, qui joue pourtant le même barrage
+[[lower]]
+from = 3
+league_start = { month = 8, day = 5, weekday = "sat" }
+league_end = { year = 1, month = 5, day = 15, weekday = "fri" }
+weekend = [{ day = "fri", weight = 2 }, { day = "sat", weight = 4 }, { day = "sun", weight = 3 }]
+midweek = "wed"
+decider_date = { year = 1, month = 5, day = 19, weekday = "tue" }
+playoff_dates = [
+  { year = 1, month = 5, day = 22, weekday = "fri" },
+  { year = 1, month = 5, day = 26, weekday = "tue" },
+]

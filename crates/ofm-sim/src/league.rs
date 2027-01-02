@@ -18,6 +18,7 @@ use crate::control::withdrawn;
 use crate::knockout::{
     self, competition, dates_of, merit, national_stadium, profile_index, tie_winner,
 };
+use crate::market;
 use crate::plan::{divisions, editions, leagues, tier_of};
 
 /// Days between the two legs of a decider.
@@ -166,9 +167,11 @@ fn club_tier(w: &World, season: SeasonId, team: TeamId) -> Option<usize> {
     })
 }
 
-/// Whether a team may go up to the division above: the reserve teams of its clubs, and of those below, may not.
+/// Whether a team may go up to the division above: the reserve teams of its clubs, and of those below, may not, nor any of
+/// them when it is closed to all.
 fn climbs(w: &World, season: SeasonId, tier: usize, team: TeamId) -> bool {
-    club_tier(w, season, team).is_none_or(|club| club + 1 < tier)
+    let highest = market::profile(w, w.season_nation(season)).reserves_from();
+    club_tier(w, season, team).is_none_or(|club| club + 1 < tier && highest < tier)
 }
 
 /// What each row of a final table brings. The places that lead to a division are not for the reserve teams of its clubs,
@@ -492,7 +495,7 @@ fn give_cup_seat(
     w.outcomes[enters.index()].reason = Reason::PlayoffSpot;
 }
 
-/// Once every league of its dates has its outcomes, and only once: the entries of each
+/// Once every league of its dates has its outcomes, and those above when they have a seat, and only once: the entries of each
 /// play-off, then the matches of its first round. Seeds go by division, then by seat, then by group: the
 /// groups of a division meet across. When its rounds say who is seeded, they go by what the clubs did instead. Nothing opens when
 /// the points have settled it.
@@ -525,7 +528,10 @@ pub(crate) fn open_playoffs(sim: &mut Simulation, season: SeasonId) {
                 Reason::Relegated { places } => playout && places > boundary.down,
                 _ => false,
             });
-            !settled && closed(calendar.dates_of(tier)) && w.entries_of(e).is_empty()
+            let from_above = !seats_of(&boundary.playoff, Side::Upper).is_empty();
+            let over = closed(calendar.dates_of(tier))
+                && (!from_above || closed(calendar.dates_of(upper)));
+            !settled && over && w.entries_of(e).is_empty()
         })
         .collect();
     for edition in ready {

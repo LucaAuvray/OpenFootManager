@@ -326,7 +326,7 @@ pub(crate) fn negotiate(
             Err(TalkEnd::Declined(deal.marks))
         };
     }
-    let longest = seasons_offered(w, person, start).min(squad.longest(w));
+    let longest = seasons_offered(w, person, start).min(squad.longest(w, person, start));
     let hope = p.birth.age_on(start) <= HOPE && seen.potential >= squad.target;
     let seasons = length(longest, place == Status::Key || hope, rng);
     deal.end = contract_end(w, squad.nation, start, seasons);
@@ -676,7 +676,7 @@ pub(crate) fn end_of_loan(sim: &mut Simulation, loan: ContractId) {
         return;
     };
     let squad = Squad::new(w, club, start);
-    let seasons = seasons_offered(w, person, start).min(squad.longest(w));
+    let seasons = seasons_offered(w, person, start).min(squad.longest(w, person, start));
     let ability = w.persons[person.index()].ability(&w.rules);
     let place = squad.place(w, person, ability);
     let wage = i64::from(w.contracts[from.index()].weekly_wage);

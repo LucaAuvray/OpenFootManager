@@ -47,11 +47,13 @@ pub use development::{
     Weeks,
 };
 pub use economy::{
-    AnswerRules, Control, Curve, Finance, Market, Prizes, Registration, Seller, TransferWindow,
+    AnswerRules, Control, Curve, Finance, Market, Prizes, Registration, ReserveAge, Seller,
+    TransferWindow,
 };
 pub use format::{
     CupFill, CupShape, check_nation, cup_fill, cup_shape, cup_survivors, draw_apart, draw_pairs,
-    draw_regional, draw_seeded_ties, draw_unequal, pyramid_sizes, seat_position, seeded_pairs,
+    draw_pots, draw_regional, draw_seeded_ties, draw_unequal, pyramid_sizes, seat_position,
+    seeded_pairs,
 };
 pub use international::{
     CallUpRules, International, NationRankingRules, NationsCompetition, NationsFormat,
@@ -71,9 +73,9 @@ pub use player::{Attr, Position};
 pub use positions::Positions;
 pub use ranking::{Played, Ranking, Row, Separator, Split, rank, rank_from};
 pub use rules::{
-    Balance, Boundary, CalendarModel, Criterion, CupBracket, CupRules, Defaults, Discipline,
-    FullRound, LastResort, LevelOnPoints, LowerDivisions, NationLevel, NationProfile, Pairing,
-    PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, Side, Squad, SupercupDates,
+    Balance, Boundary, CalendarModel, Criterion, CupBracket, CupPots, CupRules, Defaults,
+    Discipline, FullRound, LastResort, LevelOnPoints, LowerDivisions, NationLevel, NationProfile,
+    Pairing, PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, Side, Squad, SupercupDates,
     SupercupFormat, SupercupRules, SupercupTiming, Tie, WeekendDay, playoff_winners,
 };
 pub use schedule::round_robin;

@@ -124,6 +124,13 @@ impl Ctx<'_> {
                 .sum(),
             Criterion::HeadToHeadGoalDifference => mini().map(|(f, a)| f - a).sum(),
             Criterion::HeadToHeadGoalsFor => mini().map(|(f, _)| f).sum(),
+            Criterion::HeadToHeadAwayGoals => self
+                .games
+                .iter()
+                .filter(away)
+                .filter(|g| group.contains(&g.home))
+                .map(|g| i32::from(g.away_goals))
+                .sum(),
             Criterion::OpponentsPoints => met().map(|r| i32::from(r.points)).sum(),
             Criterion::OpponentsGoalDifference => met()
                 .map(|r| i32::from(r.goals_for) - i32::from(r.goals_against))
@@ -393,6 +400,38 @@ mod tests {
             &mut Rng::from_seed(0),
         );
         assert_eq!(&order(&gd_first)[..2], [1, 2]);
+    }
+
+    #[test]
+    fn away_goals_against_each_other_can_separate() {
+        // level on points and on the two matches; 2 scored more away in them, 1 more away in all
+        let games = [
+            p(1, 2, 2, 2),
+            p(2, 1, 1, 1),
+            p(3, 1, 0, 4),
+            p(2, 3, 4, 0),
+            p(1, 3, 0, 0),
+            p(3, 2, 0, 0),
+        ];
+        let with = |criterion| {
+            let crit = [Criterion::HeadToHeadGoalDifference, criterion];
+            let r = rank(
+                &[1, 2, 3],
+                &games,
+                PTS,
+                &crit,
+                &[],
+                &[],
+                &mut Rng::from_seed(0),
+            );
+            (order(&r)[0], r.splits[0].by)
+        };
+        for (criterion, first) in [
+            (Criterion::HeadToHeadAwayGoals, 2),
+            (Criterion::AwayGoalsFor, 1),
+        ] {
+            assert_eq!(with(criterion), (first, Separator::Criterion(criterion)));
+        }
     }
 
     #[test]

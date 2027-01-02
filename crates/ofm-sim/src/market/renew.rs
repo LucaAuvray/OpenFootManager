@@ -137,8 +137,11 @@ fn consider(
         if !(kept || promising || best || team) || (!first && squad.members.len() >= places) {
             continue;
         }
+        if squad.outgrown(w, person, next) {
+            continue;
+        }
         let latest = latest_end(w, person);
-        let longest = seasons_offered(w, person, next).min(squad.longest(w));
+        let longest = seasons_offered(w, person, next).min(squad.longest(w, person, next));
         let most = (1..=longest).rfind(|&s| contract_end(w, nation, next, s) <= latest);
         let Some(most) = most else { continue };
         let seasons = length(most, first, &mut rng);

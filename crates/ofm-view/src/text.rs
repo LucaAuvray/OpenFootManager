@@ -121,6 +121,9 @@ pub fn separator_text(by: Separator, (a, b): (i32, i32)) -> String {
                 ("confrontations directes, différence de buts", true)
             }
             Criterion::HeadToHeadGoalsFor => ("confrontations directes, buts marqués", false),
+            Criterion::HeadToHeadAwayGoals => {
+                ("confrontations directes, buts marqués à l'extérieur", false)
+            }
             Criterion::Wins => ("victoires", false),
             Criterion::AwayWins => ("victoires à l'extérieur", false),
             Criterion::AwayGoalsFor => ("buts marqués à l'extérieur", false),

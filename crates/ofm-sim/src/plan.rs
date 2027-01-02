@@ -98,7 +98,10 @@ fn reserved(
         SupercupTiming::Opening => dates.supercup_opening,
         SupercupTiming::Midseason => dates.supercup_midseason,
     };
-    days.push(kickoff);
+    // on the days of a round of the cup, two clubs at most miss it: they have another date
+    if late_round(rules, &dates, &days, kickoff).is_none() {
+        days.push(kickoff);
+    }
     if p.supercup.format == SupercupFormat::Four {
         days.push(kickoff.add_days(3));
     }
@@ -108,6 +111,19 @@ fn reserved(
     let [playoffs, _] = playoff_legs(rules, profile, model, sizes.len(), tier);
     days.extend(dates.playoffs.iter().take(playoffs));
     days
+}
+
+/// The day of a cup round its clubs cannot play for the supercup of the same days, when the calendar has another date for
+/// them. `days`: those of the cup.
+pub(crate) fn late_round(
+    rules: &RuleSet,
+    dates: &SeasonDates,
+    days: &[Date],
+    supercup: Date,
+) -> Option<Date> {
+    let rest = i32::from(rules.defaults.min_rest_days);
+    let near = |day: &Date| (day.days() - supercup.days()).abs() < rest;
+    dates.late_cup.and(days.iter().copied().find(near))
 }
 
 /// The most legs a decider of division `tier` is played over.
@@ -234,6 +250,7 @@ pub(crate) fn plan_season(sim: &mut Simulation, season: SeasonId, given: Option<
         .filter_map(|(club, team)| Some((*team, club.cup_rank?)))
         .collect();
     knockout::enter_bracket(&mut sim.world, season, &ranks);
+    knockout::enter_pots(&mut sim.world, season, &ranks);
     for cup in editions(&sim.world, season, CompetitionKind::Cup) {
         knockout::schedule_cup(sim, cup);
     }
@@ -335,20 +352,15 @@ pub fn check_feasibility(
     let groups: Vec<usize> = (0..sizes.len())
         .filter(|&tier| tier == 0 || model.dates_of(tier) != model.dates_of(tier - 1))
         .collect();
-    for b in 0..sizes.len().saturating_sub(1) {
-        let rounds = &rules.boundary(profile, b).playoff;
-        let upper = rounds
-            .iter()
-            .flat_map(|r| &r.seats)
-            .any(|s| s.side == Side::Upper);
-        if upper && model.dates_of(b) != model.dates_of(b + 1) {
-            return Err(format!(
-                "barrage entre les divisions {} et {} : elles n'ont pas les mêmes dates, celle du dessus n'y a pas de place",
-                b + 1,
-                b + 2
-            ));
-        }
-    }
+    // a play-off has the dates of its lower division: those of the upper one, when it has others, have to be over
+    let joined: Vec<usize> = (0..sizes.len().saturating_sub(1))
+        .filter(|&b| model.dates_of(b) != model.dates_of(b + 1))
+        .filter(|&b| {
+            let seats = rules.boundary(profile, b).playoff.iter();
+            let mut seats = seats.flat_map(|r| &r.seats);
+            seats.any(|s| s.side == Side::Upper)
+        })
+        .collect();
     for year in first_year..first_year + seasons as i32 {
         let dates = season_dates(model, year);
         let fail = |problem: String| Err(format!("saison {} : {problem}", label(&dates)));
@@ -381,11 +393,42 @@ pub fn check_feasibility(
                 return fail(e);
             }
         }
+        let kickoff = match p.supercup.timing {
+            SupercupTiming::Opening => dates.supercup_opening,
+            SupercupTiming::Midseason => dates.supercup_midseason,
+        };
+        if let (Some(late), Some(round)) = (
+            dates.late_cup,
+            late_round(rules, &dates, &dates.cup, kickoff),
+        ) {
+            let rest = i32::from(rules.defaults.min_rest_days);
+            let next = dates.cup.iter().find(|day| **day > round);
+            let last = next.map_or(dates.end, |next| next.add_days(-DRAW_LEAD_DAYS - 1));
+            if !(kickoff.add_days(rest)..=last).contains(&late) {
+                return fail(format!(
+                    "supercup.late_cup, le {late} : il faut {rest} jours après la supercoupe ({kickoff}) et le tour suivant de la coupe une semaine plus tard"
+                ));
+            }
+        }
         for &tier in &groups {
             let own = season_dates(&model.division(tier), year);
             let legs = playoff_legs(rules, profile, model, sizes.len(), tier);
             if let Err(e) = check_league_dates(&own, legs, deciders(p, tier)) {
                 return fail(e);
+            }
+        }
+        for &b in &joined {
+            let [upper, lower] = [b, b + 1].map(|d| season_dates(&model.division(d), year));
+            let last = match deciders(p, b) {
+                0 => upper.league_end,
+                legs => upper.decider.add_days(RETURN_DAYS * (i32::from(legs) - 1)),
+            };
+            if let Some(first) = lower.playoffs.first().filter(|first| **first <= last) {
+                return fail(format!(
+                    "le barrage entre les divisions {} et {} commence le {first}, avant la fin du championnat de la première ({last})",
+                    b + 1,
+                    b + 2
+                ));
             }
         }
         // a seat for the winner of the cup of a division: known once its league is over
@@ -426,7 +469,10 @@ pub fn check_reserves(
     }
     let p = &rules.profiles[profile];
     for (wrong, say) in [
-        (sizes.len() < 2, "il lui faut au moins deux divisions"),
+        (
+            sizes.len() <= p.reserves_from(),
+            "il lui faut au moins deux divisions, et celles de la clé reserves_from",
+        ),
         (
             p.league_cup.as_ref().is_some_and(|c| c.division.is_none()),
             "il ne peut pas avoir de coupe de la ligue, sauf celle d'une seule division",
@@ -443,15 +489,24 @@ pub fn check_reserves(
     check_bracket(&p.cup, sizes, reserves)?;
     check_cup_entrants(rules, profile, sizes, reserves)?;
     // whoever they stop, the places of each division find other clubs
+    let there = |d: usize| d >= p.reserves_from();
     let others: Vec<u32> = (sizes.iter().enumerate())
-        .map(|(d, size)| size.saturating_sub(if d > 0 { reserves * p.groups(d) } else { 0 }))
+        .map(|(d, size)| size.saturating_sub(if there(d) { reserves * p.groups(d) } else { 0 }))
         .collect();
     check_nation(&others, rules, profile)
         .map_err(|e| format!("sans les {reserves} équipes réserves : {e}"))
 }
 
-/// Whether the divisions of a cup with a bracket, and the next one, have clubs for all its numbers without `reserves` of them.
+/// Whether the divisions of a cup with a bracket, and the next one, have clubs for all its numbers without `reserves` of them;
+/// and whether a cup with two pots has a number for each.
 fn check_bracket(cup: &CupRules, sizes: &[u32], reserves: u32) -> Result<(), String> {
+    let all = |sizes: &[u32]| sizes.iter().sum::<u32>();
+    if cup.pots.is_some() && all(sizes) > u8::MAX.into() {
+        return Err(format!(
+            "coupe à deux chapeaux : {} clubs, 255 au plus",
+            all(sizes)
+        ));
+    }
     let Some(bracket) = &cup.bracket else {
         return Ok(());
     };

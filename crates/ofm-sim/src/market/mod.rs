@@ -531,7 +531,7 @@ fn trim(sim: &mut Simulation, club: ClubId) {
     let tomorrow = sim.world.meta.today.add_days(1);
     loop {
         let squad = Squad::new(&sim.world, club, tomorrow);
-        let limits = profile(&sim.world, squad.nation).registration();
+        let limits = squad.limits();
         let over = |f: fn(&Member) -> bool, most: u8| {
             let count = squad.members.iter().filter(|m| f(m)).count();
             (count > usize::from(most)).then_some(f)

@@ -68,6 +68,7 @@ pub enum Criterion {
     HeadToHeadPoints,
     HeadToHeadGoalDifference,
     HeadToHeadGoalsFor,
+    HeadToHeadAwayGoals,
     Wins,
     AwayWins,
     AwayGoalsFor,
@@ -158,6 +159,9 @@ pub struct WeekendDay {
 pub struct SupercupDates {
     pub opening: DateRule,
     pub midseason: DateRule,
+    /// On the days of a round of the national cup, when its clubs play this round.
+    #[serde(default)]
+    pub late_cup: Option<DateRule>,
 }
 
 /// A season calendar. Its rules resolve with the season's start year as base.
@@ -311,6 +315,9 @@ pub struct PlayoffRound {
     /// between the seats of the later rounds and this position.
     #[serde(default)]
     pub league_cup_seat: Option<u8>,
+    /// Over two legs, the better ranked is at home in the first one, not in the last.
+    #[serde(default)]
+    pub better_ranked_opens: bool,
 }
 
 /// Moves between a tier and the one below: direct relegations, direct promotions, play-off. They are those of each
@@ -330,6 +337,16 @@ pub struct Boundary {
     pub playout: Vec<PlayoffRound>,
     #[serde(default)]
     pub playout_settled_by: Option<u8>,
+}
+
+/// A cup whose first two rounds are drawn from two pots. The club of the second one is at home.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CupPots {
+    /// In the first round, how many clubs the first pot has: the best of the season before.
+    pub best: u8,
+    /// In the second one, it has those of so many divisions. From then on, a club from below is at home against them.
+    pub divisions: u8,
 }
 
 /// A cup whose clubs have a number each, and whose matches are known from the start.
@@ -435,6 +452,8 @@ pub struct CupRules {
     /// Without a draw. The places the `divisions` leave go to the best clubs of the next one.
     #[serde(default)]
     pub bracket: Option<CupBracket>,
+    #[serde(default)]
+    pub pots: Option<CupPots>,
 }
 
 /// The round a cup has its whole number of clubs at, a power of two. The rounds before leave just enough in: byes make up
@@ -474,6 +493,9 @@ pub struct SupercupRules {
     /// When a club has won both, the other one is the finalist of the cup, not the runner-up of the league.
     #[serde(default)]
     pub cup_finalist: bool,
+    /// Between two clubs, on the ground of the one that is not the champion.
+    #[serde(default)]
+    pub at_challenger: bool,
 }
 
 /// Clubs of the top division level on points play again before any tie-breaker, over so many legs: 0 for none.
@@ -522,6 +544,9 @@ pub struct NationProfile {
     /// A second cup, for the clubs of the leagues.
     #[serde(default)]
     pub league_cup: Option<CupRules>,
+    /// The highest division a reserve team may play in, 1 for the top one; the second one without it.
+    #[serde(default)]
+    pub reserves_from: Option<u8>,
 }
 
 /// Values of the world outside the matches.
@@ -604,6 +629,11 @@ impl NationProfile {
 
     pub fn discipline(&self) -> Discipline {
         self.discipline.expect(RESOLVED)
+    }
+
+    /// The highest division a reserve team may play in, 0 for the top one.
+    pub fn reserves_from(&self) -> usize {
+        self.reserves_from.map_or(1, |d| usize::from(d) - 1)
     }
 
     pub fn registration(&self) -> Registration {
@@ -740,6 +770,20 @@ impl CupRules {
                 !drawn && self.divisions.is_some(),
                 &at("bracket"),
                 "il faut la clé divisions, et aucune de celles d'un tirage (full, seeded_until, regional_until, lower_tier_home)",
+            )?;
+        }
+        if let Some(pots) = self.pots {
+            let other = self.bracket.is_some()
+                || self.division.is_some()
+                || self.lower_tier_home
+                || self.seeded_until.is_some()
+                || self.regional_until.is_some()
+                || self.continental_round.is_some()
+                || self.supercup_round.is_some();
+            ensure(
+                !other && pots.best > 0 && pots.divisions > 0,
+                &at("pots"),
+                "il faut des clubs et des divisions dans le premier chapeau, et aucune autre clé qui dit qui joue contre qui, qui entre plus tard ou qui reçoit (bracket, division, seeded_until, regional_until, continental_round, supercup_round, lower_tier_home)",
             )?;
         }
         ensure(
@@ -937,6 +981,7 @@ impl CalendarModel {
         ] {
             check_rule(key, rule)?;
         }
+        check_rules("supercup.late_cup", self.supercup.late_cup.as_slice())?;
         check_rules("holiday_rounds", &self.holiday_rounds)?;
         check_rules("cup_dates", &self.cup_dates)?;
         check_rules("playoff_dates", &self.playoff_dates)?;
@@ -1146,6 +1191,12 @@ impl NationProfile {
                 )?;
                 ensure(round.tie.is_some(), &format!("{key}.tie"), "non résolu")?;
                 ensure(
+                    !round.better_ranked_opens
+                        || round.legs == 2 && round.tie.is_some_and(Tie::has_shootout),
+                    &format!("{key}.better_ranked_opens"),
+                    "seulement sur deux manches (legs = 2), avec des tirs au but pour finir",
+                )?;
+                ensure(
                     round.league_cup_seat.is_none()
                         || round.pairing == Pairing::Seeded
                             && (self.league_cup.as_ref())
@@ -1156,6 +1207,11 @@ impl NationProfile {
             }
             self.check_moves(i).or_else(|p| ensure(false, &key, p))?;
         }
+        ensure(
+            self.reserves_from.is_none_or(|d| d >= 2),
+            "reserves_from",
+            "2 au moins : la première division n'est pas pour les équipes réserves",
+        )?;
         for (i, c) in self.tie_breakers.iter().enumerate() {
             ensure(
                 !self.tie_breakers[..i].contains(c),
@@ -1181,6 +1237,7 @@ impl NationProfile {
                 "league_cup.bracket",
                 "seulement dans cup",
             )?;
+            ensure(cup.pots.is_none(), "league_cup.pots", "seulement dans cup")?;
             ensure(
                 cup.supercup_round.is_none(),
                 "league_cup.supercup_round",
@@ -1200,6 +1257,11 @@ impl NationProfile {
             )?;
         }
         ensure(self.points.is_some(), "points", "non résolu")?;
+        ensure(
+            !self.supercup.at_challenger || self.supercup.format == SupercupFormat::Two,
+            "supercup.at_challenger",
+            "seulement entre deux clubs (format = \"two\")",
+        )?;
         for (key, tie) in [("tie", self.tie), ("supercup.tie", self.supercup.tie)] {
             ensure(tie.is_some(), key, "non résolu")?;
             ensure(
@@ -1554,6 +1616,7 @@ pub(crate) fn data_dir() -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::economy::ReserveAge;
 
     /// A shipped data file, with line endings normalised: git may check `data/` out with CRLF.
     fn read(rel: &str) -> String {
@@ -1641,6 +1704,84 @@ mod tests {
         assert_eq!(refusal(file, second).key, "league_cup.supercup_round");
         let ranked = with("tie = \"extra_time_then_better_ranked\"");
         assert_eq!(refusal(file, &ranked).key, "cup.tie");
+    }
+
+    #[test]
+    fn the_pots_of_a_cup_are_checked() {
+        let file = "nations/compact.toml";
+        let with =
+            |keys: &str| format!("cup = {{ entry_rounds = [1], lower_tier_home = false, {keys} }}");
+        let pots = "pots = { best = 32, divisions = 2 }";
+        let full = "full = { round = 2, clubs = 32 }";
+        let sound = vec![(file.to_owned(), with(&format!("{pots}, {full}")))];
+        let rules = RuleSet::load_layers(&data_dir(), &[sound]).unwrap();
+        let cup = &rules
+            .profiles
+            .iter()
+            .find(|p| p.name == "compact")
+            .unwrap()
+            .cup;
+        assert_eq!(
+            cup.pots,
+            Some(CupPots {
+                best: 32,
+                divisions: 2
+            })
+        );
+        for (keys, key) in [
+            ("pots = { best = 0, divisions = 2 }", "cup.pots"),
+            ("pots = { best = 32, divisions = 0 }", "cup.pots"),
+            (&format!("{pots}, seeded_until = 2"), "cup.pots"),
+            (&format!("{pots}, regional_until = 2"), "cup.pots"),
+            (&format!("{pots}, {full}, supercup_round = 2"), "cup.pots"),
+        ] {
+            let e = refusal(file, &with(keys));
+            assert_eq!(e.key, key, "{e}");
+        }
+        let home = format!("cup = {{ entry_rounds = [1], lower_tier_home = true, {pots} }}");
+        assert_eq!(refusal(file, &home).key, "cup.pots");
+        let four = "supercup = { format = \"four\", timing = \"opening\", at_challenger = true }";
+        assert_eq!(refusal(file, four).key, "supercup.at_challenger");
+        let second = format!("league_cup = {{ entry_rounds = [1], {pots} }}");
+        assert_eq!(refusal(file, &second).key, "league_cup.pots");
+    }
+
+    #[test]
+    fn what_a_reserve_team_may_do_is_checked() {
+        let file = "nations/compact.toml";
+        let with = |reserves: &str| {
+            format!(
+                "reserves_from = 3\nregistration = {{ squad = 30, free_age = 21, foreigners = 17, loans = 6, loans_per_club = 3, clubs_per_season = 3{reserves} }}"
+            )
+        };
+        let sound = with(", reserves = { free_age = 22, over = 3 }");
+        let layer = vec![(file.to_owned(), sound)];
+        let rules = RuleSet::load_layers(&data_dir(), &[layer]).unwrap();
+        let compact = rules.profiles.iter().find(|p| p.name == "compact").unwrap();
+        assert_eq!(compact.reserves_from, Some(3));
+        let young = ReserveAge {
+            free_age: 22,
+            over: 3,
+        };
+        assert_eq!(compact.registration().reserves, Some(young));
+        assert_eq!(rules.defaults.registration.reserves, None);
+        assert_eq!(refusal(file, "reserves_from = 1").key, "reserves_from");
+        let old = with(", reserves = { free_age = 16, over = 3 }");
+        assert_eq!(refusal(file, &old).key, "registration");
+    }
+
+    #[test]
+    fn who_opens_a_play_off_of_one_match_is_refused() {
+        let file = "nations/compact.toml";
+        let with = |legs: u8| {
+            format!(
+                "[[boundaries]]\ndown = 2\nup = 2\nplayoff = [{{ seats = [{{ side = \"upper\", rank = -3 }}, {{ side = \"lower\", rank = 3 }}], \
+                 legs = {legs}, better_ranked_opens = true }}]\n[[boundaries]]\ndown = 3\nup = 3\n"
+            )
+        };
+        assert!(RuleSet::load_layers(&data_dir(), &[vec![(file.to_owned(), with(2))]]).is_ok());
+        let e = refusal(file, &with(1));
+        assert_eq!(e.key, "boundaries[0].playoff[0].better_ranked_opens", "{e}");
     }
 
     #[test]
