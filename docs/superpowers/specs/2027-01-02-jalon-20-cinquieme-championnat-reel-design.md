@@ -69,8 +69,8 @@ numéro du format et les clés nouvelles des règles.
 Hors du dépôt, avec le contenu réel :
 
 - aucun des 1 589 joueurs donnés ne manque ; aucun en double avec les quatre autres pays ;
-- les six places européennes sont les vraies. Le septième n'a pas la sienne : dans un monde à huit pays, la troisième coupe ne se
-  joue pas (jalon 1b) ;
+- les sept places européennes sont les vraies, avec leur raison, dans un monde complet. Dans un monde standard, à huit pays, la
+  troisième coupe ne se joue pas (jalon 1b) et le septième n'a rien ;
 - sur seize graines, 985 des 992 matchs au moins se jouent à leur vraie date, les autres un jour après, pour le repos ;
 - six saisons sur deux graines : tailles constantes, aucune réserve en coupe ni au-dessus de la troisième division, aucune trésorerie
   négative ;
