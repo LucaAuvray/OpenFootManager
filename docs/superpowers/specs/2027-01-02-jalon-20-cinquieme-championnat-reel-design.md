@@ -29,9 +29,16 @@ facultatif : sans ces clés, une graine donne exactement les mêmes résultats q
   `divisions` cette saison ; entre deux clubs du même côté, le premier tiré.
 - **Âge des joueurs d'une réserve** : il se compte au premier jour de la saison, pas au jour du contrat : un joueur ne
   devient pas trop vieux en cours de route. La vraie règle limite à trois les plus âgés en même temps sur le terrain ; le jeu
-  limite l'effectif, ce qui revient au même pour un entraîneur qui a tous ses joueurs et reste simple à expliquer.
+  limite l'effectif, plus simple à expliquer. Un contenu réel donne donc plus de places que trois, pour garder ses vrais
+  joueurs : une réserve peut alors, certains jours, en aligner quatre.
 - **Une réserve ne garde pas qui vieillit** : ses contrats s'arrêtent avant la saison où le joueur serait de trop, et elle ne
   prolonge pas au-delà de ses trois places. Son effectif inventé a déjà cet âge.
+- **Supercoupe et coupe le même week-end** : les deux clubs de la supercoupe jouent leur premier tour plus tard, à la date
+  `supercup.late_cup` du calendrier. Sans elle, deux dates à moins de trois jours restent refusées.
+- **Barrage entre deux divisions aux dates différentes** : permis avec une place pour un club du haut si son championnat finit avant
+  la première manche, vérifié saison par saison. Il était refusé d'office. Le barrage attend que les deux championnats soient finis.
+- **Réserve dans le relevé** : une équipe réserve qui a sa propre page garde le niveau de son championnat ; les autres valent celui de
+  leur club, moins un écart.
 - **Réserve et club dans la même division** : sous la dernière division il n'y a rien, ils y restent ensemble. Déjà le cas.
 - **Relevé en allemand** : les dates de naissance et les fins de contrat des effectifs, et la fiche des joueurs sans page en
   anglais (taille, poste, clubs, matchs). L'anglais reste la source première.
@@ -52,3 +59,25 @@ le barrage commence chez le club désigné, et deux exécutions donnent le même
 `cup_rank` avec des chapeaux et `reserve_of`, lus, écrits et refusés où il faut. `crates/ofm-gather/tests/gather.rs` : un
 effectif et une fiche en allemand, inventés. Hors du dépôt : les trois divisions du pays, leurs clubs, leurs joueurs et leurs
 calendriers.
+
+## Résultats
+
+Dans le dépôt, le critère tient sur dix saisons. Sans les nouvelles clés, calendriers, effectifs, comptes et transferts d'une saison et
+d'un mois sont ceux d'avant, sur le pays de démonstration comme sur les quatre pays réels déjà faits. Les deux empreintes changent avec le
+numéro du format et les clés nouvelles des règles.
+
+Hors du dépôt, avec le contenu réel :
+
+- aucun des 1 589 joueurs donnés ne manque ; aucun en double avec les quatre autres pays ;
+- les six places européennes sont les vraies. Le septième n'a pas la sienne : dans un monde à huit pays, la troisième coupe ne se
+  joue pas (jalon 1b) ;
+- sur seize graines, 985 des 992 matchs au moins se jouent à leur vraie date, les autres un jour après, pour le repos ;
+- six saisons sur deux graines : tailles constantes, aucune réserve en coupe ni au-dessus de la troisième division, aucune trésorerie
+  négative ;
+- corrélation de rang avec le niveau sur seize graines : 0,96, 0,95 et **0,86**. Le seuil de 0,9 est manqué dans la dernière division, comme aux
+  jalons 18 et 19 et pour la même raison : ces clubs se tiennent.
+
+Le contenu réel a trouvé un défaut que le pays d'essai n'avait pas : un barrage s'ouvrait dès la fin de la division du bas, même si celle du
+haut jouait encore le lendemain. Le pays d'essai a maintenant ces dates.
+
+Trente-huit joueurs sans page, dont la moitié dans les deux réserves, ont une année de naissance estimée ; la correction de chacun le dit.

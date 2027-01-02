@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Même genre que les jeux de gestion commerciaux, mais code, données, noms et valeurs 100 % maison.
 Cibles : plus rapide, explicable, moddable, sans dette technique.
 
-**État : jalon 19 terminé** (barrages de maintien, match d'appui dès l'égalité de points et coupe à tableau, pour un quatrième championnat réel hors du dépôt), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
+**État : jalon 20 terminé** (coupe à deux chapeaux, réserves de jeunes tenues en troisième division et relevé en allemand, pour un cinquième championnat réel hors du dépôt), le dernier de SPEC §22. La suite est à choisir dans `docs/SYSTEMS.md` §5.
 
 ## Documents de référence (source de vérité)
 

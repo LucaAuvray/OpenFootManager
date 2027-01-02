@@ -108,7 +108,7 @@ clubs = 12                        # de 2 à 100
 | `points_deducted` | points retirés en championnat la première saison, de 1 à 99 |
 | `group` | le groupe où il joue, ou jouerait s'il descendait, quand une division du pays en a plusieurs : `1` pour le premier |
 | `reserve_of` | le club dont il est l'équipe réserve, du même pays et d'une division plus haute, ou de la dernière comme lui |
-| `cup_rank` | son numéro dans la coupe du pays la première saison, quand son tableau est connu d'avance (`[cup.bracket]` du profil) : `1` pour le premier. Un numéro donné à un club de la division juste en dessous l'y invite |
+| `cup_rank` | son numéro dans la coupe du pays la première saison, quand son tableau est connu d'avance (`[cup.bracket]` du profil) ou qu'elle a deux chapeaux (`pots`) : `1` pour le premier. Avec un tableau, un numéro donné à un club de la division juste en dessous l'y invite |
 
 Une division peut avoir moins de clubs donnés que de places : le jeu invente les autres.
 
@@ -260,6 +260,21 @@ Un exemple complet, que les tests jouent sur dix saisons : [`crates/ofm-sim/test
 - `supercup = { …, cup_finalist = true }` : si un club a gagné le championnat et la coupe, son adversaire est l'autre finaliste.
 - Deux clubs qui ont le même stade (même nom, même ville) ne reçoivent jamais à la même journée dans les calendriers que fait le jeu.
 
+### Coupe à deux chapeaux, réserves de jeunes
+
+Un exemple complet, que les tests jouent sur dix saisons : [`crates/ofm-sim/tests/two-pots/`](../crates/ofm-sim/tests/two-pots).
+
+- `pots = { best = 32, divisions = 2 }`, dans `[cup]` : au premier tour, les 32 premiers numéros contre les autres, qui reçoivent ; au deuxième, les
+  clubs des deux premières divisions contre ceux d'en dessous ; puis tirage libre. Un club d'en dessous reçoit toujours. Les numéros suivent la
+  saison passée, division puis rang ; la première saison les prend dans `cup_rank`. Ne se combine ni avec `bracket` ni avec `seeded_until`.
+- `reserves_from = 3`, dans le profil : aucune équipe réserve au-dessus de cette division, où que joue son club.
+- `registration = { …, reserves = { free_age = 22, over = 3 } }` : une équipe réserve a trois joueurs de plus de 22 ans au premier jour de la saison, pas
+  plus. `registration` s'écrit en entier.
+- `supercup = { …, at_challenger = true }` : elle se joue chez l'adversaire du champion. Dans le calendrier, `supercup.late_cup` est la date où ses deux
+  clubs jouent leur tour de coupe, quand elle tombe le même week-end.
+- `better_ranked_opens = true`, pour un tour de barrage en deux manches : le mieux classé reçoit à l'aller.
+- `head_to_head_away_goals`, dans `tie_breakers` : les buts marqués à l'extérieur dans les confrontations directes.
+
 ## Plusieurs contenus
 
 Ils s'ajoutent. Le même pays (code ou nom) deux fois est une erreur, comme un club deux fois dans un pays. Un contenu peut
@@ -402,6 +417,7 @@ ses sources et de les citer dans son contenu.
 |---|---|
 | `wiki`, `french_wiki` | adresses `https://…/w/api.php`. Le second, facultatif, donne les dates de naissance qui manquent, la fin des contrats et le pied fort |
 | `spanish_wiki` | la même chose en espagnol, facultative : naissances et fins de contrat des effectifs, à la place du français pour les clubs qui y ont le leur |
+| `german_wiki` | la même chose en allemand, avant les deux autres ; et la fiche des joueurs qui n'ont pas de page en anglais : naissance, taille, postes, clubs et matchs |
 | `season`, `start`, `end`, `today` | première année de la saison, premier et dernier jours, jour où les pages sont lues |
 | `national_teams` | codes des sélections, la plus forte d'abord |
 | `codes` | `{ DRC = "COD" }` : un code écrit autrement dans les pages |
