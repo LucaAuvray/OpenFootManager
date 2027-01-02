@@ -309,6 +309,22 @@ fn a_survey_makes_players_and_matches() {
 }
 
 #[test]
+fn a_correction_may_be_for_the_player_of_one_club() {
+    let c = case("namesakes");
+    let fix = "\n[[corrections]]\nplayer = \"Un Inconnu\"\nclub = \"Dockers\"\nwhy = \"son homonyme joue à la Marine\"\nbirth = \"1999-04-05\"\n";
+    c.write("releve.toml", &format!("{SURVEY}{fix}"));
+    let to = c.dir.join("pack");
+    let report = gather(&c.dir.join("releve.toml"), &to, data(), &|_| ()).unwrap();
+    assert_eq!(report.warnings, ["correction sans joueur : Personne"]);
+    let pack = Pack::parse(&read(&to).unwrap()).unwrap();
+    let both = (pack.players.iter()).filter(|l| l.player.last_name == "Inconnu");
+    let both: Vec<_> = both
+        .map(|l| (l.club.as_str(), l.player.birth.ymd()))
+        .collect();
+    assert_eq!(both, [("Marine", (2008, 2, 1)), ("Dockers", (1999, 4, 5))]);
+}
+
+#[test]
 fn a_squad_in_spanish_comes_before_the_one_in_french() {
     let c = case("spanish");
     let french = "french_wiki = ";

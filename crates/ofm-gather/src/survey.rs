@@ -105,6 +105,8 @@ pub struct ClubPage {
 pub struct Correction {
     /// Title of his page, or his name when he has none.
     pub player: String,
+    /// The club he plays for, when someone elsewhere has the same name.
+    pub club: Option<String>,
     /// For whoever reads the survey.
     #[allow(dead_code)]
     pub why: String,
@@ -167,10 +169,11 @@ impl Survey {
         Ok(survey)
     }
 
-    /// Those of `corrections` for a player.
-    pub fn correction(&self, player: &str) -> Option<&Correction> {
-        let found = self.corrections.iter().find(|c| c.player == player);
-        found.inspect(|c| c.used.set(true))
+    /// Those of `corrections` for a player of a club.
+    pub fn correction(&self, player: &str, club: &str) -> Option<&Correction> {
+        let here = |c: &&Correction| c.club.as_ref().is_none_or(|own| own == club);
+        let mut found = self.corrections.iter().filter(|c| c.player == player);
+        found.find(here).inspect(|c| c.used.set(true))
     }
 
     /// 1 for the strongest; those not named come after.

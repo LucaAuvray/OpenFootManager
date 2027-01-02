@@ -327,7 +327,7 @@ impl<'a> Work<'a> {
         }
         for member in members {
             let title = member.page.as_deref().unwrap_or(&member.name);
-            let fix = self.survey.correction(title);
+            let fix = self.survey.correction(title, &club.name);
             if fix.is_some_and(|c| c.leave_out) {
                 continue;
             }
@@ -560,7 +560,7 @@ impl<'a> Work<'a> {
 
         let mut lines = Vec::new();
         for (i, p) in squad.iter().enumerate() {
-            let fix = survey.correction(&p.page);
+            let fix = survey.correction(&p.page, &club.name);
             let level = fix.and_then(|c| c.level).unwrap_or(levels[i].level);
             let level = level.clamp(10, 200);
             let estimate = &self.estimate;
