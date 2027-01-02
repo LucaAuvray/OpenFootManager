@@ -491,6 +491,7 @@ mod tests {
                 decider_date: day(1, 5, 5),
                 playoff_dates: vec![day(1, 5, 8), day(1, 5, 12)],
                 playout_dates: vec![day(1, 5, 9)],
+                stages: None,
             }],
             ..model("autumn-spring-festive")
         }

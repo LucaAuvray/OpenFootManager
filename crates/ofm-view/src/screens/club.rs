@@ -1,6 +1,6 @@
 //! A club: what it is, its money, its staff, its board; and the clubs one can take.
 
-use ofm_sim::{Demand, Intent, board_view, league_ranking};
+use ofm_sim::{Demand, Intent, board_view, crowns, league_ranking, table_of};
 use ofm_world::{
     ClubId, CompetitionKind, Conference, Job, Line, NationId, PersonId, Question, Role, TeamKind,
     World,
@@ -40,6 +40,7 @@ pub(super) fn club(eye: &Eye, club: ClubId) -> Page {
         facts.push(("Équipe réserve", eye.club(ClubId(reserve as u32))));
     }
     if let Some(league) = w.league_at(team, eye.today) {
+        let league = table_of(w, w.editions[league.index()].season, team);
         let ranking = league_ranking(w, league);
         let place = ranking.rows.iter().position(|r| r.team == team.0);
         let name = name_of(w, competition_of(w, league).name);
@@ -55,7 +56,9 @@ pub(super) fn club(eye: &Eye, club: ClubId) -> Page {
     for o in w.outcomes.iter().filter(|o| o.team == team) {
         let kind = competition_of(w, o.edition).kind;
         let first = match kind {
-            CompetitionKind::League => o.position == 1,
+            CompetitionKind::League | CompetitionKind::SecondStage => {
+                o.position == 1 && crowns(w, o.edition)
+            }
             CompetitionKind::Playoff | CompetitionKind::Playout | CompetitionKind::Decider => false,
             _ => matches!(o.reason, ofm_world::Reason::Won { .. }),
         };

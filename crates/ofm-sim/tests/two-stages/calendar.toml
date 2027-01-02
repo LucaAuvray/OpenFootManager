@@ -1,0 +1,54 @@
+# Calendrier d'essai : la dernière division a deux phases, séparées par deux semaines, et finit une semaine après les autres ; les
+# demi-finales de la coupe de la ligue précèdent sa finale de quatre jours.
+name = "two-stages"
+season_start = { month = 7, day = 1 }
+season_end = { year = 1, month = 6, day = 30 }
+league_start = { month = 8, day = 8, weekday = "sat" }
+league_end = { year = 1, month = 5, day = 10, weekday = "sun" }
+weekend = [{ day = "fri", weight = 1 }, { day = "sat", weight = 3 }, { day = "sun", weight = 3 }]
+midweek = "wed"
+breaks = [{ start = { month = 12, day = 23 }, days = 5 }]
+cup_dates = [
+  { month = 10, day = 18, weekday = "sun" },
+  { month = 11, day = 22, weekday = "sun" },
+  { month = 12, day = 16, weekday = "wed" },
+  { year = 1, month = 2, day = 3, weekday = "wed" },
+  { year = 1, month = 5, day = 16, weekday = "sat" },
+  { year = 1, month = 5, day = 24, weekday = "sun" },
+]
+league_cup_dates = [
+  { month = 10, day = 28, weekday = "wed" },
+  { year = 1, month = 1, day = 5, weekday = "tue" },
+  { year = 1, month = 1, day = 9, weekday = "sat" },
+]
+transfer_windows = [
+  { open = { month = 7, day = 1 }, close = { month = 9, day = 4 } },
+  { open = { year = 1, month = 1, day = 2 }, close = { year = 1, month = 2, day = 1 } },
+]
+supercup = { opening = { month = 8, day = 1, weekday = "sat" }, midseason = { month = 12, day = 16, weekday = "tue" } }
+decider_date = { year = 1, month = 5, day = 13, weekday = "wed" }
+playoff_dates = []
+
+[[lower]]
+from = 2
+league_start = { month = 8, day = 8, weekday = "sat" }
+league_end = { year = 1, month = 5, day = 10, weekday = "sun" }
+weekend = [{ day = "fri", weight = 1 }, { day = "sat", weight = 3 }, { day = "sun", weight = 4 }]
+decider_date = { year = 1, month = 5, day = 13, weekday = "wed" }
+playoff_dates = [
+  { year = 1, month = 5, day = 23, weekday = "sat" },
+  { year = 1, month = 5, day = 31, weekday = "sun" },
+]
+
+[[lower]]
+from = 3
+league_start = { month = 8, day = 9, weekday = "sun" }
+league_end = { year = 1, month = 5, day = 17, weekday = "sun" }
+stages = { first_end = { year = 1, month = 1, day = 31, weekday = "sun" }, second_start = { year = 1, month = 2, day = 12, weekday = "fri" } }
+weekend = [{ day = "fri", weight = 1 }, { day = "sat", weight = 3 }, { day = "sun", weight = 5 }]
+during_internationals = true
+decider_date = { year = 1, month = 5, day = 20, weekday = "wed" }
+playoff_dates = [
+  { year = 1, month = 5, day = 23, weekday = "sat" },
+  { year = 1, month = 5, day = 31, weekday = "sun" },
+]

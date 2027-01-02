@@ -37,6 +37,7 @@ pub(crate) fn invent(
             nation: None,
             kind,
             tier,
+            stadium: None,
         });
         CompetitionId::from_index(w.competitions.len() - 1)
     };

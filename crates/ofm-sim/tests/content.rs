@@ -38,6 +38,10 @@ fn nation(profile: &str, sizes: &[u32]) -> Content {
             league_cup: None,
             stadium: None,
 
+            supercup_stadium: None,
+
+            league_cup_stadium: None,
+
             transfers_from: None,
             performance_place: false,
             divisions: sizes.iter().enumerate().map(division).collect(),

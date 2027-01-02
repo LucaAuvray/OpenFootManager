@@ -63,6 +63,8 @@ fn game(seed: u64) -> Simulation {
             city: "Port-Orvan".into(),
             capacity: 20_000,
         }),
+        supercup_stadium: None,
+        league_cup_stadium: None,
         transfers_from: None,
         performance_place: true,
         divisions: SIZES.into_iter().enumerate().map(division).collect(),

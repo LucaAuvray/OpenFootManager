@@ -102,7 +102,8 @@ fn check(
     }
     let Some(rules) = rules else { return };
     let calendar = usize::from(nation.calendar);
-    let own = rules.calendars[calendar].division(at);
+    // those of its groups, when a second stage follows
+    let own = rules.calendars[calendar].division(at).stage(false);
     let dates = season_dates(&own, first_year(rules, calendar));
     let legs = usize::from(rules.profiles[usize::from(nation.profile)].legs());
     let clubs = division.given.len();

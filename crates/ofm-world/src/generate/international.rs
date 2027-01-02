@@ -27,6 +27,7 @@ pub(crate) fn add(w: &mut World) {
             nation: None,
             kind,
             tier,
+            stadium: None,
         });
     }
     w.rebuild_indexes();

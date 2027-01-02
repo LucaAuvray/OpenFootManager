@@ -55,6 +55,9 @@ pub struct NationContent {
     pub league_cup: Option<String>,
     /// That of its finals and of its team: no club plays there.
     pub stadium: Option<StadiumContent>,
+    /// Those of two of its cups, when they are played elsewhere.
+    pub supercup_stadium: Option<StadiumContent>,
+    pub league_cup_stadium: Option<StadiumContent>,
     /// Its squads already are those of this day: its clubs trade no player before.
     pub transfers_from: Option<Date>,
     /// Its clubs had one of the best continental seasons: its league has one more place in the first one.

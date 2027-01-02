@@ -588,6 +588,7 @@ fn table(path: &Path, competition: Option<&str>) -> Result<(), Box<dyn Error>> {
     let (w, named) = (load(path)?, competition.is_some());
     let kinds = [
         CompetitionKind::League,
+        CompetitionKind::SecondStage,
         CompetitionKind::Continental,
         CompetitionKind::International,
     ];
@@ -668,6 +669,7 @@ fn players(path: &Path, of: &Players) -> Result<(), Box<dyn Error>> {
         Players::Competition(name) => {
             let kinds = [
                 CompetitionKind::League,
+                CompetitionKind::SecondStage,
                 CompetitionKind::Cup,
                 CompetitionKind::Continental,
                 CompetitionKind::International,

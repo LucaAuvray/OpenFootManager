@@ -103,6 +103,8 @@ pub enum CompetitionKind {
     Friendly,
     /// A play-off between clubs of the upper division: the losers go down.
     Playout,
+    /// The league of one pool of a division played in two stages, once its groups are over.
+    SecondStage,
 }
 
 impl CompetitionKind {
@@ -130,6 +132,8 @@ pub struct Competition {
     /// Division (1 = top) for a league, top division involved for a play-off, order in the rules for a
     /// continental competition or one between nations, 1 for the cup of the leagues, 0 otherwise.
     pub tier: u8,
+    /// Where its matches on neutral ground are played: on the national one when `None`.
+    pub stadium: Option<StadiumId>,
 }
 
 /// One national season; rows are kept forever, so past seasons stay queryable.

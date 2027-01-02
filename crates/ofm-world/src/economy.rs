@@ -2,7 +2,7 @@
 //! finances, and what a division is worth.
 
 use ofm_core::Date;
-use ofm_rules::{Control, Finance};
+use ofm_rules::{Control, Finance, StagePool};
 use serde::{Deserialize, Serialize};
 
 use crate::generate::club_spread;
@@ -465,16 +465,22 @@ impl World {
     pub fn forecast_of(&self, league: EditionId, club: ClubId) -> Forecast {
         let c = &self.competitions[self.editions[league.index()].competition.index()];
         let nation = &self.nations[c.nation.expect("a league belongs to a nation").index()];
-        let legs = self.rules.profiles[usize::from(nation.profile)].legs();
+        let profile = &self.rules.profiles[usize::from(nation.profile)];
         let better = self.rank_by_reputation(league, club);
         let clubs = self.entries_of(league).len();
+        // those of a second stage: the mean of its pools, since nobody knows who plays in which
+        let then = (profile.stage_of(usize::from(c.tier) - 1)).map_or(0, |stage| {
+            let matches = |p: &StagePool| p.seats.len() * (p.seats.len() - 1);
+            let all: usize = stage.pools.iter().map(matches).sum();
+            (2 * all + stage.clubs()) / (2 * stage.clubs())
+        });
         let stadium = self.clubs[club.index()].stadium;
         forecast(
             &self.rules.finance,
             self.league_level(league),
             (better, clubs),
             self.stadiums[stadium.index()].capacity,
-            (clubs as u32 - 1) * u32::from(legs) / 2,
+            (clubs - 1 + then) as u32 * u32::from(profile.legs()) / 2,
         )
     }
 

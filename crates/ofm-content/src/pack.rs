@@ -65,6 +65,11 @@ pub struct NationFile {
     /// That of its finals and of its team: no club plays there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stadium: Option<StadiumContent>,
+    /// Those of its supercup and of the last rounds of its second cup, when they are played elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supercup_stadium: Option<StadiumContent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub league_cup_stadium: Option<StadiumContent>,
     pub divisions: Vec<DivisionFile>,
 }
 
@@ -328,8 +333,14 @@ fn check_nation_file(file: &str, n: &NationFile, problems: &mut Vec<Problem>) {
     );
     let divisions = n.divisions.iter().map(|d| &d.name);
     let cups = [&n.cup, &n.supercup, &n.league_cup].into_iter().flatten();
-    let ground = n.stadium.iter().flat_map(|s| [&s.name, &s.city]);
-    let names = [&n.name].into_iter().chain(cups).chain(ground);
+    let grounds = [
+        ("stadium", &n.stadium),
+        ("supercup_stadium", &n.supercup_stadium),
+        ("league_cup_stadium", &n.league_cup_stadium),
+    ];
+    let grounds = (grounds.into_iter()).filter_map(|(key, s)| Some((key, s.as_ref()?)));
+    let named = grounds.clone().flat_map(|(_, s)| [&s.name, &s.city]);
+    let names = [&n.name].into_iter().chain(cups).chain(named);
     let people = n.first_names.iter().chain(&n.last_names);
     for name in names.chain(divisions).chain(people) {
         ensure(is_name(name), format!("nom « {name} » : il faut {NAME}"));
@@ -338,12 +349,12 @@ fn check_nation_file(file: &str, n: &NationFile, problems: &mut Vec<Problem>) {
         n.strength != Some(0),
         "strength : 1 pour le pays le plus fort".into(),
     );
-    if let Some(ground) = &n.stadium {
+    for (key, ground) in grounds {
         let (low, high) = CAPACITIES.into_inner();
         ensure(
             CAPACITIES.contains(&ground.capacity),
             format!(
-                "stadium : capacity {}, il faut un nombre de {low} à {high}",
+                "{key} : capacity {}, il faut un nombre de {low} à {high}",
                 ground.capacity
             ),
         );

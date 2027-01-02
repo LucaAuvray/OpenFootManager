@@ -151,6 +151,7 @@ mod tests {
             nation: None,
             kind: CompetitionKind::Continental,
             tier: 1,
+            stadium: None,
         });
         w.rebuild_indexes();
         let season = w.add_season(Season {

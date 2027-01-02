@@ -220,7 +220,11 @@ impl World {
             supercup_teams(&league, &cup, &profile.supercup)
         });
         let supercup_round = profile.cup.supercup_round;
-        let numbered = profile.cup.bracket.is_some() || profile.cup.pots.is_some();
+        // the numbers of a bracket, or of two pots, are those of tables, and who is engaged in Europe is not known yet: the
+        // simulation enters these clubs
+        let later = profile.cup.bracket.is_some()
+            || profile.cup.pots.is_some()
+            || profile.cup.continental_round.is_some();
         // the editions of a division are those of its groups, in order
         let mut leagues: Vec<_> = (tiers.iter().enumerate())
             .map(|(d, teams)| {
@@ -245,8 +249,7 @@ impl World {
                     let teams = group.into_iter().map(|t| (t, 1, tier as u16));
                     self.add_edition_with(competition, season, teams);
                 }
-                // the numbers of a bracket, or of two pots, are those of tables: the simulation gives them
-                CompetitionKind::Cup if tier == 0 && !numbered => {
+                CompetitionKind::Cup if tier == 0 && !later => {
                     let mut entries = Vec::new();
                     for ((teams, &round), division) in tiers.iter().zip(&cup_rounds).zip(1..) {
                         for &t in teams.iter().filter(|t| self.parent_of(**t).is_none()) {
@@ -262,6 +265,8 @@ impl World {
                 }
                 // its clubs enter with its first draw, once the continental season is open
                 CompetitionKind::Cup => self.add_edition_with(competition, season, []),
+                // its clubs are known once the groups are over
+                CompetitionKind::SecondStage => self.add_edition_with(competition, season, []),
                 // `tier` is the upper division: both exist when the lower one, `tier + 1`, does
                 CompetitionKind::Playoff | CompetitionKind::Playout if tier < tiers.len() => {
                     self.add_edition_with(competition, season, []);

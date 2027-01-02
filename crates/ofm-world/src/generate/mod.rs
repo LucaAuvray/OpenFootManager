@@ -261,7 +261,7 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
                 let given = division.and_then(|d| d.get(i));
                 let mut rng = stream(seed, KIND_CLUB, club_index);
                 let city = match given.and_then(|g| Some((g, g.city.as_ref()?))) {
-                    Some((club, city)) => *given_cities.entry(city).or_insert_with(|| {
+                    Some((club, city)) => *given_cities.entry(city.as_str()).or_insert_with(|| {
                         let population = rng.range(20, 900) as u32 * 1_000;
                         w.cities.push(City {
                             name: w.names.intern(city),
@@ -333,8 +333,11 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
                 .find(|(c, _)| club.reserve_of.as_ref() == Some(&c.name));
             w.clubs[id.index()].parent = parent.map(|p| p.1);
         }
-        if let Some(own) = plan.given.and_then(|g| g.stadium.as_ref()) {
-            let city = given_cities.get(&own.city).copied().unwrap_or_else(|| {
+        let grounds =
+            (plan.given).map(|g| [&g.stadium, &g.supercup_stadium, &g.league_cup_stadium]);
+        let grounds = grounds.unwrap_or([&None; 3]).map(|own| {
+            let own = own.as_ref()?;
+            let city = *given_cities.entry(own.city.as_str()).or_insert_with(|| {
                 w.cities.push(City {
                     name: w.names.intern(&own.city),
                     nation: *nation,
@@ -342,12 +345,21 @@ pub fn generate_with(params: &GenParams, rules: &RuleSet, content: &Content, see
                 });
                 CityId::from_index(w.cities.len() - 1)
             });
-            w.nations[nation.index()].stadium = Some(StadiumId::from_index(w.stadiums.len()));
             w.stadiums.push(Stadium {
                 name: w.names.intern(&own.name),
                 city,
                 capacity: own.capacity,
             });
+            Some(StadiumId::from_index(w.stadiums.len() - 1))
+        });
+        let [own, supercup, league_cup] = grounds;
+        w.nations[nation.index()].stadium = own;
+        for c in (w.competitions.iter_mut()).filter(|c| c.nation == Some(*nation)) {
+            c.stadium = match (c.kind, c.tier) {
+                (CompetitionKind::Supercup, _) => supercup,
+                (CompetitionKind::Cup, 1) => league_cup,
+                _ => None,
+            };
         }
         divisions.push(tiers);
     }
@@ -441,17 +453,25 @@ fn add_competitions(
     let groups: Vec<u32> = (0..tiers)
         .map(|t| w.rules.profiles[profile].groups(t))
         .collect();
+    let pools: Vec<(usize, String)> = (1..=tiers)
+        .filter_map(|t| Some((t, w.rules.profiles[profile].stage_of(t - 1)?)))
+        .flat_map(|(t, stage)| stage.pools.iter().map(move |p| (t, p.name.clone())))
+        .collect();
     let mut add = |label: String, kind, tier: usize| {
         w.competitions.push(Competition {
             name: w.names.intern(&label),
             nation: Some(nation),
             kind,
             tier: u8::try_from(tier).expect("at most 255 tiers per nation"),
+            stadium: None,
         });
     };
-    for t in 1..=tiers {
+    let division = |t: usize| {
         let label = given.map(|g| g.divisions[t - 1].name.clone());
-        let label = label.unwrap_or_else(|| format!("{name} Division {t}"));
+        label.unwrap_or_else(|| format!("{name} Division {t}"))
+    };
+    for t in 1..=tiers {
+        let label = division(t);
         match groups[t - 1] {
             1 => add(label, CompetitionKind::League, t),
             groups => (1..=groups)
@@ -481,6 +501,10 @@ fn add_competitions(
             CompetitionKind::Playout,
             upper,
         );
+    }
+    for (t, pool) in pools {
+        let label = format!("{}, {pool}", division(t));
+        add(label, CompetitionKind::SecondStage, t);
     }
     add(format!("{name} Decider"), CompetitionKind::Decider, 0);
 }

@@ -20,6 +20,7 @@ use crate::knockout::{
 };
 use crate::market;
 use crate::plan::{divisions, editions, leagues, tier_of};
+use crate::stages;
 
 /// Days between the two legs of a decider.
 pub(crate) const RETURN_DAYS: i32 = 4;
@@ -33,7 +34,8 @@ fn deciders_in(w: &World, edition: EditionId) -> Vec<Vec<FixtureId>> {
 
 /// The table of a league: the points withdrawn, its played matches under the profile's points and tie-breakers, then
 /// the season's decider matches between two of its teams, then lots (stream `Lots`, key the
-/// edition). The table shown is the one the league closed on.
+/// edition). The table shown is the one the league closed on. The pools of a second stage start from the points of their
+/// rules instead, and have the deciders: the groups before them have none.
 pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
     let profile = &world.rules.profiles[profile_index(world, edition)];
     let entries = || {
@@ -56,6 +58,9 @@ pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
         .collect();
     let season = world.editions[edition.index()].season;
     let deciders = decider_of(world, season).1;
+    let pool = competition(world, edition).kind == CompetitionKind::SecondStage;
+    let first_stage = !pool && stages::goes_on(world, edition);
+    let deciders = deciders.filter(|_| !first_stage);
     let deciders = deciders.map_or(Vec::new(), |d| deciders_in(world, d));
     let decided: Vec<(u32, u32)> = (deciders.iter())
         .filter(|legs| {
@@ -69,9 +74,14 @@ pub fn league_ranking(world: &World, edition: EditionId) -> Ranking {
             (winner.0, loser.0)
         })
         .collect();
+    let head_start = stages::head_start(world, edition);
+    let points = |e: &Entry| match pool {
+        true => (head_start.iter().find(|s| s.0 == e.team)).map_or(0, |s| s.1),
+        false => -withdrawn(world, world.teams[e.team.index()].club(), season),
+    };
     let start = |e: &Entry| Row {
         team: e.team.0,
-        points: -withdrawn(world, world.teams[e.team.index()].club(), season),
+        points: points(e),
         cards: e.cards,
         ..Row::default()
     };
@@ -174,11 +184,19 @@ fn climbs(w: &World, season: SeasonId, tier: usize, team: TeamId) -> bool {
     club_tier(w, season, team).is_none_or(|club| club + 1 < tier && highest < tier)
 }
 
-/// What each row of a final table brings. The places that lead to a division are not for the reserve teams of its clubs,
-/// nor of those below: the next rows have them. A reserve team its club joins goes down, and takes a place from the last rows.
+/// What each row of a final table brings: nothing in the pools of a second stage but the first. The places that lead to a
+/// division are not for the reserve teams of its clubs, nor of those below: the next rows have them. A reserve team its club
+/// joins goes down, and takes a place from the last rows.
 fn fates(w: &World, edition: EditionId, ranking: &Ranking) -> Vec<Reason> {
     let season = w.editions[edition.index()].season;
     let tier = tier_of(w, edition);
+    if stages::pools(w, season)
+        .iter()
+        .skip(1)
+        .any(|e| *e == edition)
+    {
+        return vec![Reason::Stay; ranking.rows.len()];
+    }
     let profile = profile_index(w, edition);
     let above = tier.checked_sub(1).map(|t| w.rules.boundary(profile, t));
     let last = tier + 1 == w.tiers(w.season_nation(season));
@@ -312,7 +330,11 @@ pub(crate) fn close_league(sim: &mut Simulation, edition: EditionId) {
             return;
         }
     }
-    if last_resort == LastResort::Decider && !held {
+    // nothing to play for in the other pools of a second stage
+    let decides = tier_of(w, edition) == 0
+        || stages::tables(w, w.editions[edition.index()].season, tier_of(w, edition))
+            .contains(&edition);
+    if last_resort == LastResort::Decider && !held && decides {
         let size = fates.len() as u32;
         let rows = |is: fn(&Reason) -> bool| -> Vec<u32> {
             let all = (1..).zip(&fates).filter(|(_, fate)| is(fate));
@@ -554,7 +576,7 @@ pub(crate) fn open_playoffs(sim: &mut Simulation, season: SeasonId) {
             (Side::Lower, upper + 1, upper_size),
         ] {
             let seats = seats_of(&rounds, side);
-            let groups = &divisions[tier];
+            let groups = &stages::tables(&sim.world, season, tier);
             let mut seated: Vec<Vec<Seated>> = Vec::new();
             for &league in groups {
                 let w = &sim.world;
@@ -618,19 +640,23 @@ pub(crate) fn open_playoffs(sim: &mut Simulation, season: SeasonId) {
     }
 }
 
-/// After a day of matches of `edition`: a league whose matches are all played closes; a decider
+/// After a day of matches of `edition`: a league whose matches are all played closes, or goes on with a second stage; a decider
 /// played gives its outcomes and closes the league of its two teams.
 pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
     let w = &sim.world;
     match competition(w, edition).kind {
-        CompetitionKind::League => {
+        kind @ (CompetitionKind::League | CompetitionKind::SecondStage) => {
             // from the end: until the last day, an unplayed match comes up at once
             let fixtures = w.fixtures_of(edition).iter().rev();
             if fixtures
                 .map(|f| &w.fixtures[f.index()])
                 .all(|f| f.score.is_some())
             {
-                close(sim, edition);
+                if kind == CompetitionKind::League && stages::goes_on(w, edition) {
+                    stages::open(sim, edition);
+                } else {
+                    close(sim, edition);
+                }
             }
         }
         CompetitionKind::Decider => {
@@ -646,8 +672,7 @@ pub(crate) fn progress(sim: &mut Simulation, edition: EditionId) {
                 }
                 let winner = tie_winner(w, &legs);
                 let loser = knockout::other(fx, winner);
-                let league = (w.league_at(winner, fx.date))
-                    .expect("a decider is played between two teams of a league");
+                let league = stages::table_of(w, w.editions[edition.index()].season, winner);
                 let fixture = Some(f);
                 sim.world.add_outcome(Outcome {
                     team: winner,
@@ -682,6 +707,11 @@ fn close(sim: &mut Simulation, league: EditionId) {
         return;
     }
     close_league(sim, league);
+    let w = &sim.world;
+    if competition(w, league).kind == CompetitionKind::SecondStage {
+        let tier = tier_of(w, league);
+        stages::close_groups(sim, season, tier);
+    }
     open_playoffs(sim, season);
 }
 

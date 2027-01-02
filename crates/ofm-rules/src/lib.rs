@@ -51,9 +51,9 @@ pub use economy::{
     TransferWindow,
 };
 pub use format::{
-    CupFill, CupShape, check_nation, cup_fill, cup_shape, cup_survivors, draw_apart, draw_pairs,
-    draw_pots, draw_regional, draw_seeded_ties, draw_unequal, pyramid_sizes, seat_position,
-    seeded_pairs,
+    CupFill, CupShape, check_nation, check_nation_without, cup_fill, cup_shape, cup_survivors,
+    draw_apart, draw_pairs, draw_pots, draw_regional, draw_seeded_ties, draw_unequal,
+    pyramid_sizes, seat_position, seeded_pairs,
 };
 pub use international::{
     CallUpRules, International, NationRankingRules, NationsCompetition, NationsFormat,
@@ -75,8 +75,9 @@ pub use ranking::{Played, Ranking, Row, Separator, Split, rank, rank_from};
 pub use rules::{
     Balance, Boundary, CalendarModel, Criterion, CupBracket, CupPots, CupRules, Defaults,
     Discipline, FullRound, LastResort, LevelOnPoints, LowerDivisions, NationLevel, NationProfile,
-    Pairing, PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, Side, Squad, SupercupDates,
-    SupercupFormat, SupercupRules, SupercupTiming, Tie, WeekendDay, playoff_winners,
+    Pairing, PlayoffRound, Points, Pyramid, RuleSet, RulesError, Seat, SecondStage, Side, Squad,
+    StageDates, StagePool, SupercupDates, SupercupFormat, SupercupRules, SupercupTiming, Tie,
+    WeekendDay, playoff_winners,
 };
 pub use schedule::round_robin;
 pub use scouting::ScoutingRules;

@@ -2,7 +2,7 @@
 //! the consistency check of promotion, relegation and play-off zones.
 
 use crate::LpTeam;
-use crate::{CupRules, FullRound, Pyramid, RuleSet, Side};
+use crate::{CupRules, FullRound, NationProfile, Pyramid, RuleSet, Side};
 use ofm_core::Rng;
 
 /// Division sizes of a nation of `clubs` clubs, top division first.
@@ -50,6 +50,8 @@ pub struct CupShape {
 ///
 /// In a bracket, a division enters with its last club, and the best clubs of the next one are not counted.
 pub fn cup_shape(tier_sizes: &[u32], rules: &CupRules) -> CupShape {
+    let best: Vec<u32> = rules.best.iter().map(|&n| u32::from(n)).collect();
+    let tier_sizes = if best.is_empty() { tier_sizes } else { &best };
     let taking_part = rules.divisions.map_or(tier_sizes.len(), usize::from);
     let tier_sizes = &tier_sizes[..taking_part.min(tier_sizes.len())];
     if let Some(bracket) = &rules.bracket {
@@ -315,11 +317,29 @@ pub fn seat_position(rank: i8, size: u32) -> u32 {
     }
 }
 
+/// How many clubs each table of division `tier`, of `size` clubs, has.
+fn table_size(p: &NationProfile, tier: usize, size: u32) -> u32 {
+    match p.stage_of(tier) {
+        Some(stage) => stage.pools[0].seats.len() as u32,
+        None => size / p.groups(tier),
+    }
+}
+
 /// Refuses a nation whose boundaries do not fit its divisions: a division of fewer than two
 /// clubs among several, groups of unequal sizes, a boundary that would change the size of its divisions, a seat counted
 /// from the wrong end of its division, a seat past the end of its division, a seat already decided by a direct move, or
-/// zones that overlap. Seats and zones are those of each group.
+/// zones that overlap. Seats and zones are those of each group, or of the first pool of a division in two stages.
 pub fn check_nation(sizes: &[u32], rules: &RuleSet, profile: usize) -> Result<(), String> {
+    check_nation_without(0, sizes, rules, profile)
+}
+
+/// The same when `reserves` of the clubs of a division, wherever the profile lets them play, cannot have its places.
+pub fn check_nation_without(
+    reserves: u32,
+    sizes: &[u32],
+    rules: &RuleSet,
+    profile: usize,
+) -> Result<(), String> {
     // A club alone in a division never plays: its league never closes nor moves anyone.
     if sizes.len() > 1
         && let Some((d, size)) = sizes.iter().enumerate().find(|&(_, &n)| n < 2)
@@ -330,6 +350,22 @@ pub fn check_nation(sizes: &[u32], rules: &RuleSet, profile: usize) -> Result<()
         ));
     }
     let p = &rules.profiles[profile];
+    if let Some((d, stage)) = (0..sizes.len()).find_map(|d| Some((d, p.stage_of(d)?))) {
+        if d + 1 < sizes.len() {
+            return Err(format!(
+                "division {} : elle se joue en deux phases, elle doit être la dernière",
+                d + 1
+            ));
+        }
+        if sizes[d] as usize != stage.clubs() {
+            return Err(format!(
+                "division {} : {} clubs pour les {} places de sa seconde phase",
+                d + 1,
+                sizes[d],
+                stage.clubs()
+            ));
+        }
+    }
     for (d, &size) in sizes.iter().enumerate() {
         let groups = p.groups(d);
         if size % groups != 0 {
@@ -339,8 +375,11 @@ pub fn check_nation(sizes: &[u32], rules: &RuleSet, profile: usize) -> Result<()
             ));
         }
     }
-    let groups = (0..).map(|d| p.groups(d));
-    let sizes: Vec<u32> = sizes.iter().zip(groups).map(|(s, g)| s / g).collect();
+    let of_table = |(d, &size): (usize, &u32)| {
+        let reserves = if d >= p.reserves_from() { reserves } else { 0 };
+        table_size(p, d, size).saturating_sub(reserves)
+    };
+    let sizes: Vec<u32> = sizes.iter().enumerate().map(of_table).collect();
     // Per division: clubs reserved at the top (up, lower seats) and at the bottom (down, upper seats).
     let mut high = vec![0u32; sizes.len()];
     let mut low = vec![0u32; sizes.len()];
@@ -459,6 +498,7 @@ mod seeded_tie_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{SecondStage, StagePool};
     use ofm_core::Date;
 
     #[test]
@@ -667,6 +707,16 @@ mod tests {
             [false, false, true, false]
         );
         assert_eq!(cup_shape(&[20, 20, 60], &own).rounds, 6);
+        let best = CupRules {
+            best: vec![6, 2],
+            bracket: Some(crate::CupBracket {
+                entrants: vec![8],
+                order: vec![1, 8, 3, 6, 2, 7, 4, 5],
+            }),
+            ..CupRules::default()
+        };
+        let shape = cup_shape(&[18, 18, 20], &best);
+        assert_eq!((shape.rounds, shape.entry_round), (3, vec![1, 1]));
         let open = CupRules { full: None, ..own };
         assert_eq!(cup_shape(&[20, 20, 60], &open).rounds, 6); // 60, 30, 15, 8, 4, 2
     }
@@ -783,6 +833,40 @@ mod tests {
         // the last boundary, repeated below, is between two divisions of one group
         let e = check_nation(&[18, 16, 40, 20], &r, at).unwrap_err();
         assert!(e.contains("divisions 3 et 4"), "{e}");
+    }
+
+    #[test]
+    fn the_zones_of_a_second_stage_are_those_of_its_first_pool() {
+        let mut r = RuleSet::load_dir(&crate::rules::data_dir()).unwrap();
+        let at = r.profiles.iter().position(|p| p.name == "compact").unwrap();
+        let pool = |name: &str, ranks: std::ops::RangeInclusive<u8>| StagePool {
+            name: name.to_owned(),
+            seats: ranks.flat_map(|rank| [[1, rank], [2, rank]]).collect(),
+        };
+        r.profiles[at].groups = vec![1, 1, 2];
+        r.profiles[at].second_stage = Some(SecondStage {
+            division: 3,
+            pools: vec![pool("montée", 1..=2), pool("maintien", 3..=10)],
+            points: Vec::new(),
+        });
+        r.profiles[at].boundaries[1] = crate::Boundary {
+            down: 4,
+            up: 4,
+            ..crate::Boundary::default()
+        };
+        assert_eq!(check_nation(&[18, 16, 20], &r, at), Ok(()));
+        assert_eq!(check_nation(&[18, 16], &r, at), Ok(()));
+        let e = check_nation(&[18, 16, 22], &r, at).unwrap_err();
+        assert!(
+            e.contains("division 3 : 22 clubs pour les 20 places"),
+            "{e}"
+        );
+        let e = check_nation(&[18, 16, 20, 20], &r, at).unwrap_err();
+        assert!(e.contains("la dernière"), "{e}");
+        // four clubs in the first pool, for five places
+        r.profiles[at].boundaries[1].up = 5;
+        r.profiles[at].boundaries[1].down = 5;
+        assert!(check_nation(&[18, 16, 20], &r, at).is_err());
     }
 
     #[test]

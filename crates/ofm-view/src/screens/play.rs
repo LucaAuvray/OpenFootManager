@@ -335,7 +335,7 @@ pub(super) fn edition(eye: &Eye, id: EditionId) -> Page {
     let of_nations = w.seasons[w.editions[id.index()].season.index()].international;
     let mut left = Vec::new();
     match c.kind {
-        CompetitionKind::League => {
+        CompetitionKind::League | CompetitionKind::SecondStage => {
             let ranking = league_ranking(w, id);
             left.push(standings(eye, &ranking, "table", "Club"));
             left.push(lines(ranking_notes(w, id, &ranking)));

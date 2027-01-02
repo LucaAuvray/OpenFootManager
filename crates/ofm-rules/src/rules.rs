@@ -113,6 +113,9 @@ pub struct Discipline {
     /// Yellow cards that cost a match: at the first count, then every `step`.
     pub first: u8,
     pub step: u8,
+    /// With it, each step is one card shorter than the one before, down to this one.
+    #[serde(default)]
+    pub shortest_step: Option<u8>,
     pub second_yellow: u8,
     /// Least and most matches for a straight red card.
     pub red: [u8; 2],
@@ -123,7 +126,15 @@ pub struct Discipline {
 impl Discipline {
     /// Whether the count of yellow cards just reached costs a match.
     pub fn suspends(&self, cautions: u8) -> bool {
-        cautions >= self.first && (cautions - self.first).is_multiple_of(self.step)
+        let Some(mut over) = cautions.checked_sub(self.first) else {
+            return false;
+        };
+        let mut step = self.step;
+        while over >= step && self.shortest_step.is_some_and(|shortest| step > shortest) {
+            over -= step;
+            step -= 1;
+        }
+        over.is_multiple_of(step)
     }
 }
 
@@ -201,6 +212,17 @@ pub struct CalendarModel {
     /// From the top down, each until the next one.
     #[serde(default)]
     pub lower: Vec<LowerDivisions>,
+    /// Those of a division in two stages (`NationProfile::second_stage`).
+    #[serde(default)]
+    pub stages: Option<StageDates>,
+}
+
+/// The last day of the first stage of a division and the first day of its second one, between its league dates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StageDates {
+    pub first_end: DateRule,
+    pub second_start: DateRule,
 }
 
 /// Dates that replace those of the calendar from a division down. Those divisions play during the continental weeks too.
@@ -222,9 +244,22 @@ pub struct LowerDivisions {
     pub playoff_dates: Vec<DateRule>,
     #[serde(default)]
     pub playout_dates: Vec<DateRule>,
+    #[serde(default)]
+    pub stages: Option<StageDates>,
 }
 
 impl CalendarModel {
+    /// The dates of one stage of a division that has two: the league dates of `self` without `stages`.
+    pub fn stage(&self, second: bool) -> CalendarModel {
+        let mut model = self.clone();
+        match self.stages {
+            Some(dates) if second => model.league_start = dates.second_start,
+            Some(dates) => model.league_end = dates.first_end,
+            None => {}
+        }
+        model
+    }
+
     /// Which dates division `tier` (0 = top) has: 0 for those of the calendar, then those of `lower`, in order.
     pub fn dates_of(&self, tier: usize) -> usize {
         let has = |l: &&LowerDivisions| tier + 1 >= usize::from(l.from);
@@ -248,6 +283,7 @@ impl CalendarModel {
                 decider_date: l.decider_date,
                 playoff_dates: l.playoff_dates.clone(),
                 playout_dates: l.playout_dates.clone(),
+                stages: l.stages,
                 ..self.clone()
             }),
             None => Cow::Borrowed(self),
@@ -412,6 +448,9 @@ pub struct CupRules {
     pub entry_rounds: Vec<u8>,
     #[serde(default)]
     pub lower_tier_home: bool,
+    /// Up to this round only: then the first drawn is at home.
+    #[serde(default)]
+    pub lower_tier_home_until: Option<u8>,
     #[serde(default)]
     pub tie: Option<Tie>,
     /// That of the semi-finals and of the final, when it is another one.
@@ -422,7 +461,7 @@ pub struct CupRules {
     pub divisions: Option<u8>,
     #[serde(default)]
     pub full: Option<FullRound>,
-    /// Round of entry of the clubs of a continental competition. They do not meet in it.
+    /// Round of entry of the clubs of a continental competition. In the cup of the leagues, they do not meet in it.
     #[serde(default)]
     pub continental_round: Option<u8>,
     /// Round of entry of the clubs of the supercup of the season.
@@ -454,6 +493,10 @@ pub struct CupRules {
     pub bracket: Option<CupBracket>,
     #[serde(default)]
     pub pots: Option<CupPots>,
+    /// Only so many clubs of each division, from the top one: the best of the season before, reserve teams left out. They
+    /// have the numbers of the `bracket` in that order.
+    #[serde(default)]
+    pub best: Vec<u8>,
 }
 
 /// The round a cup has its whole number of clubs at, a power of two. The rounds before leave just enough in: byes make up
@@ -510,6 +553,78 @@ pub struct LevelOnPoints {
     pub relegation: u8,
 }
 
+/// A division whose clubs, once their groups are over, play again in other ones, the pools.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecondStage {
+    /// 1 for the top one. The last of its nation.
+    pub division: u8,
+    /// The places of its boundary, up or in the play-off, are those of the first pool, and so is the title.
+    pub pools: Vec<StagePool>,
+    /// The points each club starts with, in the order of the whole division after the first stage: by place, then by record
+    /// between the clubs of a place. None without it.
+    #[serde(default)]
+    pub points: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StagePool {
+    /// After that of the division in the name of its competition.
+    pub name: String,
+    /// Who plays in it: a group and a place in it, from 1.
+    pub seats: Vec<[u8; 2]>,
+}
+
+impl SecondStage {
+    /// How many clubs the division has.
+    pub fn clubs(&self) -> usize {
+        self.pools.iter().map(|p| p.seats.len()).sum()
+    }
+
+    /// The pool of the club that finished at `place` of `group`, both from 1.
+    pub fn pool(&self, group: u8, place: u8) -> Option<usize> {
+        let has = |p: &StagePool| p.seats.contains(&[group, place]);
+        self.pools.iter().position(has)
+    }
+
+    /// `groups`: how many its division has.
+    fn check(&self, groups: u32) -> Result<(), RulesError> {
+        ensure(
+            self.division >= 2,
+            "second_stage.division",
+            "2 au moins : la première division est un seul championnat",
+        )?;
+        let mut seats: Vec<[u8; 2]> = self.pools.iter().flat_map(|p| &p.seats).copied().collect();
+        seats.sort_unstable();
+        let places = (seats.len() / groups as usize) as u8;
+        let all = (1..=groups as u8).flat_map(|g| (1..=places).map(move |place| [g, place]));
+        ensure(
+            self.pools.iter().all(|p| p.seats.len() >= 2) && seats.iter().copied().eq(all),
+            "second_stage.pools",
+            format!(
+                "au moins deux clubs par poule, et une fois chaque place des {groups} groupe(s), [groupe, rang]"
+            ),
+        )?;
+        for (i, pool) in self.pools.iter().enumerate() {
+            ensure(
+                !pool.name.is_empty() && self.pools[..i].iter().all(|p| p.name != pool.name),
+                "second_stage.pools",
+                "chaque poule a son nom",
+            )?;
+        }
+        ensure(
+            self.points.is_empty() || self.points.len() == seats.len(),
+            "second_stage.points",
+            format!(
+                "{} valeurs pour les {} clubs de la division",
+                self.points.len(),
+                seats.len()
+            ),
+        )
+    }
+}
+
 /// The competition rules of a family of nations. `Option` fields inherit at load time.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -519,6 +634,8 @@ pub struct NationProfile {
     /// How many groups each tier plays in, as many leagues of the same size; one past the list.
     #[serde(default)]
     pub groups: Vec<u8>,
+    #[serde(default)]
+    pub second_stage: Option<SecondStage>,
     /// `boundaries[i]` sits between tiers `i` and `i + 1`; the last one repeats below.
     pub boundaries: Vec<Boundary>,
     pub tie_breakers: Vec<Criterion>,
@@ -675,8 +792,14 @@ impl CupRules {
     pub fn takes(&self, tier: usize) -> bool {
         match self.division {
             Some(only) => tier + 1 == usize::from(only),
+            None if !self.best.is_empty() => tier < self.best.len(),
             None => self.divisions.is_none_or(|d| tier < usize::from(d)),
         }
+    }
+
+    /// Whether the club of the lower division is at home in `round` (1 = first).
+    pub fn lower_tier_home(&self, round: u8) -> bool {
+        self.lower_tier_home && self.lower_tier_home_until.is_none_or(|last| round <= last)
     }
 
     /// The days of each of `rounds` rounds, one per leg: the last of `dates`. `None` when there are too few.
@@ -748,6 +871,17 @@ impl CupRules {
             )?;
         }
         ensure(
+            self.lower_tier_home_until
+                .is_none_or(|last| last > 0 && self.lower_tier_home),
+            &at("lower_tier_home_until"),
+            "un tour, numéroté à partir de 1, et avec lower_tier_home",
+        )?;
+        ensure(
+            self.continental_round.is_none() || self.supercup_round.is_none(),
+            &at("continental_round"),
+            "pas avec supercup_round : un club ne peut pas entrer à deux tours",
+        )?;
+        ensure(
             self.regional_until.is_none() || self.seeded_until.is_none(),
             &at("regional_until"),
             "pas avec seeded_until",
@@ -767,11 +901,22 @@ impl CupRules {
                 || self.seeded_until.is_some()
                 || self.regional_until.is_some();
             ensure(
-                !drawn && self.divisions.is_some(),
+                !drawn && (self.divisions.is_some() || !self.best.is_empty()),
                 &at("bracket"),
-                "il faut la clé divisions, et aucune de celles d'un tirage (full, seeded_until, regional_until, lower_tier_home)",
+                "il faut la clé divisions ou best, et aucune de celles d'un tirage (full, seeded_until, regional_until, lower_tier_home)",
             )?;
         }
+        let taken: u32 = self.best.iter().map(|&n| u32::from(n)).sum();
+        ensure(
+            self.best.is_empty()
+                || self.divisions.is_none()
+                    && self.division.is_none()
+                    && (self.bracket.as_ref()).is_some_and(|b| b.clubs() == taken),
+            &at("best"),
+            format!(
+                "{taken} clubs : il faut un tableau (bracket) d'autant de numéros, sans les clés division et divisions"
+            ),
+        )?;
         if let Some(pots) = self.pots {
             let other = self.bracket.is_some()
                 || self.division.is_some()
@@ -947,6 +1092,11 @@ impl Discipline {
             "first et step : au moins 1",
         )?;
         ensure(
+            (self.shortest_step).is_none_or(|s| (1..=self.step).contains(&s)),
+            key,
+            "shortest_step : de 1 à step",
+        )?;
+        ensure(
             self.red[0] <= self.red[1],
             &format!("{key}.red"),
             "le minimum dépasse le maximum",
@@ -987,6 +1137,32 @@ impl CalendarModel {
         check_rules("playoff_dates", &self.playoff_dates)?;
         check_rules("playout_dates", &self.playout_dates)?;
         check_rules("league_cup_dates", &self.league_cup_dates)?;
+        if let Some(StageDates {
+            first_end,
+            second_start,
+        }) = &self.stages
+        {
+            check_rule("stages.first_end", first_end)?;
+            check_rule("stages.second_start", second_start)?;
+            let order = [
+                &self.league_start,
+                first_end,
+                second_start,
+                &self.league_end,
+            ];
+            let follow = |y: i32| order.map(|rule| rule.resolve(y)).is_sorted_by(|a, b| a < b);
+            ensure(
+                (NON_LEAP_BASE..NON_LEAP_BASE + 28).all(follow),
+                "stages",
+                "dans l'ordre : league_start, first_end, second_start, league_end",
+            )?;
+            let apart = |y: i32| second_start.resolve(y).days() - first_end.resolve(y).days();
+            ensure(
+                (NON_LEAP_BASE..NON_LEAP_BASE + 28).all(|y| apart(y) >= i32::from(rest)),
+                "stages.second_start",
+                format!("il faut {rest} jours de repos après first_end"),
+            )?;
+        }
         let mut above = 1;
         for (i, lower) in self.lower.iter().enumerate() {
             ensure(
@@ -1092,10 +1268,21 @@ impl NationProfile {
         self.groups.get(tier).map_or(1, |&g| u32::from(g))
     }
 
+    /// The second stage of `tier` (0 = top tier), when it has one.
+    pub fn stage_of(&self, tier: usize) -> Option<&SecondStage> {
+        let here = |s: &&SecondStage| usize::from(s.division) == tier + 1;
+        self.second_stage.as_ref().filter(here)
+    }
+
+    /// In how many tables the places of `tier` are counted: its groups, or the first pool of a second stage.
+    pub(crate) fn tables(&self, tier: usize) -> u32 {
+        self.stage_of(tier).map_or(self.groups(tier), |_| 1)
+    }
+
     /// Whether as many clubs go up as down between tiers `upper` and `upper + 1`.
     pub(crate) fn check_moves(&self, upper: usize) -> Result<(), String> {
         let b = &self.boundaries[upper.min(self.boundaries.len() - 1)];
-        let groups = [self.groups(upper), self.groups(upper + 1)];
+        let groups = [self.tables(upper), self.tables(upper + 1)];
         let winners = playoff_winners(&b.playoff, groups)?;
         let saved = playoff_winners(&b.playout, groups)?;
         let of = |rounds: &[PlayoffRound], side| {
@@ -1168,6 +1355,17 @@ impl NationProfile {
                 "la première division a un seul champion, donc un seul groupe",
             )?;
         }
+        if let Some(stage) = &self.second_stage {
+            let tier = usize::from(stage.division).saturating_sub(1);
+            stage.check(self.groups(tier))?;
+            let above = (self.boundaries.get(tier - 1)).or(self.boundaries.last());
+            let mut rounds = above.into_iter().flat_map(|b| &b.playoff);
+            ensure(
+                rounds.all(|r| r.pairing != Pairing::Groups && r.league_cup_seat.is_none()),
+                "second_stage.division",
+                "son barrage se joue entre clubs de la première poule : ni pairing = \"groups\", ni league_cup_seat",
+            )?;
+        }
         for (i, b) in self.boundaries.iter().enumerate() {
             let key = format!("boundaries[{i}]");
             let rounds = |name, rounds: &'a [PlayoffRound]| {
@@ -1219,12 +1417,12 @@ impl NationProfile {
                 "critère en double",
             )?;
         }
-        self.cup.check("cup")?;
         ensure(
-            self.cup.continental_round.is_none(),
-            "cup.continental_round",
+            self.cup.best.is_empty(),
+            "cup.best",
             "seulement dans league_cup",
         )?;
+        self.cup.check("cup")?;
         ensure(
             !self.cup.continental_place,
             "cup.continental_place",
@@ -1233,9 +1431,14 @@ impl NationProfile {
         if let Some(cup) = &self.league_cup {
             cup.check("league_cup")?;
             ensure(
-                cup.bracket.is_none(),
+                cup.bracket.is_none() || !cup.best.is_empty(),
                 "league_cup.bracket",
-                "seulement dans cup",
+                "seulement dans cup, ou avec la clé best",
+            )?;
+            ensure(
+                cup.best.is_empty() || self.cup.bracket.is_none() && self.cup.pots.is_none(),
+                "league_cup.best",
+                "pas avec cup.bracket ni cup.pots : la saison d'avant donne des numéros à une seule coupe",
             )?;
             ensure(cup.pots.is_none(), "league_cup.pots", "seulement dans cup")?;
             ensure(
@@ -1657,10 +1860,135 @@ mod tests {
             let e = refusal("nations/compact.toml", &with(keys));
             assert_eq!(e.key, key, "{e}");
         }
-        // the clubs of the national cup are known when the season opens
-        let keys = "cup = { full = { round = 5, clubs = 32 }, continental_round = 5 }";
-        let e = refusal("nations/compact.toml", keys);
+        // so does the national cup
+        let with = |round: u8| {
+            format!("cup = {{ full = {{ round = 5, clubs = 32 }}, continental_round = {round} }}")
+        };
+        let layer = vec![("nations/compact.toml".to_owned(), with(5))];
+        assert!(RuleSet::load_layers(&data_dir(), &[layer]).is_ok());
+        let e = refusal("nations/compact.toml", &with(6));
         assert_eq!(e.key, "cup.continental_round", "{e}");
+    }
+
+    #[test]
+    fn a_cup_for_the_best_clubs_is_checked() {
+        let file = "nations/compact.toml";
+        let with = |keys: &str| {
+            format!("league_cup = {{ entry_rounds = [], neutral_semi_finals = true, {keys} }}")
+        };
+        let bracket = "bracket = { entrants = [8], order = [1, 8, 3, 6, 2, 7, 4, 5] }";
+        let sound = with(&format!("best = [6, 2], {bracket}"));
+        let layer = vec![(file.to_owned(), sound.clone())];
+        let rules = RuleSet::load_layers(&data_dir(), &[layer]).unwrap();
+        let compact = rules.profiles.iter().find(|p| p.name == "compact").unwrap();
+        let cup = compact.league_cup.as_ref().unwrap();
+        assert_eq!([0, 1, 2].map(|tier| cup.takes(tier)), [true, true, false]);
+        for (keys, key) in [
+            (format!("best = [6, 3], {bracket}"), "league_cup.best"),
+            (
+                format!("best = [6, 2], divisions = 2, {bracket}"),
+                "league_cup.best",
+            ),
+            ("best = [6, 2]".to_owned(), "league_cup.best"),
+            (format!("divisions = 2, {bracket}"), "league_cup.bracket"),
+        ] {
+            let e = refusal(file, &with(&keys));
+            assert_eq!(e.key, key, "{e}");
+        }
+        let national = format!("cup = {{ entry_rounds = [], best = [6, 2], {bracket} }}");
+        assert_eq!(refusal(file, &national).key, "cup.best");
+        // both would read the places of the season before in the same column of a content
+        let both = format!(
+            "{sound}\ncup = {{ entry_rounds = [1], lower_tier_home = false, pots = {{ best = 32, divisions = 2 }} }}"
+        );
+        assert_eq!(refusal(file, &both).key, "league_cup.best");
+    }
+
+    #[test]
+    fn where_a_cup_is_played_is_checked() {
+        let file = "nations/compact.toml";
+        let with = |home: bool, until: u8| {
+            format!(
+                "cup = {{ entry_rounds = [1], lower_tier_home = {home}, lower_tier_home_until = {until} }}"
+            )
+        };
+        assert!(
+            RuleSet::load_layers(&data_dir(), &[vec![(file.to_owned(), with(true, 1))]]).is_ok()
+        );
+        for (home, until) in [(true, 0), (false, 1)] {
+            let e = refusal(file, &with(home, until));
+            assert_eq!(e.key, "cup.lower_tier_home_until", "{e}");
+        }
+    }
+
+    #[test]
+    fn the_second_stage_of_a_division_is_checked() {
+        let seats = "{ side = \"upper\", rank = -3 }, { side = \"lower\", rank = 3 }";
+        let with = |division: u8, up: &str, stay: &str, rest: &str, round: &str| {
+            format!(
+                "groups = [1, 1, 2]\n\
+                 second_stage = {{ division = {division}, pools = [{{ name = \"montée\", seats = [{up}] }}, {{ name = \"maintien\", seats = [{stay}] }}]{rest} }}\n\
+                 [[boundaries]]\ndown = 2\nup = 2\nplayoff = []\n\
+                 [[boundaries]]\ndown = 2\nup = 2\nplayoff = [{{ seats = [{seats}], legs = 2{round} }}]\n"
+            )
+        };
+        let (up, stay) = ("[1, 1], [2, 1], [1, 2], [2, 2]", "[1, 3], [2, 3]");
+        let file = "nations/compact.toml";
+        // the places of the boundary are those of the first pool, not of each group
+        let layer = vec![(
+            file.to_owned(),
+            with(3, up, stay, ", points = [0, 0, 0, 0, 2, 1]", ""),
+        )];
+        let rules = RuleSet::load_layers(&data_dir(), &[layer]).unwrap();
+        let compact = rules.profiles.iter().find(|p| p.name == "compact").unwrap();
+        let stage = compact.second_stage.as_ref().unwrap();
+        assert_eq!((stage.pools.len(), stage.clubs()), (2, 6));
+        for (text, key) in [
+            (with(1, up, stay, "", ""), "second_stage.division"),
+            (with(3, up, "[1, 3]", "", ""), "second_stage.pools"),
+            (with(3, up, "[1, 3], [2, 4]", "", ""), "second_stage.pools"),
+            (with(3, up, "[1, 3], [1, 3]", "", ""), "second_stage.pools"),
+            (with(3, up, "[1, 3], [3, 3]", "", ""), "second_stage.pools"),
+            (
+                with(3, up, stay, ", points = [2, 1]", ""),
+                "second_stage.points",
+            ),
+            (
+                with(3, up, stay, "", ", pairing = \"groups\""),
+                "second_stage.division",
+            ),
+        ] {
+            let e = refusal(file, &text);
+            assert_eq!(e.key, key, "{e}");
+        }
+    }
+
+    #[test]
+    fn the_dates_of_two_stages_are_checked() {
+        let with = |end: u8, start: u8| {
+            format!(
+                "[[lower]]\nfrom = 2\nleague_start = {{ month = 8, day = 15 }}\nleague_end = {{ year = 1, month = 5, day = 1 }}\n\
+                 stages = {{ first_end = {{ year = 1, month = 1, day = {end} }}, second_start = {{ year = 1, month = 2, day = {start} }} }}\n\
+                 decider_date = {{ year = 1, month = 5, day = 4 }}\nplayoff_dates = [{{ year = 1, month = 5, day = 8 }}]\n"
+            )
+        };
+        let file = "calendars/autumn-spring-festive.toml";
+        let layer = vec![(file.to_owned(), with(25, 10))];
+        let rules = RuleSet::load_layers(&data_dir(), &[layer]).unwrap();
+        let model = (rules.calendars.iter())
+            .find(|c| !c.lower.is_empty())
+            .unwrap();
+        let day = |rule: DateRule| rule.resolve(2026).to_string();
+        let span = |second| {
+            let stage = model.division(1).stage(second);
+            [stage.league_start, stage.league_end].map(day)
+        };
+        assert_eq!(span(false), ["2026-08-15", "2027-01-25"]);
+        assert_eq!(span(true), ["2027-02-10", "2027-05-01"]);
+        let wrong = with(25, 10).replace("month = 2, day = 10", "month = 1, day = 20");
+        assert_eq!(refusal(file, &wrong).key, "lower[0].stages");
+        let soon = with(25, 10).replace("month = 2, day = 10", "month = 1, day = 27");
+        assert_eq!(refusal(file, &soon).key, "lower[0].stages.second_start");
     }
 
     #[test]
@@ -2095,7 +2423,19 @@ mod tests {
         let r = RuleSet::load_dir(&data_dir()).unwrap();
         let costly = |d: Discipline| (0..=12).filter(|&n| d.suspends(n)).collect::<Vec<u8>>();
         assert_eq!(costly(r.profiles[0].discipline()), [5, 10]);
-        let conf = r.continental.unwrap();
+        // each step one card shorter, down to the shortest one
+        let with = |shortest: u8| Discipline {
+            step: 4,
+            shortest_step: Some(shortest),
+            ..r.defaults.discipline
+        };
+        assert_eq!(costly(with(3)), [5, 9, 12]);
+        let all = |d: Discipline| (0..=20).filter(|&n| d.suspends(n)).collect::<Vec<u8>>();
+        assert_eq!(all(with(2)), [5, 9, 12, 14, 16, 18, 20]);
+        assert_eq!(all(with(3)), [5, 9, 12, 15, 18]);
+        assert!(with(2).check("discipline").is_ok());
+        assert!(with(0).check("discipline").is_err() && with(5).check("discipline").is_err());
+        let conf = r.continental.as_ref().unwrap();
         assert_eq!(costly(conf.discipline()), [4, 6, 8, 10, 12]);
         assert_eq!((r.defaults.squad.bench, conf.squad().bench), (9, 12));
     }

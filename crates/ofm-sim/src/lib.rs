@@ -19,6 +19,7 @@ mod rest;
 mod scouting;
 mod season;
 mod selection;
+mod stages;
 mod training;
 
 use std::collections::BTreeSet;
@@ -60,6 +61,7 @@ pub use plan::{
 };
 pub use scouting::{Judge, Judgement, Means, means};
 pub use selection::{LineUp, Missing, energy_at, line_up, next_fixture, team_strength};
+pub use stages::{crowns, head_start, table_of};
 pub use training::{next_week, week_plan};
 
 /// Why a game could not be created.

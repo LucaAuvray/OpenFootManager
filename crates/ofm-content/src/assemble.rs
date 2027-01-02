@@ -93,9 +93,15 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
             if let (Some((profile, calendar)), Some(rules)) = (found, &rules) {
                 if let Err(say) = feasible(rules, n, profile, calendar) {
                     wrong(format!("{} : {say}", n.name));
-                } else if n.league_cup.is_some() && rules.profiles[profile].league_cup.is_none() {
-                    let say = "league_cup : le profil « {} » n'a pas de coupe de la ligue";
-                    wrong(say.replace("{}", &n.profile));
+                } else if rules.profiles[profile].league_cup.is_none() {
+                    let given = [
+                        ("league_cup", n.league_cup.is_some()),
+                        ("league_cup_stadium", n.league_cup_stadium.is_some()),
+                    ];
+                    for (key, _) in given.into_iter().filter(|g| g.1) {
+                        let say = "n'a pas de coupe de la ligue";
+                        wrong(format!("{key} : le profil « {} » {say}", n.profile));
+                    }
                 }
             }
         }
@@ -166,12 +172,13 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
             let d = usize::from(l.division).wrapping_sub(1);
             let top = content.nations[n].divisions.first().map_or(0, |d| d.clubs);
             let club = &l.club;
-            let second = rules.as_ref().is_none_or(|r| {
-                let profile = &r.profiles[usize::from(content.nations[n].profile)];
-                profile.league_cup.is_some()
-            });
-            let cup =
-                (rules.as_ref()).map(|r| &r.profiles[usize::from(content.nations[n].profile)].cup);
+            let profile =
+                (rules.as_ref()).map(|r| &r.profiles[usize::from(content.nations[n].profile)]);
+            let second = profile.is_none_or(|p| p.league_cup.is_some());
+            let cup = profile.map(|p| &p.cup);
+            // a cup of the leagues for the best clubs has the numbers instead
+            let best = profile.and_then(|p| p.league_cup.as_ref());
+            let best = best.filter(|cup| !cup.best.is_empty());
             // each club of a cup with two pots has a number, reserve teams aside
             let drawn = |cup: &CupRules| {
                 let divisions = content.nations[n].divisions.iter().enumerate();
@@ -182,7 +189,8 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
                 let clubs = taken.map(|(_, d)| d.clubs).sum::<u32>();
                 clubs.saturating_sub(reserves.count() as u32)
             };
-            let numbers = cup.map_or(u32::MAX, |cup| match &cup.bracket {
+            let bracket = |cup: &CupRules| best.unwrap_or(cup).bracket.clone();
+            let numbers = cup.map_or(u32::MAX, |cup| match bracket(cup) {
                 Some(bracket) => bracket.clubs(),
                 None => cup.pots.map_or(0, |_| drawn(cup)),
             });
@@ -228,7 +236,10 @@ pub fn assemble(data: &Path, packs: &[Pack]) -> Result<Setup, Vec<Problem>> {
             }
             let here = groups(d);
             // the divisions of the cup, and the one whose best clubs are invited
-            let plays = |cup: &CupRules| cup.divisions.is_none_or(|most| d <= usize::from(most));
+            let plays = |cup: &CupRules| {
+                let most = cup.divisions.filter(|_| best.is_none());
+                most.is_none_or(|most| d <= usize::from(most))
+            };
             if club.cup_rank.is_some() && (club.reserve_of.is_some() || !cup.is_none_or(plays)) {
                 let say = format!("cup_rank : {} ne joue pas la coupe", club.name);
                 problems.push(problem(say));
@@ -447,6 +458,8 @@ fn nation(n: &NationFile, (profile, calendar): (usize, usize)) -> NationContent 
         supercup: n.supercup.clone(),
         league_cup: n.league_cup.clone(),
         stadium: n.stadium.clone(),
+        supercup_stadium: n.supercup_stadium.clone(),
+        league_cup_stadium: n.league_cup_stadium.clone(),
         transfers_from: n.transfers_from.as_deref().and_then(date),
         performance_place: n.performance_place,
         divisions: n.divisions.iter().map(division).collect(),

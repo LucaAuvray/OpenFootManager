@@ -363,6 +363,7 @@ fn competition_map(w: &World, e: EditionId) -> Map {
     let c = competition_of(w, e);
     let kind = match c.kind {
         CompetitionKind::League => "league",
+        CompetitionKind::SecondStage => "second_stage",
         CompetitionKind::Cup if c.tier == 0 => "cup",
         CompetitionKind::Cup => "league_cup",
         CompetitionKind::Supercup => "supercup",
@@ -387,7 +388,7 @@ fn competition_map(w: &World, e: EditionId) -> Map {
 /// Of a league or of a league phase; other competitions have none.
 fn table(w: &World, e: EditionId) -> Array {
     let ranking = match competition_of(w, e).kind {
-        CompetitionKind::League => league_ranking(w, e),
+        CompetitionKind::League | CompetitionKind::SecondStage => league_ranking(w, e),
         CompetitionKind::Continental => league_phase_ranking(w, e),
         _ => return Array::new(),
     };

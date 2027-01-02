@@ -86,6 +86,8 @@ fn game(seed: u64) -> Simulation {
         supercup: None,
         league_cup: None,
         stadium: None,
+        supercup_stadium: None,
+        league_cup_stadium: None,
         transfers_from: None,
         performance_place: false,
         divisions,

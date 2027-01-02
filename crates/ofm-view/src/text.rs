@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use ofm_core::{Weekday, mix64};
 use ofm_rules::{Criterion, Ranking, Separator};
-use ofm_sim::league_ranking;
+use ofm_sim::{head_start, league_ranking};
 use ofm_world::{
     ClubId, CompetitionId, CompetitionKind, EditionId, FixtureId, NationId, Outcome, Owner,
     Penalty, Reason, Score, Season, SeasonId, TeamId, TeamKind, World,
@@ -151,8 +151,15 @@ pub fn table_lines(w: &World, edition: EditionId) -> Vec<String> {
     lines
 }
 
-/// The points withdrawn from the clubs of a league.
+/// The points withdrawn from the clubs of a league, or those the clubs of a pool started with.
 fn withdrawn(w: &World, edition: EditionId) -> Vec<String> {
+    if competition_of(w, edition).kind == CompetitionKind::SecondStage {
+        let given: Vec<String> = (head_start(w, edition).into_iter())
+            .map(|(team, points)| format!("{} {points}", team_name(w, team)))
+            .collect();
+        let line = (!given.is_empty()).then(|| format!("Points de départ : {}", given.join(", ")));
+        return line.into_iter().collect();
+    }
     let mut lines = Vec::new();
     let season = w.editions[edition.index()].season;
     for s in w.sanctions.iter().filter(|s| s.season == season) {

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use ofm_core::Date;
-use ofm_rules::{CupRules, FullRound, RuleSet, SupercupFormat};
+use ofm_rules::{CupRules, FullRound, RuleSet, SecondStage, StagePool, SupercupFormat};
 use ofm_world::content::{
     ClubContent, CoachContent, Content, CountryContent, DivisionContent, NationContent, PackRef,
     PlayerContent, StadiumContent,
@@ -89,6 +89,10 @@ fn orvanie() -> NationContent {
         supercup: None,
         league_cup: None,
         stadium: None,
+
+        supercup_stadium: None,
+
+        league_cup_stadium: None,
 
         transfers_from: None,
         performance_place: false,
@@ -498,6 +502,103 @@ fn a_nation_may_have_a_ground_of_its_own_and_a_second_cup() {
     let ground = &w.stadiums[w.national_stadium(NationId(0)).index()];
     assert_eq!(w.names.get(w.cities[ground.city.index()].name), "Cap-Gris");
     assert_eq!(w.validate(), Ok(()));
+}
+
+/// The last division in two stages: two pools of its two groups of twelve.
+#[test]
+fn a_division_in_two_stages_has_its_pools() {
+    let (mut rules, mut content) = orvanie_in_groups(7);
+    let once = {
+        let w = generate_with(
+            &GenParams {
+                clubs: 48,
+                ..GenParams::preset(WorldSize::Demo)
+            },
+            &rules,
+            &content,
+            7,
+        );
+        let season = *w.seasons_of(NationId(0)).last().unwrap();
+        let last = *(w.editions_of_season(season).iter())
+            .find(|e| w.competitions[w.editions[e.index()].competition.index()].tier == 3)
+            .unwrap();
+        w.forecast_of(last, w.clubs_in(last).next().unwrap())
+    };
+    let seats = |places: std::ops::RangeInclusive<u8>| -> Vec<[u8; 2]> {
+        places.flat_map(|p| [[1, p], [2, p]]).collect()
+    };
+    let profile = &mut rules.profiles[1];
+    profile.second_stage = Some(SecondStage {
+        division: 3,
+        pools: vec![
+            StagePool {
+                name: "montée".into(),
+                seats: seats(1..=4),
+            },
+            StagePool {
+                name: "maintien".into(),
+                seats: seats(5..=12),
+            },
+        ],
+        points: Vec::new(),
+    });
+    // two go up from the first pool, no more from each group
+    profile.boundaries[1].down = 2;
+    profile.cup.continental_round = Some(3);
+    profile.cup.supercup_round = None;
+    assert_eq!(rules.validate(), Ok(()));
+    content.nations[0].supercup_stadium = Some(StadiumContent {
+        name: "Stade du Cap".into(),
+        city: "Cap-Gris".into(),
+        capacity: 20_000,
+    });
+    let params = GenParams {
+        clubs: 48,
+        ..GenParams::preset(WorldSize::Demo)
+    };
+    let w = generate_with(&params, &rules, &content, 7);
+    assert_eq!(w.validate(), Ok(()));
+    let season = *w.seasons_of(NationId(0)).last().unwrap();
+    let of = |e: &EditionId| &w.competitions[w.editions[e.index()].competition.index()];
+    let editions = w.editions_of_season(season);
+    let pools: Vec<&EditionId> = (editions.iter())
+        .filter(|e| of(e).kind == CompetitionKind::SecondStage)
+        .collect();
+    let named: Vec<_> = pools
+        .iter()
+        .map(|e| (w.names.get(of(e).name), of(e).tier))
+        .collect();
+    assert_eq!(
+        named,
+        [("Ligue Trois, montée", 3), ("Ligue Trois, maintien", 3)]
+    );
+    // nobody yet; nor in the cup, whose clubs engaged in Europe enter later
+    let cup = editions
+        .iter()
+        .find(|e| of(e).kind == CompetitionKind::Cup)
+        .unwrap();
+    assert!(
+        pools
+            .iter()
+            .chain([&cup])
+            .all(|e| w.entries_of(**e).is_empty())
+    );
+    let supercup = editions
+        .iter()
+        .find(|e| of(e).kind == CompetitionKind::Supercup)
+        .unwrap();
+    let ground = &w.stadiums[of(supercup).stadium.unwrap().index()];
+    assert_eq!(w.names.get(ground.name), "Stade du Cap");
+    assert_eq!(w.names.get(w.cities[ground.city.index()].name), "Cap-Gris");
+    assert_eq!(of(cup).stadium, None);
+    // eleven matches at home, then 7 or 15: the same money over more of them
+    let last = *editions.iter().find(|e| of(e).tier == 3).unwrap();
+    let now = w.forecast_of(last, w.clubs_in(last).next().unwrap());
+    assert!(now.price < once.price, "{} puis {}", once.price, now.price);
+    assert_eq!(from_bytes(&to_bytes(&w)).unwrap(), w);
+    let mut broken = w.clone();
+    broken.competitions[0].stadium = Some(ofm_world::StadiumId(u32::MAX));
+    assert!(broken.validate().is_err());
 }
 
 #[test]

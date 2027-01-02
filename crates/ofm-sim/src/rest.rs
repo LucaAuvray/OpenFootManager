@@ -4,8 +4,9 @@ use ofm_core::Date;
 use ofm_rules::{Stage, blocked_ranges, leg_days};
 use ofm_world::{CompetitionKind, EditionId, FixtureId, World};
 
-use crate::knockout::{DRAW_LEAD_DAYS, competition, cup_round_dates, is_playoff};
+use crate::knockout::{competition, cup_draws, cup_round_dates, is_playoff};
 use crate::plan::{national_continental_weeks, specials};
+use crate::stages;
 use crate::{Due, Simulation};
 
 /// Days a national match may move from its first date, nearest first.
@@ -178,7 +179,9 @@ fn closed_days(w: &World, edition: EditionId) -> Vec<(Date, Date)> {
     let model = &w.rules.calendars[usize::from(nation.calendar)];
     let c = competition(w, edition);
     let tier = match c.kind {
-        CompetitionKind::League | CompetitionKind::Playout => usize::from(c.tier) - 1,
+        CompetitionKind::League | CompetitionKind::SecondStage | CompetitionKind::Playout => {
+            usize::from(c.tier) - 1
+        }
         CompetitionKind::Playoff => usize::from(c.tier),
         _ => 0,
     };
@@ -235,12 +238,14 @@ fn days(w: &World, f: FixtureId, (reach, rest): (Reach, i32)) -> Vec<Date> {
     match c.kind {
         // A cup round is over before the next one is drawn.
         CompetitionKind::Cup => {
-            if let Some(next) = cup_round_dates(w, fx.edition).get(usize::from(fx.round)) {
-                last = next.add_days(-DRAW_LEAD_DAYS - 1);
+            if let Some(draw) = cup_draws(w, fx.edition).get(usize::from(fx.round)) {
+                last = draw.add_days(-1);
             }
         }
-        // The table is final after the last round.
-        CompetitionKind::League if postponed => {
+        // The table is final after the last round; that of a first stage says who plays in the second one.
+        CompetitionKind::League | CompetitionKind::SecondStage
+            if postponed || c.kind == CompetitionKind::League && stages::goes_on(w, fx.edition) =>
+        {
             let rounds = w.fixtures_of(fx.edition).iter();
             let planned = rounds.map(|g| &w.fixtures[g.index()]);
             let end = planned.map(|g| g.moved_from.unwrap_or(g.date)).max();
@@ -255,7 +260,7 @@ fn days(w: &World, f: FixtureId, (reach, rest): (Reach, i32)) -> Vec<Date> {
         || followed && postponed;
     if !ignored {
         let tier = match c.kind {
-            CompetitionKind::League => usize::from(c.tier) - 1,
+            CompetitionKind::League | CompetitionKind::SecondStage => usize::from(c.tier) - 1,
             _ => 0,
         };
         kept = specials(w, id, tier);

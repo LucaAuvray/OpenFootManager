@@ -14,6 +14,7 @@ use crate::international::nations_winner;
 use crate::knockout::is_playoff;
 use crate::life::ONE_SIDED;
 use crate::scouting;
+use crate::stages;
 
 /// The reason that goes with a story.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +123,7 @@ fn matches(w: &World, club: ClubId, first: Date, out: &mut Vec<News>) {
     let Some(league) = w.league_at(team, w.meta.today) else {
         return;
     };
+    let league = stages::table_of(w, w.editions[league.index()].season, team);
     let mut days: Vec<(Date, i64)> = Vec::new();
     for f in w.fixtures_of(league).iter().filter(recent) {
         let f = &w.fixtures[f.index()];
@@ -149,11 +151,16 @@ fn trophies(w: &World, club: ClubId, out: &mut Vec<News>) {
             let dates = w.fixtures_of(e).iter().map(|f| w.fixtures[f.index()].date);
             let Some(on) = dates.max() else { continue };
             let of = &w.competitions[w.editions[e.index()].competition.index()];
+            // its pools tell it all, and nothing is won in those after the first
+            if of.kind == CompetitionKind::League && stages::goes_on(w, e) {
+                continue;
+            }
+            let minor = of.kind == CompetitionKind::SecondStage && !stages::crowns(w, e);
             let playoff = is_playoff(of.kind);
             for o in w.outcomes_of(e).iter().map(|o| &w.outcomes[o.index()]) {
                 let won = matches!(o.reason, Reason::Won { .. });
                 let edition = Some(e);
-                if o.position == 1 && !playoff && of.kind != CompetitionKind::Decider {
+                if o.position == 1 && !playoff && !minor && of.kind != CompetitionKind::Decider {
                     let winner = w.teams[o.team.index()].club();
                     out.push(News {
                         edition,

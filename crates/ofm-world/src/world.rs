@@ -566,6 +566,12 @@ impl World {
                 i,
                 "nation d'une compétition continentale ou entre nations",
             )?;
+            ensure(
+                c.stadium.is_none_or(|s| s.index() < self.stadiums.len()),
+                "competitions",
+                i,
+                "stade inconnu",
+            )?;
             let tiers = (self.rules.continental.as_ref()).map_or(0, |conf| conf.competitions.len());
             let between = (self.rules.international.as_ref()).map_or(0, |r| r.competitions.len());
             ensure(
@@ -928,6 +934,7 @@ pub(crate) fn tiny_world() -> World {
             nation: Some(NationId(0)),
             kind: CompetitionKind::League,
             tier: 1,
+            stadium: None,
         }],
         persons: vec![player, journalist],
         contracts: vec![Contract {
